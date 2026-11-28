@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { closedInvite, lostProfileHint, lostProfileMessage } from "./model";
+import {
+  closedInvite,
+  joinInput,
+  lostProfileHint,
+  lostProfileMessage,
+  showWishlistChoice,
+} from "./model";
 
 describe("приглашение, по которому не вступить (S04, Z01)", () => {
   it("не был в игре, жеребьёвка прошла — «новых не берём», потерянный профиль — тихой кнопкой", () => {
@@ -36,5 +42,32 @@ describe("приглашение, по которому не вступить (S
       "Напиши организатору (Данияр): старый профиль уберут из игры, и твоего подопечного возьмёт другой Санта",
     );
     expect(lostProfileHint()).toMatch(/^Напиши организатору: /);
+  });
+});
+
+describe("какой вишлист увидит Санта — над «Вступить» (spec-multi-wishlists §4.8)", () => {
+  it("выбор — только у профиля с двумя вишлистами и больше, пока вступить можно", () => {
+    const open = { closed: false, signedIn: true };
+    expect(showWishlistChoice({ ...open, listCount: 3 })).toBe(true);
+    expect(showWishlistChoice({ ...open, listCount: 2 })).toBe(true);
+    // Один «Общий» или флаг выключен (ряд пустой) — экран как раньше.
+    expect(showWishlistChoice({ ...open, listCount: 1 })).toBe(false);
+    expect(showWishlistChoice({ ...open, listCount: 0 })).toBe(false);
+    // Без профиля: «Вступить» создаст новый с одним «Общим».
+    expect(
+      showWishlistChoice({ closed: false, signedIn: false, listCount: 3 }),
+    ).toBe(false);
+    // Жеребьёвка прошла или убрали (Z01) — вступать некуда.
+    expect(
+      showWishlistChoice({ closed: true, signedIn: true, listCount: 3 }),
+    ).toBe(false);
+  });
+
+  it("«Вступить» отправляет отмеченный вишлист, без выбора — пустое тело, как раньше", () => {
+    expect(joinInput({ choice: true, chosenId: "wl_ny" })).toEqual({
+      wishlistId: "wl_ny",
+    });
+    expect(joinInput({ choice: false, chosenId: "wl_ny" })).toEqual({});
+    expect(joinInput({ choice: true, chosenId: undefined })).toEqual({});
   });
 });

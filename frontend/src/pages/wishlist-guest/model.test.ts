@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { guestNextStep } from "./model";
+import { ApiError } from "@/shared/api";
+
+import {
+  deletedWishlistAction,
+  guestNextStep,
+  isDeletedWishlistError,
+} from "./model";
 
 describe("следующий шаг гостя после брони (P01)", () => {
   it("без профиля — собрать свой вишлист", () => {
@@ -19,5 +25,65 @@ describe("следующий шаг гостя после брони (P01)", () 
     expect(guestNextStep({ hasProfile: true, shareUnlocked: true })).toBe(
       "send",
     );
+  });
+});
+
+describe("ссылка удалённого вишлиста (spec-multi-wishlists §5.2)", () => {
+  it("NOT_FOUND с причиной WISHLIST_DELETED или тем же текстом — «удалили»", () => {
+    expect(
+      isDeletedWishlistError(
+        new ApiError(
+          404,
+          "NOT_FOUND",
+          "Этот вишлист удалили",
+          undefined,
+          "WISHLIST_DELETED",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      isDeletedWishlistError(
+        new ApiError(404, "NOT_FOUND", "Этот вишлист удалили"),
+      ),
+    ).toBe(true);
+  });
+
+  it("закрытая ссылка и другие ошибки — не «удалили»", () => {
+    expect(
+      isDeletedWishlistError(
+        new ApiError(404, "NOT_FOUND", "Ссылка больше не работает"),
+      ),
+    ).toBe(false);
+    expect(isDeletedWishlistError(new Error("сбой"))).toBe(false);
+    expect(isDeletedWishlistError(null)).toBe(false);
+  });
+
+  it("другу — его профиль с именем в родительном падеже", () => {
+    expect(
+      deletedWishlistAction({
+        owner: { name: "Дана", userId: "u_dana" },
+        friendIds: ["u_dana"],
+      }),
+    ).toEqual({
+      href: "/friends/profile/?id=u_dana",
+      label: "Открыть профиль Даны",
+    });
+  });
+
+  it("не другу, без владельца или без имени — «Собрать свой вишлист»", () => {
+    const collect = { href: "/gifts/", label: "Собрать свой вишлист" };
+    expect(
+      deletedWishlistAction({
+        owner: { name: "Дана", userId: "u_dana" },
+        friendIds: [],
+      }),
+    ).toEqual(collect);
+    expect(deletedWishlistAction({ friendIds: ["u_dana"] })).toEqual(collect);
+    expect(
+      deletedWishlistAction({
+        owner: { name: " ", userId: "u_dana" },
+        friendIds: ["u_dana"],
+      }),
+    ).toEqual(collect);
   });
 });

@@ -12,3 +12,12 @@ export const demoFriendIds = (
     .filter(({ user }) => user.isBot)
     .slice(0, DEMO_FRIENDS)
     .map(({ user }) => user.id);
+
+// Какой вишлист увидит Санта организатора (spec-multi-wishlists §4.8): при
+// двух вишлистах и больше — отмеченный в форме. С одним — поля нет, тело
+// POST /santa прежнее: сервер возьмёт «Общий».
+export const ownerWishlistInput = (
+  listCount: number,
+  chosenId: string | undefined,
+): { wishlistId?: string } =>
+  listCount > 1 && chosenId ? { wishlistId: chosenId } : {};

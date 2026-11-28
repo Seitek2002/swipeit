@@ -1,4 +1,10 @@
-import type { WishlistSummary, WishlistsState } from "@/entities/wishlist";
+import type { ItemAction } from "@/features/wishlist-edit";
+
+import type {
+  WishlistItem,
+  WishlistSummary,
+  WishlistsState,
+} from "@/entities/wishlist";
 
 import { MAX_WISHLISTS } from "@/shared/api";
 import { ROUTES } from "@/shared/config";
@@ -95,3 +101,34 @@ export const emptyListText = (isMain: boolean) =>
 
 export const activatedToast = (name: string) =>
   `Теперь „Хочу“ попадают в „${name}“`;
+
+// Свайп влево по строке (как в чатах): самые частые пункты меню ⋮ под
+// пальцем. «Хочу» — «Подарили» и удалить, при двух вишлистах и больше
+// первым «Переместить» (spec §4.2: 3 × 72 = 216 px, на 360 px видна бирка
+// с фото; «Копировать» в свайп не ставим — хватит меню). «Подарили» —
+// вернуть и удалить. Остальное (вариант, заметка, порядок) — в меню.
+export type WishSwipeAction = {
+  action: Extract<ItemAction, "delete" | "given" | "move" | "restore">;
+  label: string;
+  tone?: "danger";
+};
+
+const DELETE_ACTION: WishSwipeAction = {
+  action: "delete",
+  label: "Удалить",
+  tone: "danger",
+};
+
+export const wishSwipeActions = (
+  status: WishlistItem["status"],
+  hasManyLists: boolean,
+): WishSwipeAction[] =>
+  status === "given"
+    ? [{ action: "restore", label: "Вернуть" }, DELETE_ACTION]
+    : [
+        ...(hasManyLists
+          ? [{ action: "move", label: "Переместить" } as const]
+          : []),
+        { action: "given", label: "Подарили" },
+        DELETE_ACTION,
+      ];

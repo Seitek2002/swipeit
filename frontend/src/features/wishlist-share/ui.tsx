@@ -14,7 +14,7 @@ import {
 
 import { useProduct } from "@/entities/product";
 import { useMe, useUpdateMe } from "@/entities/user";
-import type { WishlistResponse } from "@/entities/wishlist";
+import { type WishlistResponse, useActiveWishlist } from "@/entities/wishlist";
 
 import {
   type ImportantDateView,
@@ -61,7 +61,10 @@ import {
   type ShareStep,
   type WhenIcon,
   displayOccasion,
+  initialShareStep,
   knownOccasionFor,
+  shareListLabel,
+  shareListName,
   stepAfterCalendar,
   whenOptions,
 } from "./model";
@@ -79,7 +82,12 @@ type Props = {
   // NAME_REQUIRED от сервера: страница спрашивает имя и повторяет отправку.
   onShareError?: (error: unknown, retry: () => void) => boolean;
   open: boolean;
+  // Открытый вишлист (wishlist.wishlist): у каждого свои повод, сообщение,
+  // ссылка и отметка отправки (spec-multi-wishlists §4.5).
   wishlist?: WishlistResponse;
+  // id открытого вишлиста для запросов; без него — как до нескольких
+  // вишлистов: повод главного, ссылка на «Общий» (флаг выключен).
+  wishlistId?: string;
 };
 
 const ERROR_TEXT = "Не получилось сохранить. Попробуй ещё раз";
@@ -178,6 +186,7 @@ export const WishlistShareSheet = ({
   open,
   onClose,
   wishlist,
+  wishlistId,
   nameStep,
   onShareError,
   initialOccasion,
@@ -187,6 +196,10 @@ export const WishlistShareSheet = ({
   const updateMe = useUpdateMe();
   const now = clock.at(useClockOffset());
   const meta = wishlist?.meta;
+  // Название — только когда вишлистов несколько (флаг включён, есть id).
+  const listName = wishlistId ? shareListName(wishlist?.wishlist) : undefined;
+  const hasManyLists = useActiveWishlist().hasMany && Boolean(wishlistId);
+  const target = wishlistId ? { wishlistId } : {};
   const dates = useQuery({
     queryKey: userKeys.dates(),
     queryFn: getMyDates,
@@ -215,9 +228,16 @@ export const WishlistShareSheet = ({
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setStep(initialOccasion ? "send" : "when");
+      const known = fresh(meta?.occasion);
+      setStep(
+        initialShareStep({
+          fromReminder: Boolean(initialOccasion),
+          hasOccasion: Boolean(known),
+          hasManyLists,
+        }),
+      );
       setPicked(null);
-      setOccasion(initialOccasion ?? fresh(meta?.occasion));
+      setOccasion(initialOccasion ?? known);
       setMessage(meta?.message ?? "");
       setSaved(null);
       setRenaming(null);
@@ -241,7 +261,7 @@ export const WishlistShareSheet = ({
     setPending(key);
     setError(null);
     try {
-      const updated = await updateWishlistMeta({ occasion: next });
+      const updated = await updateWishlistMeta({ occasion: next, ...target });
       setOccasion(updated.occasion);
       void queryClient.invalidateQueries({ queryKey: wishlistKeys.all });
       setStep("send");
@@ -326,10 +346,12 @@ export const WishlistShareSheet = ({
   // Повод сохраняется вместе с сообщением: у повода из напоминания
   // отдельного шага не было (DESIGN.md §7 ReminderBanner).
   const getPayload = async () => {
-    await updateWishlistMeta(occasion ? { occasion, message } : { message });
+    await updateWishlistMeta(
+      occasion ? { occasion, message, ...target } : { message, ...target },
+    );
     void queryClient.invalidateQueries({ queryKey: wishlistKeys.all });
-    const { url } = await shareWishlist();
-    if (wishlist) rememberSent(wishlist.items);
+    const { url } = await shareWishlist(target);
+    if (wishlist) rememberSent(wishlist);
     return {
       title: "Мой вишлист",
       text: occasionLine
@@ -420,7 +442,7 @@ export const WishlistShareSheet = ({
             <p className="text-caption text-rose mb-1">
               Друзья увидят дату и успеют выбрать
             </p>
-            {whenOptions(me, myDates, now).map((option) => (
+            {whenOptions(me, myDates, now, listName).map((option) => (
               <OptionRow
                 key={option.key}
                 icon={WHEN_ICONS[option.icon]}
@@ -559,6 +581,11 @@ export const WishlistShareSheet = ({
         {current === "send" && (
           <div className="flex flex-col gap-5 pb-2">
             <div className="flex flex-col gap-1">
+              {listName && (
+                <p className="text-label text-rose break-words">
+                  {shareListLabel(listName)}
+                </p>
+              )}
               <div className="flex items-center justify-between gap-3">
                 <p className="text-body text-paper min-w-0">
                   {occasionLine || "Без даты"}
@@ -627,6 +654,11 @@ export const WishlistShareSheet = ({
                     : "Мой вишлист"}
                 </p>
               </div>
+              {listName && (
+                <p className="text-label text-ink -mt-2 line-clamp-2 text-center break-words">
+                  {listName}
+                </p>
+              )}
               {occasionLine && (
                 <p className="text-caption text-ink-soft -mt-2">
                   {occasionLine}

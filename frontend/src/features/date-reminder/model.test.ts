@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { BIRTHDAY_REMINDER_LABEL } from "@/shared/config";
 
-import { reminderText, reminderWhen } from "./model";
+import { reminderText, reminderWhen, reminderWishlistId } from "./model";
 
 describe("reminderWhen", () => {
   it("за день и в сам день — словами", () => {
@@ -69,5 +69,56 @@ describe("текст напоминания о Новом годе (P06)", () =>
       "До Нового года 1 день",
     );
     expect(reminderText({ ...base, daysLeft: 0 })).toBe("Сегодня Новый год");
+  });
+});
+
+describe("над каким вишлистом баннер (spec-multi-wishlists §4.6)", () => {
+  const lists = [
+    { id: "wl_common", occasion: { kind: "new_year" as const } },
+    { id: "wl_bd", occasion: { kind: "birthday" as const } },
+    { id: "wl_home" },
+    {
+      id: "wl_anniv",
+      occasion: { kind: "important" as const, dateId: "d_1" },
+    },
+  ];
+
+  it("над вишлистом с этим поводом", () => {
+    expect(reminderWishlistId({ kind: "birthday" }, lists, "wl_home")).toBe(
+      "wl_bd",
+    );
+    expect(reminderWishlistId({ kind: "new_year" }, lists, "wl_home")).toBe(
+      "wl_common",
+    );
+    expect(
+      reminderWishlistId(
+        { kind: "important", dateId: "d_1" },
+        lists,
+        "wl_home",
+      ),
+    ).toBe("wl_anniv");
+  });
+
+  it("значимая дата — только та же дата; нет такого вишлиста — над главным", () => {
+    expect(
+      reminderWishlistId(
+        { kind: "important", dateId: "d_2" },
+        lists,
+        "wl_home",
+      ),
+    ).toBe("wl_home");
+    expect(reminderWishlistId({ kind: "birthday" }, [], "wl_home")).toBe(
+      "wl_home",
+    );
+  });
+
+  it("из нескольких с этим поводом — самый новый (последний в ряду)", () => {
+    expect(
+      reminderWishlistId(
+        { kind: "birthday" },
+        [...lists, { id: "wl_bd2", occasion: { kind: "birthday" } }],
+        "wl_home",
+      ),
+    ).toBe("wl_bd2");
   });
 });

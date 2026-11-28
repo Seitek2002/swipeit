@@ -1,5 +1,6 @@
 "use client";
 
+import type { Wishlist } from "@/shared/api";
 import { useAppMode } from "@/shared/lib/app-status";
 import {
   getActiveUserId,
@@ -7,30 +8,44 @@ import {
   useWishlistSentStore,
 } from "@/shared/store";
 
-import { type SentReminder, sentReminder, wishlistSignature } from "./model";
+import {
+  type SentReminder,
+  sentKey,
+  sentReminder,
+  sentSignatureOf,
+  wishlistSignature,
+} from "./model";
 
-type Items = ReadonlyArray<{ id: string; status: "active" | "given" }>;
+// Вишлист с желаниями — ответ GET /wishlist: wishlist — какой это вишлист
+// (у каждого своя отметка отправки, spec-multi-wishlists §4.5).
+type Sent = {
+  items: ReadonlyArray<{ id: string; status: "active" | "given" }>;
+  wishlist?: Pick<Wishlist, "id" | "isDefault">;
+};
 
 // Ссылку собрали («Поделиться», «Скопировать», QR) — запоминаем, что было в
-// вишлисте (G06).
-export const rememberSent = (items: Items) => {
+// этом вишлисте (G06).
+export const rememberSent = ({ items, wishlist }: Sent) => {
   const userId = getActiveUserId();
   if (userId) {
-    useWishlistSentStore.getState().remember(userId, wishlistSignature(items));
+    useWishlistSentStore
+      .getState()
+      .remember(sentKey(userId, wishlist), wishlistSignature(items));
   }
 };
 
-// Как показать напоминание о своей дате на «Моём вишлисте» (G06). Пока
+// Как показать напоминание о своей дате над этим вишлистом (G06). Пока
 // вишлист не пришёл — как раньше.
-export const useSentReminder = (items: Items | undefined): SentReminder => {
+export const useSentReminder = (data: Sent | undefined): SentReminder => {
   const userId = useSessionStore((state) => state.activeUserId);
+  const list = data?.wishlist;
   const sent = useWishlistSentStore((state) =>
-    userId ? state.byUser[userId] : undefined,
+    userId ? sentSignatureOf(state.byUser, userId, list) : undefined,
   );
   const mode = useAppMode();
-  if (!items) return "default";
+  if (!data) return "default";
   return sentReminder({
-    current: wishlistSignature(items),
+    current: wishlistSignature(data.items),
     sent,
     snapshotLinks: mode !== "remote",
   });

@@ -10,12 +10,13 @@ import { clock } from "@/shared/lib/clock";
 import { occasionLabel } from "@/shared/lib/format";
 import { Avatar } from "@/shared/ui";
 
-import { openedCaption } from "./model";
+import { openedCaption, openedLinkLabel } from "./model";
 
 // «Открывал по ссылке» на «Друзьях» (UX-аудит X03): гость, собравший свой
 // вишлист, находит вишлист друга здесь, а не в чате. Отдельно от списка
 // друзей: человек по ссылке и демо-друг с тем же именем — разные люди.
-// Пусто — раздела нет.
+// Пусто — раздела нет. С несколькими вишлистами (spec §3.5) — название
+// открытого вишлиста; удалённый ведёт на «Этот вишлист удалили».
 export const OpenedWishlists = () => {
   const { data } = useOpenedWishlists();
   const list = data ?? [];
@@ -46,12 +47,29 @@ export const OpenedWishlists = () => {
                   {opened.owner.name}
                 </span>
                 <span className="text-caption text-rose block">
-                  {openedCaption(occasionLabel(opened.occasion, now))}
+                  {openedCaption(
+                    occasionLabel(opened.occasion, now),
+                    opened.deleted,
+                  )}
                 </span>
-                <span className="text-caption text-paper mt-0.5 flex items-center gap-1 font-semibold">
-                  <Gift aria-hidden size={14} strokeWidth={1.75} />
-                  Посмотреть вишлист
-                </span>
+                {opened.deleted ? (
+                  <span className="text-caption text-rose mt-0.5 block">
+                    {openedLinkLabel(opened)}
+                  </span>
+                ) : (
+                  <span className="text-caption text-paper mt-0.5 flex items-center gap-1 font-semibold">
+                    <Gift
+                      aria-hidden
+                      size={14}
+                      strokeWidth={1.75}
+                      className="flex-none"
+                    />
+                    {/* Название — пользовательский текст, не склоняем. */}
+                    <span className="min-w-0 truncate">
+                      {openedLinkLabel(opened)}
+                    </span>
+                  </span>
+                )}
               </span>
               <ChevronRight
                 aria-hidden

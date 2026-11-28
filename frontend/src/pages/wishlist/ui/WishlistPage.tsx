@@ -23,7 +23,7 @@ import { CustomWishSheet } from "@/features/custom-wish";
 import {
   FriendBirthdayCard,
   ReminderBanner,
-  useActiveReminder,
+  useListReminder,
 } from "@/features/date-reminder";
 import {
   GivenSheet,
@@ -33,6 +33,8 @@ import {
   NoteSheet,
   VariantSheet,
   WishlistCreateSheet,
+  type WishlistPick,
+  WishlistPickSheet,
   useDeleteItem,
   useReorder,
   useRestoreItem,
@@ -149,6 +151,8 @@ export const WishlistPage = () => {
   const giving = useGivingCount();
   const now = clock.at(useClockOffset());
   const [sheet, setSheet] = useState<null | Sheet>(null);
+  // «Переместить / Скопировать в другой вишлист» (spec §4.2).
+  const [pick, setPick] = useState<null | WishlistPick>(null);
   // Строка, открытая свайпом: открытой бывает только одна.
   const [swipeOpenId, setSwipeOpenId] = useState<null | string>(null);
   const [customOpen, setCustomOpen] = useState(false);
@@ -166,10 +170,11 @@ export const WishlistPage = () => {
   // Повод напоминания: «Отправить вишлист» в баннере открывает шторку сразу
   // с ним (DESIGN.md §7 ReminderBanner).
   const [shareOccasion, setShareOccasion] = useState<Occasion | undefined>();
-  const reminder = useActiveReminder();
+  // Баннер — над вишлистом с этим поводом, иначе над главным (spec §4.6).
+  const reminder = useListReminder(openId);
   // Вишлист не менялся с последней отправки — напоминание прячем; менялся, а
   // ссылка в демо — снимок, — просим отправить новую (UX-аудит G06).
-  const sent = useSentReminder(data?.items);
+  const sent = useSentReminder(data);
   const reminderShown = Boolean(reminder) && sent !== "hidden";
   // Имя увидят друзья (DESIGN.md §8.4 шаг 1): нет его — NameSheet первым
   // шагом шторки отправки; NAME_REQUIRED от сервера — поверх и повтор.
@@ -339,6 +344,8 @@ export const WishlistPage = () => {
     } else if (action === "thanks") {
       const title = current.display?.title ?? "";
       later(() => setThanks({ item, title }));
+    } else if (action === "move" || action === "copy") {
+      later(() => setPick({ item, mode: action, fromId: openId }));
     }
   };
 
@@ -391,6 +398,7 @@ export const WishlistPage = () => {
           <WishRow
             key={id}
             item={item}
+            hasManyLists={open.hasMany}
             reorderable
             onMenu={openMenu}
             onDragEnd={() => commitOrder()}
@@ -648,6 +656,7 @@ export const WishlistPage = () => {
                     <WishRow
                       key={item.id}
                       item={item}
+                      hasManyLists={open.hasMany}
                       reorderable={false}
                       onMenu={openMenu}
                       {...swipeProps(item)}
@@ -685,6 +694,9 @@ export const WishlistPage = () => {
         hasVariants={Boolean(sheet?.product?.variants?.length)}
         canMoveUp={sheetIndex > 0}
         canMoveDown={sheetIndex >= 0 && sheetIndex < groupIds.length - 1}
+        // Видны и при одном вишлисте (spec §4.2): тогда в выборе только
+        // «+ Новый вишлист». Флаг выключен — меню как раньше.
+        canPickList={open.enabled && open.lists.length > 0}
         onAction={handleAction}
         onClose={() => setSheet(null)}
       />
@@ -697,6 +709,7 @@ export const WishlistPage = () => {
         product={sheet?.product}
         onClose={() => setSheet(null)}
       />
+      <WishlistPickSheet pick={pick} onClose={() => setPick(null)} />
       <GivenSheet
         item={sheet?.type === "given" ? sheet.item : null}
         display={sheet?.display}
@@ -753,6 +766,7 @@ export const WishlistPage = () => {
         open={shareOpen}
         onClose={() => setShareOpen(false)}
         wishlist={data}
+        wishlistId={open.enabled ? openId : undefined}
         initialOccasion={shareOccasion}
         nameStep={
           requireName.needsName ? (

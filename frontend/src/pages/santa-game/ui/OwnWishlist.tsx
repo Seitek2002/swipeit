@@ -1,0 +1,90 @@
+"use client";
+
+import { useState } from "react";
+
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+
+import { type SantaView, SantaWishlistChoice } from "@/entities/santa-game";
+import { useActiveWishlist } from "@/entities/wishlist";
+
+import { isApiError, santaKeys, setSantaWishlist } from "@/shared/api";
+import { BottomSheet, toast } from "@/shared/ui";
+
+import {
+  SANTA_SEES_AFTER_DRAW,
+  santaSeesLine,
+  santaSeesToast,
+} from "../model/member-status";
+
+type Props = {
+  view: SantaView;
+  wishlist: { id: string; name: string };
+};
+
+// «Санта увидит: „Новый год“» и «Поменять» в моей строке участника
+// (spec-multi-wishlists §4.8) — до и после жеребьёвки: Санта сразу видит
+// новый вишлист. Название — только мне: другим и организатору его не
+// отдают.
+export const OwnWishlist = ({ view, wishlist }: Props) => {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const { enabled, hasMany, lists } = useActiveWishlist();
+  const gameId = view.game.id;
+  const change = useMutation({
+    mutationFn: (wishlistId: string) =>
+      setSantaWishlist(gameId, { wishlistId }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(santaKeys.detail(gameId), next);
+      void queryClient.invalidateQueries({ queryKey: santaKeys.list() });
+      setOpen(false);
+      const name = next.me?.wishlist?.name;
+      if (name) toast(santaSeesToast(name));
+    },
+    onError: (error) =>
+      toast(
+        isApiError(error)
+          ? error.message
+          : "Не получилось поменять вишлист. Попробуй ещё раз",
+        { tone: "error" },
+      ),
+  });
+  // Флаг выключен — экран как раньше (spec L13).
+  if (!enabled) return null;
+  return (
+    <>
+      <span className="text-caption text-rose flex flex-wrap items-baseline gap-x-2 font-normal">
+        <span className="min-w-0 truncate">{santaSeesLine(wishlist.name)}</span>
+        {/* Текстовая кнопка — когда ряд вишлистов пришёл. Зона нажатия
+            ≥ 44 px — псевдоэлементом, строка участника не растёт. */}
+        {hasMany && (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="text-paper relative font-semibold before:absolute before:-inset-x-2 before:-inset-y-3.5 before:content-['']"
+          >
+            Поменять
+          </button>
+        )}
+      </span>
+      <BottomSheet
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Какой вишлист увидит твой Санта"
+      >
+        <div className="flex flex-col gap-3 pb-2">
+          {view.game.status === "drawn" && (
+            <p className="text-body text-rose">{SANTA_SEES_AFTER_DRAW}</p>
+          )}
+          <SantaWishlistChoice
+            label="Какой вишлист увидит твой Санта"
+            lists={lists}
+            value={wishlist.id}
+            budget={view.game.budget}
+            disabled={change.isPending}
+            onChange={(id) => change.mutate(id)}
+          />
+        </div>
+      </BottomSheet>
+    </>
+  );
+};

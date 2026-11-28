@@ -17,6 +17,8 @@ import {
   SantaForm,
   type SantaPair,
   type SantaPerson,
+  SantaWishlistField,
+  chosenSantaWishlistId,
   newSantaForm,
   pairsAmong,
   parseBudget,
@@ -25,6 +27,7 @@ import {
   withoutPair,
 } from "@/entities/santa-game";
 import { useFriends, useMe } from "@/entities/user";
+import { useActiveWishlist } from "@/entities/wishlist";
 
 import { createSantaGame, isApiError } from "@/shared/api";
 import { ROUTES } from "@/shared/config";
@@ -39,7 +42,7 @@ import {
   toast,
 } from "@/shared/ui";
 
-import { DEMO_GAME_TITLE, demoFriendIds } from "./model";
+import { DEMO_GAME_TITLE, demoFriendIds, ownerWishlistInput } from "./model";
 
 function toggle<T>(list: T[], value: T): T[] {
   return list.includes(value)
@@ -79,6 +82,11 @@ const SantaCreate = () => {
     setPicked((list) => update(list ?? invited));
   const [exclusions, setExclusions] = useState<SantaPair[]>([]);
   const [pairOpen, setPairOpen] = useState(false);
+  // Организатор тоже участник (spec-multi-wishlists §4.8): при двух
+  // вишлистах и больше — какой увидит его Санта, отмечен по правилу core.
+  const wishlists = useActiveWishlist();
+  const [pickedList, setPickedList] = useState<string>();
+  const chosenList = chosenSantaWishlistId(wishlists.lists, pickedList);
 
   const people: SantaPerson[] = [
     ...(me
@@ -127,6 +135,7 @@ const SantaCreate = () => {
           : undefined,
       participantIds: invited,
       exclusions: activeExclusions,
+      ...ownerWishlistInput(wishlists.lists.length, chosenList),
     };
     requireName.run(() => create.mutate(input));
   };
@@ -137,6 +146,16 @@ const SantaCreate = () => {
       <ScreenBody className="px-5 pt-2 pb-6">
         <div className="flex flex-col gap-6">
           <SantaForm values={form} onChange={setForm} />
+
+          {wishlists.hasMany && (
+            <SantaWishlistField
+              lists={wishlists.lists}
+              value={chosenList}
+              budget={parseBudget(form.budget) || null}
+              disabled={create.isPending}
+              onChange={setPickedList}
+            />
+          )}
 
           <section>
             <p className="text-label mb-1">Кто играет</p>

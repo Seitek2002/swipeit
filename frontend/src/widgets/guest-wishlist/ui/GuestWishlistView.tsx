@@ -42,6 +42,7 @@ import { Chip, StoreTag } from "@/shared/ui";
 
 import { addReservedKey, afterReserveKey } from "../model/after-reserve";
 import { type BudgetLimit, budgetChips, fitsBudget } from "../model/budget";
+import { guestListTitle } from "../model/list-name";
 import { GuestWishlistHeader } from "./GuestWishlistHeader";
 
 type Item = GuestWishlist["items"][number];
@@ -84,6 +85,9 @@ type Props = {
   // Гость по ссылке: после брони в демо — «Скопировать для чата» (X01).
   // У демо-друзей из списка сказать о брони некому.
   reservationChat?: boolean;
+  // Название вишлиста в шапке (spec-multi-wishlists §4.7) — у гостя по
+  // ссылке. Профиль друга показывает вишлисты рядом чипов (§4.9).
+  showListName?: boolean;
   // Под шапкой со своим h1 (профиль друга) — h2, на странице ссылки — h1.
   titleAs?: "h1" | "h2";
   wishlist: GuestWishlist;
@@ -295,6 +299,7 @@ export const GuestWishlistView = ({
   readOnly = false,
   renderAfterReserve,
   reservationChat = false,
+  showListName = false,
   titleAs: Title = "h1",
 }: Props) => {
   // «Подробнее»: последний открытый товар держим и после закрытия — шторка
@@ -345,6 +350,7 @@ export const GuestWishlistView = ({
     <>
       <GuestWishlistHeader
         owner={wishlist.owner}
+        listName={showListName ? guestListTitle(wishlist) : undefined}
         occasion={wishlist.meta.occasion}
         message={wishlist.meta.message}
         ownerGender={ownerGender}

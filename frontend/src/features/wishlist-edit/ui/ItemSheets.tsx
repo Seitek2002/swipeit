@@ -4,7 +4,9 @@ import { type ReactNode, useState } from "react";
 
 import {
   ArrowDown,
+  ArrowRightLeft,
   ArrowUp,
+  CopyPlus,
   Gift,
   HeartHandshake,
   type LucideIcon,
@@ -34,9 +36,11 @@ import {
 import { useMarkGiven, useUpdateItem } from "../model";
 
 export type ItemAction =
+  | "copy"
   | "delete"
   | "down"
   | "given"
+  | "move"
   | "note"
   | "restore"
   | "thanks"
@@ -60,18 +64,23 @@ type ActionRow = {
 };
 
 // Меню ⋮ (DESIGN.md §8.3): вариант, заметка, «Очень хочу», выше/ниже,
-// «Мне это подарили», удалить. Во вкладке «Подарили» — вернуть и удалить.
+// в другой вишлист, «Мне это подарили», удалить. Во вкладке «Подарили» —
+// вернуть и удалить.
 export const ItemActionsSheet = ({
   item,
   display,
   hasVariants,
   canMoveUp,
   canMoveDown,
+  canPickList = false,
   onAction,
   onClose,
 }: {
   canMoveDown: boolean;
   canMoveUp: boolean;
+  // «Переместить / Скопировать в другой вишлист» (spec-multi-wishlists
+  // §4.2): флаг включён — видны и при одном вишлисте, так функцию находят.
+  canPickList?: boolean;
   display?: ItemDisplay;
   hasVariants: boolean;
   item: null | WishlistItem;
@@ -122,6 +131,20 @@ export const ItemActionsSheet = ({
             : []),
           ...(canMoveDown
             ? [{ action: "down" as const, icon: ArrowDown, label: "Ниже" }]
+            : []),
+          ...(canPickList
+            ? [
+                {
+                  action: "move" as const,
+                  icon: ArrowRightLeft,
+                  label: "Переместить в другой вишлист",
+                },
+                {
+                  action: "copy" as const,
+                  icon: CopyPlus,
+                  label: "Скопировать в другой вишлист",
+                },
+              ]
             : []),
           { action: "given", icon: Gift, label: "Мне это подарили" },
           { action: "delete", icon: Trash2, label: "Удалить", danger: true },

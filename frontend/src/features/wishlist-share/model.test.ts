@@ -4,8 +4,13 @@ import type { ImportantDateView } from "@/shared/api";
 
 import {
   daysUntil,
+  initialShareStep,
   knownOccasionFor,
+  sentKey,
   sentReminder,
+  sentSignatureOf,
+  shareListLabel,
+  shareListName,
   stepAfterCalendar,
   whenOptions,
   wishlistSignature,
@@ -145,5 +150,127 @@ describe("напоминание после отправки (G06)", () => {
     expect(sentReminder({ current, sent, snapshotLinks: false })).toBe(
       "default",
     );
+  });
+});
+
+describe("отправка по вишлисту (spec-multi-wishlists §4.5)", () => {
+  it("у вишлиста «Новый год» первым — Новый год, даже если ближе другая дата", () => {
+    // 1 марта: до 8 Марта неделя, до Нового года — 10 месяцев.
+    const march = new Date(2027, 2, 1, 12).getTime();
+    expect(whenOptions(undefined, [], march)[0]?.key).toBe("march_8");
+    expect(whenOptions(undefined, [], march, "Новый год")[0]?.key).toBe(
+      "new_year",
+    );
+    expect(whenOptions(undefined, [], march, " новый ГОД ")[0]?.key).toBe(
+      "new_year",
+    );
+    // Остальные — по-прежнему ближайшая первой.
+    expect(
+      whenOptions({ birthday: "03-14" }, [], march, "Новый год").map(
+        (option) => option.key,
+      ),
+    ).toEqual(["new_year", "march_8", "birthday"]);
+  });
+
+  it("у вишлиста «8 Марта» первым — 8 Марта; другое название порядок не меняет", () => {
+    expect(whenOptions(undefined, [], NOW, "8 Марта")[0]?.key).toBe("march_8");
+    expect(
+      whenOptions(undefined, [], NOW, "Для дома").map((option) => option.key),
+    ).toEqual(whenOptions(undefined, [], NOW).map((option) => option.key));
+  });
+
+  it("повод из напоминания — сразу отправка", () => {
+    expect(
+      initialShareStep({
+        fromReminder: true,
+        hasOccasion: false,
+        hasManyLists: false,
+      }),
+    ).toBe("send");
+  });
+
+  it("повод у вишлиста уже есть и вишлистов несколько — сразу отправка", () => {
+    expect(
+      initialShareStep({
+        fromReminder: false,
+        hasOccasion: true,
+        hasManyLists: true,
+      }),
+    ).toBe("send");
+    expect(
+      initialShareStep({
+        fromReminder: false,
+        hasOccasion: false,
+        hasManyLists: true,
+      }),
+    ).toBe("when");
+  });
+
+  it("с одним «Общим» — как раньше: с шага «К какому дню…»", () => {
+    expect(
+      initialShareStep({
+        fromReminder: false,
+        hasOccasion: true,
+        hasManyLists: false,
+      }),
+    ).toBe("when");
+  });
+
+  it("название на шаге 4 — не у непереименованного «Общего»", () => {
+    expect(shareListName({ isDefault: true, name: "Общий" })).toBeUndefined();
+    expect(shareListName({ isDefault: true, name: "Мой" })).toBe("Мой");
+    expect(shareListName({ isDefault: false, name: "День рождения" })).toBe(
+      "День рождения",
+    );
+    expect(shareListName(undefined)).toBeUndefined();
+    expect(shareListLabel("День рождения")).toBe("Вишлист „День рождения“");
+  });
+});
+
+describe("отметка отправки по вишлисту (G06, §4.5)", () => {
+  const common = { id: "wl_common", isDefault: true };
+  const birthday = { id: "wl_bd", isDefault: false };
+
+  it("ключ — userId:wishlistId, без вишлиста — прежний userId", () => {
+    expect(sentKey("u_1", birthday)).toBe("u_1:wl_bd");
+    expect(sentKey("u_1")).toBe("u_1");
+  });
+
+  it("старое значение byUser[userId] читается как «Общий»", () => {
+    const sent = { u_1: "p_1,p_2" };
+    expect(sentSignatureOf(sent, "u_1", common)).toBe("p_1,p_2");
+    expect(sentSignatureOf(sent, "u_1")).toBe("p_1,p_2");
+    // Другой вишлист старую отправку «Общего» своей не считает.
+    expect(sentSignatureOf(sent, "u_1", birthday)).toBeUndefined();
+  });
+
+  it("новая отправка «Общего» важнее старой, вишлисты не мешают друг другу", () => {
+    const sent = {
+      u_1: "old",
+      "u_1:wl_common": "p_1",
+      "u_1:wl_bd": "p_9",
+      "u_2:wl_bd": "p_5",
+    };
+    expect(sentSignatureOf(sent, "u_1", common)).toBe("p_1");
+    expect(sentSignatureOf(sent, "u_1", birthday)).toBe("p_9");
+    expect(sentSignatureOf(sent, "u_2", common)).toBeUndefined();
+  });
+
+  it("отправили «День рождения» — напоминание над ним прячется, над «Общим» нет", () => {
+    const sent = { "u_1:wl_bd": "p_9" };
+    expect(
+      sentReminder({
+        current: "p_9",
+        sent: sentSignatureOf(sent, "u_1", birthday),
+        snapshotLinks: true,
+      }),
+    ).toBe("hidden");
+    expect(
+      sentReminder({
+        current: "p_1",
+        sent: sentSignatureOf(sent, "u_1", common),
+        snapshotLinks: true,
+      }),
+    ).toBe("default");
   });
 });

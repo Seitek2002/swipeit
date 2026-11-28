@@ -1,5 +1,6 @@
 import { type SantaMember, memberWishlistStatus } from "@/entities/santa-game";
 
+import { ROUTES } from "@/shared/config";
 import { formatPrice } from "@/shared/lib/format";
 
 // Статус строки участника (DESIGN.md §8.8). После жеребьёвки в списке один
@@ -60,3 +61,22 @@ export const memberStatus = (
   if (wishlist === "ready") return "wishlist-ready";
   return wishlist === "few" ? "wishlist-few" : "no-wishlist";
 };
+
+// Мой выбранный вишлист в игре (spec-multi-wishlists §4.8): приходит только
+// мне и только при двух вишлистах и больше (SantaMe.wishlist).
+type ChosenWishlist = { id: string; name: string } | null | undefined;
+
+// Куда ведут «Собрать вишлист» и «Добавить желание» (T28): выбран вишлист —
+// в него, иначе — в ленту подарков, как раньше.
+export const ownWishesHref = (wishlist: ChosenWishlist): string =>
+  wishlist
+    ? `${ROUTES.WISHLIST}?list=${encodeURIComponent(wishlist.id)}`
+    : ROUTES.GIFTS;
+
+// Строка «Санта увидит: „Новый год“» под моим именем и тост после смены.
+export const santaSeesLine = (name: string) => `Санта увидит: „${name}“`;
+export const santaSeesToast = (name: string) => `Санта увидит „${name}“`;
+
+// Подпись в шторке смены после жеребьёвки: письмо уже у Санты.
+export const SANTA_SEES_AFTER_DRAW =
+  "Твой Санта уже видит письмо. Он увидит новый вишлист";

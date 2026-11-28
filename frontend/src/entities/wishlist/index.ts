@@ -15,6 +15,7 @@ export {
   useUserWishlists,
   useWishlist,
   useWishlists,
+  useWishlistsItems,
   useWishlistSummary,
 } from "./api";
 export {

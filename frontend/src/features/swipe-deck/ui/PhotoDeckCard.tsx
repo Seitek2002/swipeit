@@ -260,6 +260,13 @@ export const PhotoDeckCard = ({
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (!isTop || disabled || isBusyRef.current || event.button > 0) return;
+    // С кнопок поверх фото (⋮ на карточке) жест не начинается — как с ручки
+    // в строке вишлиста (shared/ui/swipe-row).
+    if (
+      event.target instanceof Element &&
+      event.target.closest("[data-swipe-ignore]")
+    )
+      return;
     // Клик после перетаскивания на таче часто не приходит — флаг не должен
     // съесть следующий настоящий тап.
     suppressClick.current = false;

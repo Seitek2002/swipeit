@@ -45,7 +45,7 @@ const AppTabBar = () => {
   const santa = santaTabDot(games.data ?? []);
   const reminder = useActiveReminder();
   // Вишлист не менялся с последней отправки — точки нет, как и баннера (G06).
-  const sent = useSentReminder(useMyWishlist().data?.items);
+  const sent = useSentReminder(useMyWishlist().data);
   // Ждут меня в плане (Q09) — по отметке «видел» этого устройства.
   const plans = usePlans();
   const meId = useSessionStore((state) => state.activeUserId);

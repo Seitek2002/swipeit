@@ -15,8 +15,15 @@ import {
   useRequireName,
 } from "@/features/ask-name";
 
-import { ownerName, santaTerms, useSantaGame } from "@/entities/santa-game";
+import {
+  SantaWishlistField,
+  chosenSantaWishlistId,
+  ownerName,
+  santaTerms,
+  useSantaGame,
+} from "@/entities/santa-game";
 import { type User, useCreateUser, useMe } from "@/entities/user";
+import { useActiveWishlist } from "@/entities/wishlist";
 
 import {
   getSantaGame,
@@ -51,8 +58,10 @@ import {
   type ClosedInvite,
   LOST_PROFILE_ACTION,
   closedInvite,
+  joinInput,
   lostProfileHint,
   lostProfileMessage,
+  showWishlistChoice,
 } from "./model";
 
 // Длинная подпись кнопки переносится, а не упирается в края на 360 px.
@@ -241,6 +250,24 @@ const JoinContent = () => {
   });
   const view = game.data;
   const me = useMe();
+  // Какой вишлист увидит мой Санта (spec-multi-wishlists §4.8): при двух и
+  // больше — строки над «Вступить», отмечен по правилу core, пока человек
+  // не выбрал сам. С одним вишлистом или с выключенным флагом списка нет.
+  const wishlists = useActiveWishlist();
+  const [pickedList, setPickedList] = useState<string>();
+  const chosenList = chosenSantaWishlistId(wishlists.lists, pickedList);
+  // Вступить уже нельзя (S04, Z01): жеребьёвка прошла или меня убрали.
+  const closed = view
+    ? closedInvite({
+        drawn: view.game.status === "drawn",
+        removed: Boolean(view.removed),
+      })
+    : null;
+  const wishlistChoice = showWishlistChoice({
+    closed: closed !== null,
+    listCount: wishlists.lists.length,
+    signedIn: Boolean(meId),
+  });
   const isMember = view?.role === "owner" || view?.role === "participant";
 
   useEffect(() => {
@@ -271,7 +298,11 @@ const JoinContent = () => {
     join.mutate();
   };
   const join = useMutation({
-    mutationFn: () => joinSantaGame(id),
+    mutationFn: () =>
+      joinSantaGame(
+        id,
+        joinInput({ choice: wishlistChoice, chosenId: chosenList }),
+      ),
     onSuccess: (next) => {
       queryClient.setQueryData(santaKeys.detail(id), next);
       router.replace(ROUTES.SANTA_GAME(id));
@@ -351,13 +382,9 @@ const JoinContent = () => {
 
   const owner = ownerName(view);
   const joined = view.members.filter((member) => member.joined);
-  const closed = closedInvite({
-    drawn: view.game.status === "drawn",
-    removed: Boolean(view.removed),
-  });
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex min-h-full flex-col">
       {requireName.sheet}
       <div className="flex-1 px-5 pt-4">
         <p className="text-title-3 text-rose">
@@ -402,6 +429,17 @@ const JoinContent = () => {
             sessionKey={IN_APP_JOIN_NOTE_KEY}
             text={(browser) => inAppJoinText(browser, "santa")}
           />
+        )}
+        {wishlistChoice && (
+          <div className="mt-5 pb-2">
+            <SantaWishlistField
+              lists={wishlists.lists}
+              value={chosenList}
+              budget={view.game.budget}
+              disabled={join.isPending}
+              onChange={setPickedList}
+            />
+          </div>
         )}
       </div>
       <div className="flex-none px-5 pt-2 pb-[calc(env(safe-area-inset-bottom)+16px)]">

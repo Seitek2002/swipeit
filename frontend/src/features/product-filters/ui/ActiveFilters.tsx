@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import { SlidersHorizontal } from "lucide-react";
 
 import type { ProductFilters } from "@/entities/product";
@@ -12,6 +14,9 @@ type RowProps = {
   filters: ProductFilters;
   // «Скрыть цены от друга»: бюджет не показываем даже чипом — цифр нет.
   hidePrices?: boolean;
+  // Первым элементом ряда — плашка «куда летят „Хочу“» (spec-multi-wishlists
+  // §4.3): тот же скролл, без лишней высоты над колодой.
+  leading?: ReactNode;
   // Ссылка-фильтр от друга: фильтры видны, но менять нельзя (DESIGN.md §8.6).
   locked?: boolean;
   onChange?: (filters: ProductFilters) => void;
@@ -21,15 +26,17 @@ type RowProps = {
 export const ActiveFilterChips = ({
   filters,
   hidePrices = false,
+  leading,
   locked = false,
   onChange,
 }: RowProps) => {
   const chips = activeFilterChips(filters).filter(
     (chip) => !hidePrices || chip.id !== "budget",
   );
-  if (chips.length === 0) return null;
+  if (chips.length === 0 && !leading) return null;
   return (
     <div className="no-scrollbar flex flex-none gap-2 overflow-x-auto px-5 pt-2 pb-1">
+      {leading}
       {chips.map((chip) =>
         locked ? (
           <Chip key={chip.id} locked>

@@ -4,10 +4,14 @@ import { createJSONStorage, persist } from "zustand/middleware";
 export const WISHLIST_SENT_KEY = "swipeit:wishlist-sent";
 
 type WishlistSentState = {
-  // userId → отпечаток вишлиста в момент последней отправки (G06): какие
-  // желания были в «Хочу». Сам отпечаток считает фича отправки.
+  // Ключ → отпечаток вишлиста в момент последней отправки (G06): какие
+  // желания были в «Хочу». Ключ — «userId:wishlistId» (у каждого вишлиста
+  // своя отправка, spec-multi-wishlists §4.5); старое значение под «userId»
+  // — отправка до нескольких вишлистов, то есть «Общего». Ключ и отпечаток
+  // считает фича отправки (features/wishlist-share), имя поля — прежнее,
+  // чтобы старые записи читались.
   byUser: Record<string, string>;
-  remember: (userId: string, signature: string) => void;
+  remember: (key: string, signature: string) => void;
 };
 
 // Что было в вишлисте, когда его отправили в последний раз (UX-аудит G06):
@@ -18,8 +22,8 @@ export const useWishlistSentStore = create<WishlistSentState>()(
   persist(
     (set) => ({
       byUser: {},
-      remember: (userId, signature) =>
-        set((state) => ({ byUser: { ...state.byUser, [userId]: signature } })),
+      remember: (key, signature) =>
+        set((state) => ({ byUser: { ...state.byUser, [key]: signature } })),
     }),
     {
       name: WISHLIST_SENT_KEY,

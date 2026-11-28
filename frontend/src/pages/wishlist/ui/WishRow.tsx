@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ArrowRightLeft,
   Gift,
   GripVertical,
   MoreVertical,
@@ -25,6 +26,8 @@ import { withBasePath } from "@/shared/lib/base-path";
 import { useCustomImageUrl } from "@/shared/lib/dom";
 import { formatDayMonth, formatPrice } from "@/shared/lib/format";
 import { SwipeRow, type SwipeRowAction } from "@/shared/ui";
+
+import { type WishSwipeAction, wishSwipeActions } from "../model";
 
 // Всё, что нужно мини-бирке и шторкам, — из желания и товара каталога.
 export const useItemDisplay = (
@@ -101,6 +104,8 @@ type ItemHandler = (
 ) => void;
 
 type Props = {
+  // Вишлистов два и больше — в свайпе первым «Переместить» (spec §4.2).
+  hasManyLists: boolean;
   item: WishlistItem;
   onDragEnd?: () => void;
   onMenu: ItemHandler;
@@ -116,26 +121,12 @@ type Props = {
   swipeOpen: boolean;
 };
 
-// Свайп влево по строке (как в чатах): самые частые пункты меню ⋮ под
-// пальцем. «Хочу» — «Мне это подарили» и удалить; «Подарили» — вернуть и
-// удалить. Остальное (вариант, заметка, «Очень хочу», порядок) — в меню.
-const SWIPE_ACTIONS: Record<
-  WishlistItem["status"],
-  {
-    action: ItemAction;
-    icon: SwipeRowAction["icon"];
-    label: string;
-    tone?: SwipeRowAction["tone"];
-  }[]
-> = {
-  active: [
-    { action: "given", icon: Gift, label: "Подарили" },
-    { action: "delete", icon: Trash2, label: "Удалить", tone: "danger" },
-  ],
-  given: [
-    { action: "restore", icon: RotateCcw, label: "Вернуть" },
-    { action: "delete", icon: Trash2, label: "Удалить", tone: "danger" },
-  ],
+// Иконки свайп-действий; какие действия — wishSwipeActions (model).
+const SWIPE_ICONS: Record<WishSwipeAction["action"], SwipeRowAction["icon"]> = {
+  delete: Trash2,
+  given: Gift,
+  move: ArrowRightLeft,
+  restore: RotateCcw,
 };
 
 const MenuButton = ({
@@ -159,6 +150,7 @@ const MenuButton = ({
 // список свободно прокручивался пальцем (DESIGN.md §8.3). Свайп влево по
 // строке открывает действия; с ручки (data-swipe-ignore) он не начинается.
 export const WishRow = ({
+  hasManyLists,
   item,
   onMenu,
   onDragEnd,
@@ -169,9 +161,11 @@ export const WishRow = ({
 }: Props) => {
   const controls = useDragControls();
   const { display, product } = useItemDisplay(item);
-  const swipeActions = SWIPE_ACTIONS[item.status].map(
-    ({ action, ...rest }): SwipeRowAction => ({
-      ...rest,
+  const swipeActions = wishSwipeActions(item.status, hasManyLists).map(
+    ({ action, label, tone }): SwipeRowAction => ({
+      icon: SWIPE_ICONS[action],
+      label,
+      tone,
       onClick: () => onSwipeAction(action, item, display, product),
     }),
   );

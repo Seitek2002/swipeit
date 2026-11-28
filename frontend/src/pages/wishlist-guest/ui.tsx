@@ -15,11 +15,12 @@ import {
 
 import { type ReserveAccess } from "@/features/reserve-gift";
 
-import { useMe } from "@/entities/user";
+import { useFriends, useMe } from "@/entities/user";
 import { useWishlistSummary } from "@/entities/wishlist";
 
 import {
   type GuestWishlist,
+  WISHLIST_ERRORS,
   getShare,
   importExternalWishlist,
   isApiError,
@@ -49,7 +50,12 @@ import {
   useMarkInAppNoteShown,
 } from "@/shared/ui";
 
-import { type GuestNextStep, guestNextStep } from "./model";
+import {
+  type GuestNextStep,
+  deletedWishlistAction,
+  guestNextStep,
+  isDeletedWishlistError,
+} from "./model";
 
 // Пока вишлист не пришёл: аватар владельца, заголовок, бумажный лист.
 const GuestSkeleton = () => (
@@ -178,6 +184,35 @@ const NextStepPlaque = ({
   );
 };
 
+// Ссылка удалённого вишлиста (spec-multi-wishlists §5.2): пустая бирка в
+// линию и «Этот вишлист удалили». Другу — его профиль, остальным — свой
+// вишлист. owner — из снимка ссылки; у короткой ссылки его нет.
+const DeletedWishlist = ({
+  owner,
+}: {
+  owner?: { name: string; userId?: string };
+}) => {
+  const friends = useFriends();
+  const action = deletedWishlistAction({
+    owner,
+    friendIds: (friends.data ?? []).map((friend) => friend.user.id),
+  });
+  return (
+    <EmptyState
+      className="h-full"
+      title={WISHLIST_ERRORS.deleted}
+      action={
+        <Link
+          href={action.href}
+          className={buttonClassName({ variant: "secondary" })}
+        >
+          {action.label}
+        </Link>
+      }
+    />
+  );
+};
+
 // Вишлист глазами гостя и следующий шаг внизу — общий для короткой ссылки
 // (remote) и длинной (?d=).
 const GuestScreen = ({
@@ -206,6 +241,7 @@ const GuestScreen = ({
       access={access}
       readOnly={isMine}
       reservationChat
+      showListName
       renderAfterReserve={(dismiss) => (
         <NextStepPlaque step={step} onDismiss={dismiss} />
       )}
@@ -283,6 +319,7 @@ const ShortLinkGuest = ({ code }: { code: string }) => {
     }
   }, [view, code, router]);
 
+  if (isDeletedWishlistError(share.error)) return <DeletedWishlist />;
   if (isApiError(share.error) && share.error.code === "NOT_FOUND") {
     return <BrokenLink closed />;
   }
@@ -335,6 +372,10 @@ const LongLinkGuest = ({ encoded }: { encoded: string }) => {
   });
 
   if (!decoded) return <BrokenLink />;
+  // Вишлист из ссылки владелец удалил (мок узнаёт по id из «w», §5.2).
+  if (isDeletedWishlistError(external.error)) {
+    return <DeletedWishlist owner={decoded.owner} />;
+  }
   if (external.isError) return <BrokenLink />;
   // Каталог и мок-сервер ещё грузятся: шапка из ссылки — сразу, бирки —
   // скелетонами по числу желаний (DESIGN.md §6: никогда неподвижный экран).
@@ -343,6 +384,7 @@ const LongLinkGuest = ({ encoded }: { encoded: string }) => {
       <div role="status" aria-label="Загружаем вишлист">
         <GuestWishlistHeader
           owner={decoded.owner}
+          listName={decoded.listName}
           occasion={decoded.occasion}
           message={decoded.message}
         />
@@ -366,7 +408,9 @@ const LongLinkGuest = ({ encoded }: { encoded: string }) => {
       // §6.4, owner_ref «ext:…»), их видят гости той же ссылки.
       ownerId={remote ? wishlist.id : (wishlist.owner.userId ?? wishlist.id)}
       ownerUserId={wishlist.owner.userId}
-      access={remote ? { live: true } : undefined}
+      // Вне remote — id снимка: мок показывает брони и бронирует только
+      // желания этого снимка, а не всех вишлистов владельца (spec §3.7).
+      access={remote ? { live: true } : { share: wishlist.id }}
     />
   );
 };

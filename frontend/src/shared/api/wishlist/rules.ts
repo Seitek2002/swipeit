@@ -5,6 +5,7 @@ export {
   distinctWishCount,
   itemKeyOf,
   MAX_WISHLISTS,
+  pickSantaWishlist,
   sameWishlistName,
   showListName,
   WISHLIST_ERRORS,

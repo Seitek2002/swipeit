@@ -26,6 +26,7 @@ import {
   santaTerms,
   useSantaGame,
 } from "@/entities/santa-game";
+import { useMultiWishlists } from "@/entities/wishlist";
 
 import {
   isApiError,
@@ -63,6 +64,7 @@ import {
   type MemberStatus,
   memberStatus,
   ownWishesHint,
+  ownWishesHref,
 } from "../model/member-status";
 import {
   STALE_LETTERS_HINT,
@@ -78,6 +80,7 @@ import {
   LeaveGameButton,
   RemoveMemberButton,
 } from "./MemberActions";
+import { OwnWishlist } from "./OwnWishlist";
 import { RemindWithoutWishlist } from "./RemindWithoutWishlist";
 import { WardWishlist } from "./WardWishlist";
 
@@ -85,17 +88,21 @@ import { WardWishlist } from "./WardWishlist";
 const MemberStatusCell = ({
   status,
   staleDays,
+  wishesHref,
 }: {
   // Сколько дней письмо не открыто — у организатора (S04).
   staleDays?: number;
   status: MemberStatus;
+  // Куда ведут «Собрать вишлист» и «Добавить желание»: в выбранный в игре
+  // вишлист или в ленту (ownWishesHref).
+  wishesHref: string;
 }) => {
   switch (status) {
     case "add-cheaper":
     case "collect":
       return (
         <Link
-          href={ROUTES.GIFTS}
+          href={wishesHref}
           className={buttonClassName({ size: "sm", variant: "secondary" })}
         >
           {status === "add-cheaper" ? "Добавить желание" : "Собрать вишлист"}
@@ -143,6 +150,10 @@ const Members = ({ view, meId }: { meId: string; view: SantaView }) => {
   const drawn = view.game.status === "drawn";
   const me = view.members.find((member) => member.id === meId);
   const hint = me ? ownWishesHint(me, view.game.budget) : null;
+  // Мой вишлист в игре (spec-multi-wishlists §4.8): поле есть только при
+  // двух вишлистах и больше. Флаг выключен — как раньше.
+  const multi = useMultiWishlists();
+  const chosen = multi ? view.me?.wishlist : undefined;
   return (
     <section>
       <h2 className="text-label mb-1">
@@ -190,6 +201,9 @@ const Members = ({ view, meId }: { meId: string; view: SantaView }) => {
                   {hint}
                 </span>
               )}
+              {member.id === meId && chosen && (
+                <OwnWishlist view={view} wishlist={chosen} />
+              )}
             </span>
             <MemberStatusCell
               status={memberStatus(member, {
@@ -197,6 +211,7 @@ const Members = ({ view, meId }: { meId: string; view: SantaView }) => {
                 isMe: member.id === meId,
               })}
               staleDays={stale.get(member.id)}
+              wishesHref={ownWishesHref(chosen)}
             />
             {canRemoveMember(view, meId, member.id) && (
               <RemoveMemberButton view={view} member={member} />

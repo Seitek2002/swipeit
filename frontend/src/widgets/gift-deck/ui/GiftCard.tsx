@@ -24,10 +24,15 @@ import {
   type VariantGroup,
 } from "@/entities/product";
 
+import { CardMenuButton } from "./CardMenu";
+
 type Props = {
   // Обучающая карточка (DESIGN.md §7 DeckGuide): слой поверх фото.
   guide?: boolean;
   hidePrices?: boolean;
+  // Меню ⋮ на фото (spec-multi-wishlists §4.4). Нет — нет и кнопки: колода
+  // ссылки-фильтра, обучающая карточка, меню пустое.
+  onOpenMenu?: () => void;
   // Открытое фото — колоде для окна предзагрузки (saveData: «следующее после
   // текущего»).
   onPhotoChange?: (index: number) => void;
@@ -70,6 +75,7 @@ export const GiftCard = ({
   hidePrices = false,
   pickMode = false,
   guide = false,
+  onOpenMenu,
   onPhotoChange,
   onVariantChange,
 }: Props) => {
@@ -115,6 +121,15 @@ export const GiftCard = ({
           concealed={guide && state.isTop}
           onOpenDetails={state.scrollToDetails}
         />
+        {/* Кнопка — только у верхней, не на обучающей и не в ссылке-фильтре
+            (там вишлист ни при чём). */}
+        {onOpenMenu && state.isTop && !guide && !pickMode && (
+          <CardMenuButton
+            title={product.title}
+            disabled={state.disabled}
+            onOpen={onOpenMenu}
+          />
+        )}
         {guide && state.isTop && (
           <DeckGuide
             x={state.x}

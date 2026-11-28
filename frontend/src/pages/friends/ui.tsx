@@ -10,7 +10,7 @@ import { AppHeader } from "@/widgets/app-header";
 import { FriendPickSheet } from "@/widgets/friend-pick-sheet";
 
 import { type FriendSummary, useFriends, usePresence } from "@/entities/user";
-import { useWishlistSummary } from "@/entities/wishlist";
+import { useUserWishlists, useWishlistSummary } from "@/entities/wishlist";
 
 import { getMode } from "@/shared/api";
 import { REMOTE_COPY, ROUTES } from "@/shared/config";
@@ -26,6 +26,7 @@ import {
   buttonClassName,
 } from "@/shared/ui";
 
+import { birthdayListLink } from "./model";
 import { MyReservations } from "./my-reservations";
 import { OpenedWishlists } from "./opened-wishlists";
 
@@ -62,44 +63,57 @@ const SoonCard = ({
 }: {
   friend: FriendSummary;
   onPick: () => void;
-}) => (
-  <div className="paper rounded-paper shadow-paper mx-5 mt-2 px-4 pt-3.5 pb-1">
-    <Link
-      href={ROUTES.FRIEND_PROFILE(friend.user.id)}
-      className="flex items-center gap-3.5 pb-3"
-    >
-      <Avatar
-        name={friend.user.name}
-        color={friend.user.avatarColor}
-        size={48}
-        decorative
-      />
-      <span className="min-w-0 flex-1">
-        <span className="text-title-3 block">
-          {whenLabel(friend.daysToBirthday ?? 0)} у {friend.user.name}
+}) => {
+  // Несколько вишлистов (spec §2.10): ведём на вишлист к дню рождения. С
+  // выключенным флагом или одним вишлистом — профиль, как раньше.
+  const { data: lists } = useUserWishlists(friend.user.id);
+  const link = birthdayListLink(friend.user.id, lists);
+  return (
+    <div className="paper rounded-paper shadow-paper mx-5 mt-2 px-4 pt-3.5 pb-1">
+      <Link href={link.href} className="flex items-center gap-3.5 pb-3">
+        <Avatar
+          name={friend.user.name}
+          color={friend.user.avatarColor}
+          size={48}
+          decorative
+        />
+        <span className="min-w-0 flex-1">
+          <span className="text-title-3 block">
+            {whenLabel(friend.daysToBirthday ?? 0)} у {friend.user.name}
+          </span>
+          <span className="text-caption text-ink-soft mt-0.5 flex items-center gap-1">
+            <Gift
+              aria-hidden
+              size={14}
+              strokeWidth={1.75}
+              className="flex-none"
+            />
+            {/* Название — пользовательский текст, не склоняем (DESIGN §8.4). */}
+            <span className="min-w-0 truncate">
+              {link.listName
+                ? `Посмотреть вишлист „${link.listName}“`
+                : "Посмотреть вишлист"}
+            </span>
+          </span>
         </span>
-        <span className="text-caption text-ink-soft mt-0.5 flex items-center gap-1">
-          <Gift aria-hidden size={14} strokeWidth={1.75} />
-          Посмотреть вишлист
-        </span>
-      </span>
-      <ChevronRight
-        aria-hidden
-        size={22}
-        strokeWidth={1.75}
-        className="text-ink-soft flex-none"
-      />
-    </Link>
-    <button
-      type="button"
-      onClick={onPick}
-      className="border-paper-2 text-ink flex min-h-11 w-full items-center gap-2 border-t text-[15px] leading-5 font-semibold"
-    >
-      <Sparkles aria-hidden size={16} strokeWidth={1.75} />
-      Предложить выбрать
-    </button>
-  </div>
-);
+        <ChevronRight
+          aria-hidden
+          size={22}
+          strokeWidth={1.75}
+          className="text-ink-soft flex-none"
+        />
+      </Link>
+      <button
+        type="button"
+        onClick={onPick}
+        className="border-paper-2 text-ink flex min-h-11 w-full items-center gap-2 border-t text-[15px] leading-5 font-semibold"
+      >
+        <Sparkles aria-hidden size={16} strokeWidth={1.75} />
+        Предложить выбрать
+      </button>
+    </div>
+  );
+};
 
 const FriendSection = ({
   title,

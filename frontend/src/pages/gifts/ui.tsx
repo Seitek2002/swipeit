@@ -5,7 +5,11 @@ import { useState } from "react";
 import Link from "next/link";
 
 import { AppHeader } from "@/widgets/app-header";
-import { GiftDeck, GiftDeckSkeleton } from "@/widgets/gift-deck";
+import {
+  GiftDeck,
+  GiftDeckSkeleton,
+  useWishTargetBanner,
+} from "@/widgets/gift-deck";
 import { useSantaNudgeBanner } from "@/widgets/santa-nudge";
 
 import { NAME_CAPTIONS, NameForm, useRequireName } from "@/features/ask-name";
@@ -58,6 +62,9 @@ export const GiftsPage = () => {
     onBudget: (max) =>
       setFilters({ ...filters, budget: { ...filters.budget, max } }),
   });
+  // Куда летят «Хочу» — при двух и больше вишлистах (spec-multi-wishlists
+  // §4.3): первым чипом ряда фильтров.
+  const target = useWishTargetBanner();
 
   return (
     <Screen>
@@ -76,7 +83,11 @@ export const GiftsPage = () => {
       />
       <div className="flex min-h-0 flex-1 flex-col pb-[var(--tabbar-space)]">
         {santa.banner}
-        <ActiveFilterChips filters={filters} onChange={setFilters} />
+        <ActiveFilterChips
+          filters={filters}
+          leading={target.pill}
+          onChange={setFilters}
+        />
         <GiftDeck
           filters={filters}
           onEditFilters={() => setFiltersOpen(true)}
@@ -110,6 +121,7 @@ export const GiftsPage = () => {
         onShareError={requireName.handleError}
       />
       {requireName.sheet}
+      {target.sheets}
     </Screen>
   );
 };

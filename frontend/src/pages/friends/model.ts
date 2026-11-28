@@ -1,4 +1,6 @@
-import type { MyReservation } from "@/shared/api";
+import type { FriendWishlistsResponse } from "@/entities/wishlist";
+
+import type { MyReservation, OpenedWishlist } from "@/shared/api";
 import { ROUTES } from "@/shared/config";
 
 // Куда ведут фото и название строки «Я дарю» (UX-аудит X03): бронь по
@@ -31,5 +33,45 @@ export const reservationCaption = ({
     .join(" · ");
 
 // Подпись строки «Открывал по ссылке»: повод, если он есть, и «по ссылке».
-export const openedCaption = (occasion: string): string =>
-  [occasion, "по ссылке"].filter(Boolean).join(" · ");
+// У удалённого вишлиста повода уже нет — только «по ссылке».
+export const openedCaption = (occasion: string, deleted = false): string =>
+  [!deleted && occasion, "по ссылке"].filter(Boolean).join(" · ");
+
+// Нижняя строка «Открывал по ссылке» (spec-multi-wishlists §3.5): с
+// названием вишлиста — «Посмотреть вишлист „День рождения“» (имя человека
+// уже строкой выше, без склонения); у «Общего» названия нет. Вишлист удалили —
+// строка ведёт на «Этот вишлист удалили» и так и подписана.
+export const openedLinkLabel = ({
+  deleted,
+  listName,
+}: Pick<OpenedWishlist, "deleted" | "listName">): string =>
+  deleted
+    ? "Этот вишлист удалили"
+    : listName
+      ? `Посмотреть вишлист „${listName}“`
+      : "Посмотреть вишлист";
+
+// Карточка «Через 5 дней у Нурай — посмотреть вишлист» (spec §2.10): у
+// друга с несколькими вишлистами ведёт на вишлист к дню рождения (самый
+// новый из таких — ряд идёт по созданию), если он есть среди видимых. Нет
+// такого или вишлист один — профиль, как раньше. Открытый по умолчанию — без
+// ?list=.
+export const birthdayListLink = (
+  friendId: string,
+  data: FriendWishlistsResponse | undefined,
+): { href: string; listName?: string } => {
+  const profile = ROUTES.FRIEND_PROFILE(friendId);
+  const lists = data?.lists ?? [];
+  if (lists.length < 2) return { href: profile };
+  const birthday = [...lists]
+    .reverse()
+    .find((list) => list.occasion?.kind === "birthday");
+  if (!birthday) return { href: profile };
+  return {
+    href:
+      birthday.id === data?.openId
+        ? profile
+        : `${profile}&list=${encodeURIComponent(birthday.id)}`,
+    listName: birthday.name,
+  };
+};

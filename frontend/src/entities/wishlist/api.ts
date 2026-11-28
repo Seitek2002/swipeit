@@ -3,6 +3,7 @@
 import {
   type QueryClient,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -73,6 +74,25 @@ export const usePrefetchWishlist = () => {
   const queryClient = useQueryClient();
   return (listId?: string) =>
     void queryClient.prefetchQuery(wishlistQuery(listId));
+};
+
+// Желания нескольких своих вишлистов — для «Уже есть» в шторке выбора
+// «Переместить / Скопировать» (spec §4.2). Запросы — только пока она открыта
+// (enabled); вишлистов до 10, ответы те же, что у чипов ряда (кэш общий).
+export const useWishlistsItems = (
+  listIds: readonly string[],
+  enabled: boolean,
+) => {
+  const signedIn = useSignedIn();
+  const multi = useMultiWishlists();
+  return useQueries({
+    queries: listIds.map((id) => ({
+      ...wishlistQuery(id),
+      enabled: enabled && signedIn && multi,
+    })),
+    combine: (results) =>
+      new Map(listIds.map((id, index) => [id, results[index]?.data?.items])),
+  });
 };
 
 // Ряд своих вишлистов и главный (GET /wishlists). Только с включённым флагом.

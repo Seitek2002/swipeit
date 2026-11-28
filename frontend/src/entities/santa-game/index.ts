@@ -54,3 +54,12 @@ export { ExclusionList } from "./ui/ExclusionList";
 export { InviteFriendsButton } from "./ui/InviteFriendsButton";
 export { PairSheet } from "./ui/PairSheet";
 export { SantaForm } from "./ui/SantaForm";
+export {
+  SantaWishlistChoice,
+  SantaWishlistField,
+} from "./ui/SantaWishlistChoice";
+export {
+  chosenSantaWishlistId,
+  defaultSantaWishlistId,
+  santaListCaption,
+} from "./wishlist-choice";

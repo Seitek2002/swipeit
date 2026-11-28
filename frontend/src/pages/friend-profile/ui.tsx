@@ -1,9 +1,10 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { Gift } from "lucide-react";
 
 import { AppHeader } from "@/widgets/app-header";
@@ -11,9 +12,13 @@ import { FriendPickSheet } from "@/widgets/friend-pick-sheet";
 import { GuestWishlistView } from "@/widgets/guest-wishlist";
 
 import { useUser } from "@/entities/user";
-import { useUserWishlist } from "@/entities/wishlist";
+import {
+  isWishlistMissing,
+  useUserWishlist,
+  useUserWishlists,
+} from "@/entities/wishlist";
 
-import { isApiError } from "@/shared/api";
+import { getUserWishlist, isApiError, wishlistKeys } from "@/shared/api";
 import { ROUTES } from "@/shared/config";
 import {
   Button,
@@ -24,20 +29,69 @@ import {
   Skeleton,
 } from "@/shared/ui";
 
-const ProfileContent = ({ id }: { id?: string }) => {
+import { FriendWishlistTabs } from "./lists";
+import { friendListHref, friendListsViewOf } from "./model";
+
+const ProfileContent = ({
+  id,
+  listParam,
+}: {
+  id?: string;
+  listParam: null | string;
+}) => {
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const user = useUser(id);
-  const wishlist = useUserWishlist(id);
+  // Несколько вишлистов (spec-multi-wishlists §2.10, §4.9): ряд непустых
+  // вишлистов друга; открыт ?list= или тот, что сервер открывает первым.
+  // С выключенным флагом ряда нет и ?list= не учитывается — как раньше.
+  const lists = useUserWishlists(id);
+  const view = friendListsViewOf(lists.data, listParam);
+  const wishlist = useUserWishlist(id, view.queryListId);
   const [pickOpen, setPickOpen] = useState(false);
+  // ?list= больше не открыть (вишлист удалили, в нём пусто, id чужой) —
+  // на вишлист по умолчанию, а не «Такого друга не нашли».
+  const listMissing =
+    Boolean(view.queryListId) && isWishlistMissing(wishlist.error);
+  const leaveList = view.stale || listMissing;
+  useEffect(() => {
+    if (id && leaveList) {
+      router.replace(ROUTES.FRIEND_PROFILE(id), { scroll: false });
+    }
+  }, [id, leaveList, router]);
+
+  // Переключение чипа: прежний вишлист на экране, пока грузится новый, —
+  // без мигания скелетона на всю страницу.
+  const [shown, setShown] = useState(wishlist.data);
+  if (wishlist.data && wishlist.data !== shown) setShown(wishlist.data);
+  const data = wishlist.data ?? (wishlist.isError ? undefined : shown);
+
+  const openId = lists.data?.openId;
+  const selectList = (listId: string) => {
+    if (id)
+      router.replace(friendListHref(id, listId, openId), { scroll: false });
+  };
+  // Касание чипа: вишлист в пути, пока палец не оторвался. Открытый по
+  // умолчанию — под ключом без ?list=, как его и запросит экран.
+  const prefetchList = (listId: string) => {
+    if (!id) return;
+    const queryListId = listId === openId ? undefined : listId;
+    void queryClient.prefetchQuery({
+      queryKey: wishlistKeys.user(id, queryListId),
+      queryFn: () => getUserWishlist(id, { listId: queryListId }),
+    });
+  };
 
   const notFound =
     !id ||
-    [user.error, wishlist.error].some(
-      (error) => isApiError(error) && error.code === "NOT_FOUND",
-    );
+    (isApiError(user.error) && user.error.code === "NOT_FOUND") ||
+    (!listMissing &&
+      isApiError(wishlist.error) &&
+      wishlist.error.code === "NOT_FOUND");
   if (notFound) {
     return <EmptyState className="h-full" title="Такого друга не нашли." />;
   }
-  if (user.isError || wishlist.isError) {
+  if (user.isError || (wishlist.isError && !listMissing)) {
     return (
       <EmptyState
         className="h-full"
@@ -56,7 +110,7 @@ const ProfileContent = ({ id }: { id?: string }) => {
       />
     );
   }
-  if (!user.data || !wishlist.data) {
+  if (!user.data || !data || leaveList) {
     return (
       <div className="flex flex-col gap-4 px-5 pt-2">
         <Skeleton className="size-14 rounded-full" />
@@ -70,22 +124,37 @@ const ProfileContent = ({ id }: { id?: string }) => {
   return (
     <>
       <GuestWishlistView
-        wishlist={wishlist.data}
+        // Другой вишлист — с чистого листа: фильтр бюджета, «Подробнее» и
+        // плашка после брони — у каждого свои.
+        key={data.list?.id ?? "default"}
+        wishlist={data}
         ownerId={user.data.id}
         ownerGender={audience === "all" ? undefined : audience}
         titleAs="h2"
         headerAction={
-          // Подарок на выбор другу — здесь его и ищут, а не на дне шторки
-          // фильтров своей ленты (UX-аудит 27.11.2026, M5). Secondary:
-          // мандарин на экране — у «Забронирую я».
-          <Button
-            variant="secondary"
-            className="w-full"
-            onClick={() => setPickOpen(true)}
-          >
-            <Gift aria-hidden size={18} strokeWidth={1.75} />
-            Предложить выбрать подарок
-          </Button>
+          <>
+            {view.shown && lists.data && (
+              <div className="mb-4">
+                <FriendWishlistTabs
+                  lists={lists.data.lists}
+                  openId={view.openId}
+                  onSelect={selectList}
+                  onPrefetch={prefetchList}
+                />
+              </div>
+            )}
+            {/* Подарок на выбор другу — здесь его и ищут, а не на дне
+                шторки фильтров своей ленты (UX-аудит 27.11.2026, M5).
+                Secondary: мандарин на экране — у «Забронирую я». */}
+            <Button
+              variant="secondary"
+              className="w-full"
+              onClick={() => setPickOpen(true)}
+            >
+              <Gift aria-hidden size={18} strokeWidth={1.75} />
+              Предложить выбрать подарок
+            </Button>
+          </>
         }
       />
       <FriendPickSheet
@@ -99,7 +168,9 @@ const ProfileContent = ({ id }: { id?: string }) => {
 };
 
 const ProfileScreen = () => {
-  const id = useSearchParams()?.get("id") ?? undefined;
+  const searchParams = useSearchParams();
+  const id = searchParams?.get("id") ?? undefined;
+  const listParam = searchParams?.get("list") ?? null;
   const { data: user } = useUser(id);
   const name = user?.name?.trim();
 
@@ -113,7 +184,8 @@ const ProfileScreen = () => {
         backHref={ROUTES.FRIENDS}
       />
       <ScreenBody>
-        <ProfileContent id={id} />
+        {/* Другой друг — свой экран: прежний вишлист не мелькает. */}
+        <ProfileContent key={id} id={id} listParam={listParam} />
       </ScreenBody>
     </Screen>
   );

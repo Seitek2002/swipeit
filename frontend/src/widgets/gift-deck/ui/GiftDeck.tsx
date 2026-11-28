@@ -19,18 +19,19 @@ import {
   type SwipeDeckHandle,
   type SwipeDirection,
 } from "@/features/swipe-deck";
+import { WishlistCreateSheet } from "@/features/wishlist-edit";
 
 import {
   GiftCardSkeleton,
   type Product,
   type ProductFilters,
+  cheapestOffer,
 } from "@/entities/product";
-import { useWishlistSummary } from "@/entities/wishlist";
+import { useActiveWishlist, useWishlistSummary } from "@/entities/wishlist";
 
 import {
   type SwipeContext,
   type SwipeDecision,
-  createSwipe,
   getFeed,
   getMe,
   markHintSeen,
@@ -42,6 +43,7 @@ import {
 } from "@/shared/api";
 import { INTEREST_LABELS, ROUTES } from "@/shared/config";
 import { withBasePath } from "@/shared/lib/base-path";
+import { copyText } from "@/shared/lib/dom";
 import { formatPrice } from "@/shared/lib/format";
 import {
   preloadPlan,
@@ -52,6 +54,15 @@ import { usePreloaderDone, usePreloaderHold } from "@/shared/lib/preloader";
 import { useConnectionStatus } from "@/shared/lib/realtime";
 import { Button, EmptyState, toast } from "@/shared/ui";
 
+import {
+  addedToast,
+  cardMenuOf,
+  readWishTargetSeen,
+  sendDeckSwipe,
+  wishTargetNotice,
+  writeWishTargetSeen,
+} from "../model";
+import { CardMenuSheet } from "./CardMenu";
 import { GiftCard } from "./GiftCard";
 import { RIBBON_HEIGHT, RIBBON_SEGMENTS, WishRibbon } from "./WishRibbon";
 import { WishlistReadySheet } from "./WishlistReadySheet";
@@ -84,6 +95,14 @@ const DECISIONS: Record<SwipeDirection, SwipeDecision> = {
 const PAGE_SIZE = 10;
 // Бант рисуется 0.6 с и пару раз качается — шторка открывается после него.
 const BOW_DURATION_MS = 1400;
+// Шторка уезжает 220 мс (DESIGN.md §6 sheet): карточка улетает и следующая
+// шторка открывается после неё.
+const SHEET_EXIT_MS = 230;
+// «В „Для дома“» из меню ждёт свой улёт не дольше этого: не дождался
+// (колода была занята) — следующий «Хочу» уйдёт в главный, как обычно.
+const TARGET_TTL_MS = 2000;
+
+type ListTarget = { id: string; name: string };
 
 const contextKeyOf = (context: SwipeContext) =>
   context.kind === "self" ? "self" : `pick:${context.requestId}`;
@@ -118,6 +137,7 @@ export const GiftDeck = ({
   const queryClient = useQueryClient();
   const router = useRouter();
   const summary = useWishlistSummary();
+  const lists = useActiveWishlist();
   const deckRef = useRef<SwipeDeckHandle>(null);
   // Нет связи с ноутбуком (lan) — колода неактивна, чтобы ни один свайп не
   // потерялся (DESIGN.md §8.11).
@@ -150,7 +170,31 @@ export const GiftDeck = ({
   const swipedRef = useRef<Product[]>([]);
   const bowTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  useEffect(() => () => clearTimeout(bowTimer.current), []);
+  // Меню ⋮ на карточке (spec-multi-wishlists §4.4): чьё открыто, для кого
+  // создаём вишлист, куда уйдёт ближайший «Хочу» этой карточки.
+  const [menuFor, setMenuFor] = useState<null | Product>(null);
+  const [createFor, setCreateFor] = useState<null | Product>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const pendingTarget = useRef<
+    (ListTarget & { at: number; productId: string }) | null
+  >(null);
+  const menuTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  // Стол и история для таймера шторки и «Отменить» в тосте: они живут
+  // дольше рендера.
+  const latest = useRef({ history, queue });
+  useEffect(() => {
+    latest.current = { history, queue };
+  });
+
+  useEffect(
+    () => () => {
+      clearTimeout(bowTimer.current);
+      clearTimeout(menuTimer.current);
+    },
+    [],
+  );
 
   // Лента над колодой — по желаниям в «Хочу», свои тоже (TECH_SPEC §6).
   const likeCount = likes ?? summary.wishCount;
@@ -321,9 +365,44 @@ export const GiftDeck = ({
     if (status === "idle" && !stopped) void loadMore(queue);
   };
 
+  // Первый «Хочу» после смены главного — тост один раз на устройстве
+  // (spec §4.3). Дальше ориентир — плашка над колодой.
+  const noticeWishTarget = () => {
+    if (!lists.enabled || context.kind !== "self") return;
+    const seen = readWishTargetSeen();
+    const notice = wishTargetNotice(seen, lists.activeId, lists.hasMany);
+    if (notice.seen && notice.seen !== seen) writeWishTargetSeen(notice.seen);
+    if (notice.show && lists.active) {
+      toast(addedToast(lists.active.name), {
+        below: showRibbon ? RIBBON_HEIGHT : undefined,
+      });
+    }
+  };
+
+  // Куда ушёл этот «Хочу»: вишлист из меню карточки или главный (null).
+  const takeTarget = (product: Product, direction: SwipeDirection) => {
+    const pending = pendingTarget.current;
+    pendingTarget.current = null;
+    return pending &&
+      pending.productId === product.id &&
+      direction === "right" &&
+      Date.now() - pending.at < TARGET_TTL_MS
+      ? pending
+      : null;
+  };
+
+  // «Отменить» в тосте — только пока это последний свайп: свайпнул дальше —
+  // карточку возвращает «Вернуть», как обычно.
+  const undoIfLast = (productId: string) => {
+    const { history: done } = latest.current;
+    const last = done[done.length - 1];
+    if (last?.product.id === productId) deckRef.current?.undo();
+  };
+
   const handleDecision = (product: Product, direction: SwipeDirection) => {
     // Обучающая карточка улетела в любую сторону — слоя больше нет нигде.
     if (product.id === guideId) guide.done();
+    const target = takeTarget(product, direction);
     onSwipe?.();
     setQueue((current) => current.filter((item) => item.id !== product.id));
     setHistory((current) => [...current, { product, direction }]);
@@ -332,6 +411,14 @@ export const GiftDeck = ({
     if (isLike(direction)) {
       setLikes((count) => (count ?? summary.wishCount) + 1);
       onLike?.(product, direction);
+      if (target) {
+        toast(addedToast(target.name), {
+          below: showRibbon ? RIBBON_HEIGHT : undefined,
+          action: { label: "Отменить", onClick: () => undoIfLast(product.id) },
+        });
+      } else {
+        noticeWishTarget();
+      }
     }
     // Подробности карточки показывают первый вариант выбранным («Мне
     // подойдёт: чёрный, M») — его и сохраняем, если человек ничего не менял.
@@ -339,11 +426,12 @@ export const GiftDeck = ({
       variants.current[product.id] ??
       (product.variants?.length ? defaultChoice(product.variants) : undefined);
     enqueue(() =>
-      createSwipe({
+      sendDeckSwipe({
         productId: product.id,
         decision: DECISIONS[direction],
         context,
         variantChoice,
+        wishlistId: target?.id,
       }),
     ).then(
       (response) => {
@@ -397,6 +485,49 @@ export const GiftDeck = ({
       () => toast("Не получилось вернуть", { tone: "error" }),
     );
     return { key: last.product.id, direction: last.direction };
+  };
+
+  // «В „Для дома“» (spec §4.4) = «Хочу» в этот вишлист: шторка уезжает,
+  // карточка улетает вправо той же анимацией, что «Хочу» с кнопки. Главный
+  // не меняется.
+  const sendTo = (product: Product, list: ListTarget) => {
+    clearTimeout(menuTimer.current);
+    menuTimer.current = setTimeout(() => {
+      // Сверху уже другая карточка — не отправлять её вместо этой.
+      if (latest.current.queue[0]?.id !== product.id) return;
+      pendingTarget.current = {
+        ...list,
+        productId: product.id,
+        at: Date.now(),
+      };
+      deckRef.current?.swipe("right");
+    }, SHEET_EXIT_MS);
+  };
+
+  const handleMenuSend = (product: Product, list: ListTarget) => {
+    setMenuFor(null);
+    sendTo(product, { id: list.id, name: list.name });
+  };
+
+  // «В новый вишлист…»: шторка создания (не главный, решение В7), потом —
+  // как «В „…“».
+  const handleMenuCreate = (product: Product) => {
+    setMenuFor(null);
+    setCreateFor(product);
+    clearTimeout(menuTimer.current);
+    menuTimer.current = setTimeout(() => setCreateOpen(true), SHEET_EXIT_MS);
+  };
+
+  // Ссылка самого дешёвого оффера (spec §4.4, решение В6): страницы товара у
+  // нас нет. Копируем сразу по тапу — буфер обмена требует жеста.
+  const handleMenuCopy = (product: Product) => {
+    setMenuFor(null);
+    void copyText(cheapestOffer(product).url).then((ok) =>
+      toast(ok ? "Ссылка скопирована" : "Не получилось скопировать", {
+        tone: ok ? "success" : "error",
+        below: showRibbon ? RIBBON_HEIGHT : undefined,
+      }),
+    );
   };
 
   const handleRestart = () => {
@@ -478,6 +609,12 @@ export const GiftDeck = ({
           <GiftCard
             product={product}
             guide={product.id === guideId}
+            onOpenMenu={
+              context.kind === "self" &&
+              cardMenuOf(lists, product.offers.length > 0).shown
+                ? () => setMenuFor(product)
+                : undefined
+            }
             hidePrices={hidePrices}
             pickMode={context.kind === "pick"}
             onPhotoChange={(index) => setTopPhoto({ id: product.id, index })}
@@ -502,6 +639,31 @@ export const GiftDeck = ({
         }
         empty={stopped ?? empty}
       />
+      {context.kind === "self" && (
+        <CardMenuSheet
+          product={menuFor}
+          menu={cardMenuOf(lists, (menuFor?.offers.length ?? 0) > 0)}
+          onClose={() => setMenuFor(null)}
+          onSend={handleMenuSend}
+          onCreate={handleMenuCreate}
+          onCopy={handleMenuCopy}
+        />
+      )}
+      {context.kind === "self" && lists.enabled && (
+        <WishlistCreateSheet
+          open={createOpen}
+          // Из меню карточки новый не главный (решение В7): человек кладёт
+          // туда один подарок.
+          makeActive={false}
+          onClose={() => {
+            setCreateOpen(false);
+            setCreateFor(null);
+          }}
+          onCreated={(list) => {
+            if (createFor) sendTo(createFor, { id: list.id, name: list.name });
+          }}
+        />
+      )}
       <WishlistReadySheet
         open={readyOpen}
         count={summary.activeCount}

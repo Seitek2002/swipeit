@@ -58,3 +58,28 @@ export const lostProfileMessage = ({
     : "мой старый профиль";
   return `Я в Тайном Санте «${title}», но телефон потерял мой профиль. Убери, пожалуйста, ${profile}, чтобы моего подопечного взял другой Санта`;
 };
+
+// Выбор «Какой вишлист увидит твой Санта» над «Вступить в игру»
+// (spec-multi-wishlists §4.8): только у профиля с двумя вишлистами и
+// больше и только пока вступить можно. Без профиля «Вступить» создаёт новый
+// — у него один «Общий», выбирать нечего.
+export const showWishlistChoice = ({
+  closed,
+  listCount,
+  signedIn,
+}: {
+  closed: boolean;
+  listCount: number;
+  signedIn: boolean;
+}) => signedIn && !closed && listCount > 1;
+
+// Тело «Вступить»: при выборе — отмеченный вишлист (тот, что человек видел
+// на экране), без выбора — пустое, как раньше: сервер возьмёт «Общий».
+export const joinInput = ({
+  chosenId,
+  choice,
+}: {
+  choice: boolean;
+  chosenId: string | undefined;
+}): { wishlistId?: string } =>
+  choice && chosenId ? { wishlistId: chosenId } : {};

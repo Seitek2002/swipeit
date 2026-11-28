@@ -10,6 +10,7 @@ import {
   emptyListText,
   listChipLabel,
   listHref,
+  wishSwipeActions,
   wishlistRowOf,
 } from "./model";
 
@@ -151,5 +152,34 @@ describe("тексты", () => {
     expect(activatedToast("День рождения")).toBe(
       "Теперь „Хочу“ попадают в „День рождения“",
     );
+  });
+});
+
+describe("wishSwipeActions: свайп-действия строки (spec §4.2)", () => {
+  const actionsOf = (status: "active" | "given", hasMany: boolean) =>
+    wishSwipeActions(status, hasMany).map((entry) => entry.action);
+
+  it("один вишлист — как раньше: «Подарили», «Удалить»", () => {
+    expect(wishSwipeActions("active", false)).toEqual([
+      { action: "given", label: "Подарили" },
+      { action: "delete", label: "Удалить", tone: "danger" },
+    ]);
+  });
+
+  it("два и больше — первым «Переместить», всего три (216 px на 360)", () => {
+    expect(wishSwipeActions("active", true)).toEqual([
+      { action: "move", label: "Переместить" },
+      { action: "given", label: "Подарили" },
+      { action: "delete", label: "Удалить", tone: "danger" },
+    ]);
+  });
+
+  it("«Копировать» в свайп не ставим", () => {
+    expect(actionsOf("active", true)).not.toContain("copy");
+  });
+
+  it("«Подарили» — «Вернуть», «Удалить» при любом числе вишлистов", () => {
+    expect(actionsOf("given", false)).toEqual(["restore", "delete"]);
+    expect(actionsOf("given", true)).toEqual(["restore", "delete"]);
   });
 });

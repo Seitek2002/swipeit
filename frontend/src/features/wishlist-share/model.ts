@@ -1,4 +1,11 @@
-import type { ImportantDateView, Occasion, User } from "@/shared/api";
+import {
+  type ImportantDateView,
+  type Occasion,
+  type User,
+  type Wishlist,
+  sameWishlistName,
+  showListName,
+} from "@/shared/api";
 import { FIXED_OCCASION_DATES } from "@/shared/config";
 import { formatBirthday } from "@/shared/lib/format";
 
@@ -44,13 +51,22 @@ export const daysUntil = (monthDay: string, now: number): number => {
   return Math.round((next.getTime() - today.getTime()) / 86_400_000);
 };
 
+// Праздник, который вишлист назван сам (spec-multi-wishlists §4.5): у
+// вишлиста «Новый год» первым стоит «Новый год, 31 декабря».
+const HOLIDAY_NAMES: ReadonlyArray<{ icon: WhenIcon; name: string }> = [
+  { name: "Новый год", icon: "new_year" },
+  { name: "8 Марта", icon: "march_8" },
+];
+
 // Варианты шага «К какому дню друзьям готовить подарки?» (DESIGN.md §8.4):
 // свой день рождения, сохранённые значимые даты, Новый год и 8 Марта —
-// ближайшая первой.
+// ближайшая первой. listName — название отправляемого вишлиста: праздник с
+// тем же названием встаёт первым.
 export const whenOptions = (
   me: Pick<User, "birthday"> | undefined,
   dates: ImportantDateView[],
   now: number,
+  listName?: string,
 ): WhenOption[] => {
   const options: WhenOption[] = [];
   if (me?.birthday) {
@@ -87,7 +103,59 @@ export const whenOptions = (
       daysLeft: daysUntil(FIXED_OCCASION_DATES.march_8, now),
     },
   );
-  return options.sort((a, b) => a.daysLeft - b.daysLeft);
+  const holiday =
+    listName &&
+    HOLIDAY_NAMES.find((entry) => sameWishlistName(entry.name, listName))?.icon;
+  return options.sort(
+    (a, b) =>
+      Number(b.icon === holiday) - Number(a.icon === holiday) ||
+      a.daysLeft - b.daysLeft,
+  );
+};
+
+// С какого шага открыть шторку (spec-multi-wishlists §4.5):
+//   повод из напоминания — сразу отправка (DESIGN.md §7 ReminderBanner);
+//   у вишлиста повод уже есть, а вишлистов несколько — тоже сразу отправка,
+//     как «повторная отправка»: повод у каждого свой и уже выбран;
+//   иначе — «К какому дню…». С одним «Общим» — как раньше.
+export const initialShareStep = ({
+  fromReminder,
+  hasOccasion,
+  hasManyLists,
+}: {
+  fromReminder: boolean;
+  hasManyLists: boolean;
+  hasOccasion: boolean;
+}): ShareStep =>
+  fromReminder || (hasManyLists && hasOccasion) ? "send" : "when";
+
+// Название отправляемого вишлиста на шаге отправки (§4.5): строка над
+// поводом «Вишлист „День рождения“» и строка на мини-открытке. У
+// непереименованного «Общего» названия нет — строк нет. Название — свободный
+// текст: в „лапках“, не склоняем (DESIGN.md §8.4).
+export const shareListName = (
+  list: Pick<Wishlist, "isDefault" | "name"> | undefined,
+): string | undefined => (list && showListName(list) ? list.name : undefined);
+
+export const shareListLabel = (listName: string) => `Вишлист „${listName}“`;
+
+// Ключ отметки «что было при отправке» (G06): у каждого вишлиста своя
+// отправка — «userId:wishlistId» (§4.5). Вишлист неизвестен (старый ответ
+// без wishlist) — прежний ключ «userId».
+export const sentKey = (userId: string, list?: Pick<Wishlist, "id">) =>
+  list ? `${userId}:${list.id}` : userId;
+
+// Отпечаток последней отправки этого вишлиста. Старое значение под
+// «userId» — отправка до нескольких вишлистов, то есть «Общего»: читается
+// только им.
+export const sentSignatureOf = (
+  sent: Readonly<Record<string, string>>,
+  userId: string,
+  list?: Pick<Wishlist, "id" | "isDefault">,
+): string | undefined => {
+  const own = sent[sentKey(userId, list)];
+  if (own !== undefined || !list) return own;
+  return list.isDefault ? sent[userId] : undefined;
 };
 
 // Дата из календаря уже известна — день рождения, значимая дата или

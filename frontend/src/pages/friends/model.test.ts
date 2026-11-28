@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { ROUTES } from "@/shared/config";
 
 import {
+  birthdayListLink,
   openedCaption,
+  openedLinkLabel,
   reservationCaption,
   reservationWishlistHref,
 } from "./model";
@@ -59,5 +61,80 @@ describe("подписи (X03)", () => {
       "на Новый год, 31 декабря · по ссылке",
     );
     expect(openedCaption("")).toBe("по ссылке");
+  });
+});
+
+describe("несколько вишлистов (spec-multi-wishlists L14)", () => {
+  const general = {
+    id: "wl_general",
+    name: "Общий",
+    isDefault: true,
+    activeCount: 4,
+  };
+  const birthday = {
+    id: "wl_bday",
+    name: "День рождения",
+    isDefault: false,
+    activeCount: 2,
+    occasion: { kind: "birthday" as const, date: "2026-12-03" },
+  };
+  const newYear = {
+    id: "wl_ny",
+    name: "Новый год",
+    isDefault: false,
+    activeCount: 5,
+    occasion: { kind: "new_year" as const, date: "2026-12-31" },
+  };
+  const profile = ROUTES.FRIEND_PROFILE("u_nurai");
+
+  it("«Открывал по ссылке»: название вишлиста в «лапках»", () => {
+    expect(openedLinkLabel({ listName: "День рождения" })).toBe(
+      "Посмотреть вишлист „День рождения“",
+    );
+    expect(openedLinkLabel({})).toBe("Посмотреть вишлист");
+  });
+
+  it("«Открывал по ссылке»: удалённый вишлист — без повода", () => {
+    expect(openedLinkLabel({ deleted: true, listName: "Новый год" })).toBe(
+      "Этот вишлист удалили",
+    );
+    expect(openedCaption("на Новый год, 31 декабря", true)).toBe("по ссылке");
+  });
+
+  it("карточка дня рождения ведёт на вишлист к дню рождения", () => {
+    expect(
+      birthdayListLink("u_nurai", {
+        lists: [general, birthday, newYear],
+        openId: "wl_ny",
+      }),
+    ).toEqual({
+      href: `${profile}&list=wl_bday`,
+      listName: "День рождения",
+    });
+  });
+
+  it("он и так открыт первым — без ?list=", () => {
+    expect(
+      birthdayListLink("u_nurai", {
+        lists: [general, birthday],
+        openId: "wl_bday",
+      }),
+    ).toEqual({ href: profile, listName: "День рождения" });
+  });
+
+  it("нет вишлиста к дню рождения, один вишлист или флаг выключен — профиль", () => {
+    expect(
+      birthdayListLink("u_nurai", {
+        lists: [general, newYear],
+        openId: "wl_ny",
+      }),
+    ).toEqual({ href: profile });
+    expect(
+      birthdayListLink("u_nurai", {
+        lists: [{ ...general, occasion: birthday.occasion }],
+        openId: "wl_general",
+      }),
+    ).toEqual({ href: profile });
+    expect(birthdayListLink("u_nurai", undefined)).toEqual({ href: profile });
   });
 });
