@@ -19,6 +19,14 @@ export {
   useWishlistSummary,
 } from "./api";
 export {
+  markWishTargetChanged,
+  noteWishlistUse,
+  readRecentWishlists,
+  readWishTargetSeen,
+  WISH_TARGET_CHANGED,
+  writeWishTargetSeen,
+} from "./device";
+export {
   isWishlistDeleted,
   isWishlistMissing,
   type WishlistsState,

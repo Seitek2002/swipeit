@@ -129,15 +129,38 @@ export const initialShareStep = ({
 }): ShareStep =>
   fromReminder || (hasManyLists && hasOccasion) ? "send" : "when";
 
+// Шаг на экране (UX-аудит WL06): нет имени — сначала имя; человек сам
+// перешёл на шаг (chosen) — он; иначе — по данным вишлиста прямо сейчас
+// (initialShareStep): повод мог прийти позже открытия шторки, а после шага
+// имени у вишлиста с поводом — сразу отправка.
+export const shareStepOf = ({
+  chosen,
+  needsName,
+  ...initial
+}: Parameters<typeof initialShareStep>[0] & {
+  chosen: null | ShareStep;
+  needsName: boolean;
+}): ShareStep => {
+  if (needsName) return "name";
+  return chosen ?? initialShareStep(initial);
+};
+
+// Текст для чата — «Поделиться» и «Скопировать» (UX-аудит WL11): у
+// названного вишлиста — с названием, иначе друг не поймёт, какой это.
+export const shareMessageText = (listName?: string, occasionLine?: string) => {
+  const head = listName ? `Мой вишлист «${listName}»` : "Мой вишлист";
+  return `${occasionLine ? `${head} ${occasionLine}` : head}. Выбери, что подарить, — я не узнаю, кто что выбрал`;
+};
+
 // Название отправляемого вишлиста на шаге отправки (§4.5): строка над
 // поводом «Вишлист „День рождения“» и строка на мини-открытке. У
 // непереименованного «Общего» названия нет — строк нет. Название — свободный
-// текст: в „лапках“, не склоняем (DESIGN.md §8.4).
+// текст: в «ёлочках», не склоняем (DESIGN.md §8.4, §9).
 export const shareListName = (
   list: Pick<Wishlist, "isDefault" | "name"> | undefined,
 ): string | undefined => (list && showListName(list) ? list.name : undefined);
 
-export const shareListLabel = (listName: string) => `Вишлист „${listName}“`;
+export const shareListLabel = (listName: string) => `Вишлист «${listName}»`;
 
 // Ключ отметки «что было при отправке» (G06): у каждого вишлиста своя
 // отправка — «userId:wishlistId» (§4.5). Вишлист неизвестен (старый ответ

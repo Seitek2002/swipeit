@@ -27,7 +27,14 @@ import {
   type ProductFilters,
   cheapestOffer,
 } from "@/entities/product";
-import { useActiveWishlist, useWishlistSummary } from "@/entities/wishlist";
+import {
+  noteWishlistUse,
+  readRecentWishlists,
+  readWishTargetSeen,
+  useActiveWishlist,
+  useWishlistSummary,
+  writeWishTargetSeen,
+} from "@/entities/wishlist";
 
 import {
   type SwipeContext,
@@ -57,10 +64,10 @@ import { Button, EmptyState, toast } from "@/shared/ui";
 import {
   addedToast,
   cardMenuOf,
-  readWishTargetSeen,
+  readySheetOf,
   sendDeckSwipe,
+  tasteToastTiming,
   wishTargetNotice,
-  writeWishTargetSeen,
 } from "../model";
 import { CardMenuSheet } from "./CardMenu";
 import { GiftCard } from "./GiftCard";
@@ -69,6 +76,9 @@ import { WishlistReadySheet } from "./WishlistReadySheet";
 
 type Props = {
   context?: SwipeContext;
+  // Главная кнопка в конце колоды (NG01): «Отправить выбор (1)» над «Начать
+  // заново» — в ленте «Выбери подарок сам».
+  endAction?: ReactNode;
   filters: ProductFilters;
   hidePrices?: boolean;
   // В ленте «Выбери подарок сам» (T10) нет ленты вишлиста и банта.
@@ -80,6 +90,10 @@ type Props = {
   onSwipe?: () => void;
   // «Хочу» отменён: «Вернуть» или свайп не сохранился — для того же счётчика.
   onUnlike?: (product: Product) => void;
+  // Плашка «куда летят «Хочу»» (spec §4.3, UX-аудит WL07): в ряду ленты
+  // прогресса, а после порога — на её месте. Высоты над колодой не
+  // добавляет.
+  ribbonPill?: ReactNode;
   // Колода остановлена — вместо карточек этот экран, свайпать нечего (лимит
   // «Сколько можно выбрать» в ссылке-фильтре). «Вернуть» остаётся: вернул
   // карточку — колода снова идёт, если родитель снял остановку.
@@ -132,6 +146,8 @@ export const GiftDeck = ({
   onLike,
   onSwipe,
   onUnlike,
+  endAction,
+  ribbonPill,
   stopped,
 }: Props) => {
   const queryClient = useQueryClient();
@@ -154,6 +170,10 @@ export const GiftDeck = ({
   const [likes, setLikes] = useState<null | number>(null);
   const [drawingBow, setDrawingBow] = useState(false);
   const [readyOpen, setReadyOpen] = useState(false);
+  // Шторка «Вишлист готов» открыта (или откроется после банта) — тост вкуса
+  // ждёт её (NG08). Ref: читают колбэки ответа свайпа.
+  const readyOpenRef = useRef(false);
+  const tastePending = useRef(false);
 
   // Запросы свайпов — строго по очереди: «Вернуть» не должно обогнать сам
   // свайп (у мока случайная задержка 150–450 ms).
@@ -202,6 +222,9 @@ export const GiftDeck = ({
   // (DESIGN.md §6 «Прелоадер»), и колода не прыгает вверх-вниз на 30px.
   const showRibbon =
     !hideRibbon && (!summary.isLoaded || !summary.shareUnlocked || drawingBow);
+  // Ряд над колодой: лента или плашка на её месте — тосты встают под него.
+  const topRow = showRibbon || Boolean(ribbonPill);
+  const toastBelow = topRow ? RIBBON_HEIGHT : undefined;
 
   const loadMore = useCallback(
     async (current: Product[], reset = false) => {
@@ -346,7 +369,7 @@ export const GiftDeck = ({
         toast(`Подстроили ленту под твои «Хочу»: ${labels.join(joiner)}`, {
           tone: "info",
           // Ниже ленты «Ещё N — и можно отправить»: не закрывать её.
-          below: showRibbon ? RIBBON_HEIGHT : undefined,
+          below: toastBelow,
           action: {
             label: "Поправить",
             onClick: () => router.push(`${ROUTES.PROFILE}#likes`),
@@ -372,9 +395,10 @@ export const GiftDeck = ({
     const seen = readWishTargetSeen();
     const notice = wishTargetNotice(seen, lists.activeId, lists.hasMany);
     if (notice.seen && notice.seen !== seen) writeWishTargetSeen(notice.seen);
+    noteWishlistUse(lists.activeId);
     if (notice.show && lists.active) {
       toast(addedToast(lists.active.name), {
-        below: showRibbon ? RIBBON_HEIGHT : undefined,
+        below: toastBelow,
       });
     }
   };
@@ -412,8 +436,9 @@ export const GiftDeck = ({
       setLikes((count) => (count ?? summary.wishCount) + 1);
       onLike?.(product, direction);
       if (target) {
+        noteWishlistUse(target.id);
         toast(addedToast(target.name), {
-          below: showRibbon ? RIBBON_HEIGHT : undefined,
+          below: toastBelow,
           action: { label: "Отменить", onClick: () => undoIfLast(product.id) },
         });
       } else {
@@ -436,10 +461,17 @@ export const GiftDeck = ({
     ).then(
       (response) => {
         setLikes(response.wishCount);
-        if (response.tasteJustFormed && context.kind === "self") {
-          showTasteToast();
-        }
-        if (response.shareJustUnlocked && !hideRibbon) {
+        const unlocking = Boolean(response.shareJustUnlocked) && !hideRibbon;
+        const taste = tasteToastTiming({
+          sheetOpen: readyOpenRef.current,
+          tasteJustFormed:
+            Boolean(response.tasteJustFormed) && context.kind === "self",
+          unlocking,
+        });
+        if (taste === "now") showTasteToast();
+        if (taste === "after-sheet") tastePending.current = true;
+        if (unlocking) {
+          readyOpenRef.current = true;
           setDrawingBow(true);
           bowTimer.current = setTimeout(() => {
             setDrawingBow(false);
@@ -525,7 +557,7 @@ export const GiftDeck = ({
     void copyText(cheapestOffer(product).url).then((ok) =>
       toast(ok ? "Ссылка скопирована" : "Не получилось скопировать", {
         tone: ok ? "success" : "error",
-        below: showRibbon ? RIBBON_HEIGHT : undefined,
+        below: toastBelow,
       }),
     );
   };
@@ -571,12 +603,16 @@ export const GiftDeck = ({
         title="В этих фильтрах подарки закончились"
         action={
           <>
+            {endAction}
             {onEditFilters && (
               <Button variant="secondary" onClick={onEditFilters}>
                 Изменить фильтры
               </Button>
             )}
-            <Button variant="ghost" onClick={handleRestart}>
+            <Button
+              variant={endAction ? "secondary" : "ghost"}
+              onClick={handleRestart}
+            >
               Начать заново
             </Button>
           </>
@@ -586,12 +622,19 @@ export const GiftDeck = ({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {showRibbon && (
+      {showRibbon ? (
         <WishRibbon
           likes={drawingBow ? RIBBON_SEGMENTS : likeCount}
           drawingBow={drawingBow}
           onBowDone={() => undefined}
+          trailing={ribbonPill}
         />
+      ) : (
+        ribbonPill && (
+          <div className="flex h-[30px] flex-none items-center px-5">
+            {ribbonPill}
+          </div>
+        )
       )}
       <SwipeDeck
         handleRef={deckRef}
@@ -642,7 +685,11 @@ export const GiftDeck = ({
       {context.kind === "self" && (
         <CardMenuSheet
           product={menuFor}
-          menu={cardMenuOf(lists, (menuFor?.offers.length ?? 0) > 0)}
+          menu={cardMenuOf(
+            lists,
+            (menuFor?.offers.length ?? 0) > 0,
+            menuFor ? readRecentWishlists() : [],
+          )}
           onClose={() => setMenuFor(null)}
           onSend={handleMenuSend}
           onCreate={handleMenuCreate}
@@ -666,8 +713,21 @@ export const GiftDeck = ({
       )}
       <WishlistReadySheet
         open={readyOpen}
-        count={summary.activeCount}
-        onClose={() => setReadyOpen(false)}
+        content={readySheetOf({
+          hasMany: lists.hasMany,
+          listCount: summary.activeCount,
+          listName: lists.active?.name,
+          wishCount: summary.wishCount,
+        })}
+        onClose={() => {
+          setReadyOpen(false);
+          readyOpenRef.current = false;
+          // «Свайпать дальше» — теперь можно сказать, что лента подстроилась.
+          if (tastePending.current) {
+            tastePending.current = false;
+            showTasteToast();
+          }
+        }}
       />
     </div>
   );

@@ -216,6 +216,25 @@ describe("кодек вишлиста: название вишлиста", () =>
   });
 });
 
+describe("кодек вишлиста: пол владельца (NG02)", () => {
+  it("«для него» едет в ссылке; без пола и в старых ссылках — нет", () => {
+    const erlan: SharedWishlist = {
+      ...sample,
+      owner: { name: "Эрлан", avatarColor: "mint", gender: "male" },
+    };
+    expect(decodeWishlist(encodeWishlist(erlan))?.owner.gender).toBe("male");
+    const neutral = {
+      ...sample,
+      owner: { ...sample.owner, gender: undefined },
+    };
+    // Без пола ссылка та же, что и раньше: поле не добавляется.
+    expect(encodeWishlist(neutral)).toBe(encodeWishlist(sample));
+    expect(
+      decodeWishlist(encodeWishlist(sample))?.owner.gender,
+    ).toBeUndefined();
+  });
+});
+
 describe("кодек ссылки-фильтра и ответа", () => {
   it("ссылка-фильтр: туда и обратно, скрытые цены", async () => {
     const { decodePickRequest, encodePickRequest } = await import("./codec");

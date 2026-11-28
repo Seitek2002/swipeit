@@ -20,13 +20,12 @@ import {
   ordersOnTop,
   planListDeletion,
   resolveActiveWishlistId,
-  santaListGoneText,
   WISHLIST_ERRORS,
   wishlistCounts,
   wishlistCover,
 } from "@swipeit/core/logic/wishlists";
 import { parseInput } from "@swipeit/core/parse-input";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 
 import type { ServerContext, ServerHandler, Tx } from "../../context";
 import {
@@ -256,14 +255,37 @@ export const deleteWishlist: ServerHandler = async (ctx, { params }) => {
   assertCanDeleteWishlist(list);
   const fallback = defaultOf(lists);
   // Игры, где Санта видел этот вишлист: после удаления (внешний ключ set
-  // null) он видит «Общий» — участнику тост (§5.3).
+  // null) он видит «Общий». Об этом — тост удаления на клиенте (santaGames,
+  // §5.3, UX-аудит WL02): отдельный тост события его бы перекрыл.
   const games = await ctx.tx
-    .select({ title: santaGames.title })
+    .select({
+      id: santaGames.id,
+      status: santaGames.status,
+      title: santaGames.title,
+    })
     .from(santaMembers)
     .innerJoin(santaGames, eq(santaGames.id, santaMembers.gameId))
     .where(
       and(eq(santaMembers.userId, me.id), eq(santaMembers.wishlistId, list.id)),
     );
+  // После жеребьёвки Санта видит другой вишлист — в письме «Вишлист обновлён
+  // <дата>» (OR07). До удаления: внешний ключ обнулит wishlist_id.
+  const drawn = games.filter((game) => game.status === "drawn");
+  if (drawn.length > 0) {
+    await ctx.tx
+      .update(santaMembers)
+      .set({ wishlistChangedAt: new Date(ctx.clock.now()) })
+      .where(
+        and(
+          eq(santaMembers.userId, me.id),
+          eq(santaMembers.wishlistId, list.id),
+          inArray(
+            santaMembers.gameId,
+            drawn.map((game) => game.id),
+          ),
+        ),
+      );
+  }
   const movedCount = await moveIntoDefault(ctx.tx, me.id, list, fallback);
   await revokeWishlistLinks(ctx.tx, list.id, new Date(ctx.clock.now()));
   if (me.activeWishlistId === list.id) await setActive(ctx.tx, me, null);
@@ -281,17 +303,12 @@ export const deleteWishlist: ServerHandler = async (ctx, { params }) => {
       [me.id],
     );
   }
-  for (const game of games) {
-    ctx.events.publish(
-      {
-        type: "toast",
-        text: santaListGoneText(game.title, fallback.name),
-        forUserId: me.id,
-      },
-      [me.id],
-    );
-  }
-  const response: DeleteWishlistResponse = { movedCount };
+  const response: DeleteWishlistResponse = {
+    movedCount,
+    ...(games.length > 0
+      ? { santaGames: games.map(({ id, title }) => ({ id, title })) }
+      : {}),
+  };
   return response;
 };
 

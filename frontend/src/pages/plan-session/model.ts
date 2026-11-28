@@ -137,6 +137,28 @@ export const timedOutTitle = (
     : `Время вышло: до конца колоды — только ${only.name}`;
 };
 
+// «Попросить продлить» у участника на «Время вышло» (auto-tasks-ux-7 OR05):
+// организатор видит «Продлить на сутки», но не знает, что кто-то хочет
+// долистать. Текст в чат — с именем организатора в обращении (без
+// склонения) и ссылкой на план. Без глаголов по роду: «не успели».
+// Ссылку системное «Поделиться» получает отдельным полем, буфер — в конце
+// текста (extendRequestCopy).
+export const extendRequestText = ({
+  ownerName,
+  title,
+}: {
+  ownerName?: string;
+  title: string;
+}): string => {
+  const ask = ownerName?.trim()
+    ? `${ownerName.trim()}, продли, пожалуйста,`
+    : "Продли, пожалуйста,";
+  return `${ask} «${title}» — не успели долистать.`;
+};
+
+export const extendRequestCopy = (text: string, url: string) =>
+  `${text} ${url}`;
+
 // Строка не долиставшему над итогами: почему его лайков нет (X06, Y02).
 export const withoutMeNote = (timedOut: boolean): string =>
   timedOut

@@ -10,6 +10,7 @@ export {
   formatRemainingShort,
   nextBirthdayDate,
   occasionLabel,
+  occasionUnderName,
   remainingVerb,
   toDateKey,
 } from "./dates";
@@ -21,4 +22,13 @@ export {
   NNBSP,
 } from "./format-price";
 export { plural, pluralize } from "./plural";
-export { dative, genitive, hasNamesakes, sameName } from "./names";
+export {
+  dative,
+  genitive,
+  hasNamesakes,
+  knownGenitive,
+  sameName,
+  type WishlistTitle,
+  wishlistTitle,
+  wishlistTitleText,
+} from "./names";

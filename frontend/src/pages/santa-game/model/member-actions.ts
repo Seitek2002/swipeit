@@ -28,7 +28,45 @@ export const removeMemberCopy = ({
       }
     : {
         title: "Убрать из игры?",
-        description: `${name} не будет участвовать в «${gameTitle}» и не сможет вступить снова`,
+        description: `${name} не будет участвовать в «${gameTitle}» и не сможет вступить снова. Вернуть можно сразу, кнопкой «Отменить»`,
+      };
+
+// «Отменить» у тоста «Убрать» до жеребьёвки (auto-tasks-ux-7 OR06): столько
+// же, сколько у «Отметить покупку». Запрос уходит, только когда время
+// вышло, — до этого человек в игре с прежним вишлистом и исключениями, и
+// возвращать на сервере нечего.
+export const REMOVE_UNDO_MS = 5000;
+
+export const restoredToast = (name: string) => `${name} снова в игре`;
+
+// Экран, пока «Убрать» ждёт «Отменить»: человека уже нет ни в списке, ни в
+// составе, ни в исключениях — как будет после запроса.
+export const withoutMember = <
+  T extends Pick<SantaView, "members"> & {
+    game: Pick<
+      SantaView["game"],
+      "exclusions" | "invitedIds" | "participantIds"
+    >;
+  },
+>(
+  view: T,
+  memberId: null | string,
+): T =>
+  memberId === null
+    ? view
+    : {
+        ...view,
+        members: view.members.filter((member) => member.id !== memberId),
+        game: {
+          ...view.game,
+          participantIds: view.game.participantIds.filter(
+            (id) => id !== memberId,
+          ),
+          invitedIds: view.game.invitedIds.filter((id) => id !== memberId),
+          exclusions: view.game.exclusions.filter(
+            ([a, b]) => a !== memberId && b !== memberId,
+          ),
+        },
       };
 
 // Тост после «Убрать» (Z08): строка исчезает молча — а подопечный

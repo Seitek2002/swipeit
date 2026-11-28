@@ -1,3 +1,4 @@
+import { DEFAULT_WISHLIST_NAME } from "@swipeit/core/logic/wishlists";
 import { MutationObserver, QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +15,8 @@ import {
 import {
   IMAGE_CLEANUP_MS,
   deleteItemMutation,
+  givenCopiesCaption,
+  givenToastText,
   markGivenMutation,
   moveItemMutation,
 } from "./model";
@@ -58,7 +61,7 @@ const response = (
   wishlist: {
     id: listId,
     ownerId: "u_1",
-    name: listId === "wl_main" ? "Общий" : "Новый год",
+    name: listId === "wl_main" ? DEFAULT_WISHLIST_NAME : "Новый год",
     isDefault: listId === "wl_main",
     createdAt: "2026-11-01T10:00:00.000Z",
   },
@@ -69,7 +72,7 @@ const LISTS: WishlistsResponse = {
   lists: [
     {
       id: "wl_main",
-      name: "Общий",
+      name: DEFAULT_WISHLIST_NAME,
       isDefault: true,
       activeCount: 2,
       givenCount: 0,
@@ -168,7 +171,7 @@ describe("перемещение (moveItemMutation)", () => {
     });
     await done;
     expect(toast).toHaveBeenCalledWith(
-      "Перенесено в „Новый год“",
+      "Перенесено в «Новый год»",
       expect.objectContaining({
         action: expect.objectContaining({ label: "Отменить" }),
       }),
@@ -239,7 +242,7 @@ describe("перемещение (moveItemMutation)", () => {
       moveItemMutation(queryClient),
     );
     await observer.mutate({ item: a, to: { id: "wl_ny", name: "Новый год" } });
-    expect(toast).toHaveBeenCalledWith("Уже был в „Новый год“ — оставили один");
+    expect(toast).toHaveBeenCalledWith("Уже был в «Новый год» — оставили один");
   });
 });
 
@@ -337,7 +340,7 @@ describe("удаление и «Подарили» по вишлисту", () =>
     });
     await observer.mutate({ id: "a", given });
     expect(toast.mock.calls.at(-1)?.[0]).toBe(
-      "Перенесено в «Подарили» — и в „Новый год“",
+      "Перенесено в «Подарили» — здесь и в «Новый год»",
     );
     request.mockResolvedValueOnce({ ...a, status: "given", alsoGiven: [] });
     await observer.mutate({ id: "a", given });
@@ -352,7 +355,30 @@ describe("удаление и «Подарили» по вишлисту", () =>
     });
     await observer.mutate({ id: "a", given });
     expect(toast.mock.calls.at(-1)?.[0]).toBe(
-      "Перенесено в «Подарили» — и ещё в 2 вишлистах",
+      "Перенесено в «Подарили» — здесь и ещё в 2 вишлистах",
+    );
+  });
+});
+
+describe("«Мне это подарили» и копии (WL09)", () => {
+  it("тост: 0 / 1 / 2 копии", () => {
+    expect(givenToastText([])).toBe("Перенесено в «Подарили»");
+    expect(givenToastText(["Новый год"])).toBe(
+      "Перенесено в «Подарили» — здесь и в «Новый год»",
+    );
+    expect(givenToastText([undefined])).toBe(
+      "Перенесено в «Подарили» — здесь и ещё в одном вишлисте",
+    );
+    expect(givenToastText(["Новый год", "Свадьба"])).toBe(
+      "Перенесено в «Подарили» — здесь и ещё в 2 вишлистах",
+    );
+  });
+
+  it("подпись в шторке «Тебе это подарили?»: 0 / 1 / 2 копии", () => {
+    expect(givenCopiesCaption([])).toBeUndefined();
+    expect(givenCopiesCaption(["Новый год"])).toBe("Отметим и в «Новый год»");
+    expect(givenCopiesCaption(["Новый год", "Свадьба"])).toBe(
+      "Отметим и ещё в 2 вишлистах",
     );
   });
 });

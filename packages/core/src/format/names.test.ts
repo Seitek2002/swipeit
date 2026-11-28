@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { dative, genitive, hasNamesakes, sameName } from "./names";
+import {
+  dative,
+  genitive,
+  hasNamesakes,
+  knownGenitive,
+  sameName,
+  wishlistTitle,
+  wishlistTitleText,
+} from "./names";
 
 describe("genitive — «от кого»", () => {
   it("мужские имена на согласную", () => {
@@ -48,5 +56,29 @@ describe("тёзки (R04)", () => {
   it("hasNamesakes — есть ли два одинаковых имени", () => {
     expect(hasNamesakes(["Нурай", "Азамат", "азамат"])).toBe(true);
     expect(hasNamesakes(["Нурай", "Азамат К.", "Азамат"])).toBe(false);
+  });
+});
+
+describe("заголовок вишлиста (NG02)", () => {
+  it("пол неизвестен, имя на согласную — подпись «Вишлист» над именем", () => {
+    expect(wishlistTitle("Эрлан")).toEqual({
+      caption: "Вишлист",
+      title: "Эрлан",
+    });
+    expect(wishlistTitleText("Эрлан")).toBe("Вишлист: Эрлан");
+    expect(knownGenitive("Эрлан")).toBeNull();
+  });
+
+  it("пол известен или имя склоняется — одной строкой", () => {
+    expect(wishlistTitle("Эрлан", "male")).toEqual({ title: "Вишлист Эрлана" });
+    expect(wishlistTitle("Дана")).toEqual({ title: "Вишлист Даны" });
+    expect(wishlistTitle("Айгерим", "female")).toEqual({
+      title: "Вишлист Айгерим",
+    });
+    expect(wishlistTitleText("Дана")).toBe("Вишлист Даны");
+  });
+
+  it("без имени — просто «Вишлист»", () => {
+    expect(wishlistTitle("  ")).toEqual({ title: "Вишлист" });
   });
 });

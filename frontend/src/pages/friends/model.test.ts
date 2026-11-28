@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_WISHLIST_NAME } from "@/shared/api";
 import { ROUTES } from "@/shared/config";
 
 import {
@@ -72,7 +73,7 @@ describe("подписи (X03)", () => {
         occasion: "на день рождения, 5 декабря",
         closed: false,
       }),
-    ).toBe("Дана · из вишлиста „День рождения“ · на день рождения, 5 декабря");
+    ).toBe("Дана · из вишлиста «День рождения» · на день рождения, 5 декабря");
     expect(
       reservationCaption({ ownerName: "Дана", occasion: "", closed: false }),
     ).toBe("Дана");
@@ -99,7 +100,7 @@ describe("подписи (X03)", () => {
 describe("несколько вишлистов (spec-multi-wishlists L14)", () => {
   const general = {
     id: "wl_general",
-    name: "Общий",
+    name: DEFAULT_WISHLIST_NAME,
     isDefault: true,
     activeCount: 4,
   };
@@ -121,7 +122,7 @@ describe("несколько вишлистов (spec-multi-wishlists L14)", () 
 
   it("«Открывал по ссылке»: название вишлиста в «лапках»", () => {
     expect(openedLinkLabel({ listName: "День рождения" })).toBe(
-      "Посмотреть вишлист „День рождения“",
+      "Посмотреть вишлист «День рождения»",
     );
     expect(openedLinkLabel({})).toBe("Посмотреть вишлист");
   });
@@ -152,6 +153,19 @@ describe("несколько вишлистов (spec-multi-wishlists L14)", () 
         openId: "wl_bday",
       }),
     ).toEqual({ href: profile, listName: "День рождения" });
+  });
+
+  it("повод дня рождения у непереименованного «Общего» — без названия (WL03)", () => {
+    const own = { ...general, occasion: birthday.occasion };
+    expect(
+      birthdayListLink("u_nurai", { lists: [own, newYear], openId: "wl_ny" }),
+    ).toEqual({ href: `${profile}&list=wl_general` });
+    expect(
+      birthdayListLink("u_nurai", {
+        lists: [{ ...own, name: "Мой ДР" }, newYear],
+        openId: "wl_ny",
+      }),
+    ).toEqual({ href: `${profile}&list=wl_general`, listName: "Мой ДР" });
   });
 
   it("нет вишлиста к дню рождения, один вишлист или флаг выключен — профиль", () => {

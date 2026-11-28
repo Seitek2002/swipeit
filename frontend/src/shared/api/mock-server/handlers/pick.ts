@@ -14,8 +14,7 @@ import {
 import {
   type PickAnswer,
   type PickRequest,
-  fitsPickLimit,
-  upToGifts,
+  pickAnswerProblem,
 } from "../../pick/types";
 import { type Handler, nowIso } from "../context";
 import type { Db } from "../db";
@@ -97,17 +96,14 @@ export const answerPickRequest: Handler = async (ctx, { params }) => {
   // Отправитель увидит «Айгерим выбрала 5 подарков»: имя едет в ссылке.
   const user = requireNamedUser(ctx, db);
   const picks = picksOf(db, user.id, requestId);
-  if (picks.length === 0)
-    throw validation("Сначала выбери хотя бы один подарок");
-  // «Сколько можно выбрать» — если запрос создан на этом устройстве (или в
-  // общей базе lan): ссылка с другого телефона лимит несёт сама, его держит
-  // экран друга.
-  const maxPicks = db.pickRequests[requestId]?.maxPicks;
-  if (!fitsPickLimit(picks.length, maxPicks)) {
-    throw validation(
-      `Можно выбрать ${upToGifts(maxPicks ?? 0)} — верни лишнее и отправь снова`,
-    );
-  }
+  // От одного «Хочу» до «Сколько можно выбрать» (NG01) — лимит, если запрос
+  // создан на этом устройстве (или в общей базе lan): ссылка с другого
+  // телефона лимит несёт сама, его держит экран друга.
+  const problem = pickAnswerProblem(
+    picks.length,
+    db.pickRequests[requestId]?.maxPicks,
+  );
+  if (problem) throw validation(problem);
   const answer: PickAnswer = {
     requestId,
     by: {

@@ -16,6 +16,7 @@ import { SantaDrawButton } from "@/features/santa-draw";
 
 import {
   InviteFriendsButton,
+  SANTA_WISHLIST_PARAM,
   type SantaView,
   drawFailedNote,
   drawLabel,
@@ -37,7 +38,6 @@ import {
 import { ROUTES } from "@/shared/config";
 import { clock } from "@/shared/lib/clock";
 import { inviteUrl, usePrefetchInvite } from "@/shared/lib/dom";
-import { pluralize } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 import { useSessionStore } from "@/shared/store";
 import {
@@ -59,6 +59,7 @@ import {
   askOwnerToRemove,
   canRemoveMember,
   leaveAction,
+  withoutMember,
 } from "../model/member-actions";
 import {
   type MemberStatus,
@@ -71,6 +72,7 @@ import {
   sealedLetterText,
   staleLetters,
 } from "../model/stale-letters";
+import { wardLetterLine } from "../model/ward";
 import { BoughtSection } from "./BoughtSheet";
 import { EditGameAction, EditGameLink } from "./EditGame";
 import { Exclusions } from "./Exclusions";
@@ -78,7 +80,9 @@ import { LettersReady } from "./LettersReady";
 import {
   HandOverButton,
   LeaveGameButton,
+  type PendingRemoval,
   RemoveMemberButton,
+  usePendingRemoval,
 } from "./MemberActions";
 import { OwnWishlist } from "./OwnWishlist";
 import { RemindWithoutWishlist } from "./RemindWithoutWishlist";
@@ -139,7 +143,18 @@ const MemberStatusCell = ({
 // письмо (X08); у себя — «Собрать вишлист». Организатору после жеребьёвки —
 // сколько дней письмо не открыто (S04): потерянный профиль так видно. У
 // организатора — корона, как в лобби плана (Z02): тексты отправляют к нему.
-const Members = ({ view, meId }: { meId: string; view: SantaView }) => {
+const Members = ({
+  view,
+  meId,
+  removal,
+  openChoice,
+}: {
+  meId: string;
+  // Пришли из тоста «Санта теперь видит …» (OR02) — сразу шторка выбора.
+  openChoice: boolean;
+  removal: PendingRemoval;
+  view: SantaView;
+}) => {
   const joined = view.members.filter((member) => member.joined);
   const stale =
     view.role === "owner"
@@ -149,11 +164,14 @@ const Members = ({ view, meId }: { meId: string; view: SantaView }) => {
   const invited = view.members.filter((member) => !member.joined);
   const drawn = view.game.status === "drawn";
   const me = view.members.find((member) => member.id === meId);
-  const hint = me ? ownWishesHint(me, view.game.budget) : null;
   // Мой вишлист в игре (spec-multi-wishlists §4.8): поле есть только при
   // двух вишлистах и больше. Флаг выключен — как раньше.
   const multi = useMultiWishlists();
   const chosen = multi ? view.me?.wishlist : undefined;
+  // С «Санта увидит: …» — короткая подсказка: строка не выше 4 строк (WL01).
+  const hint = me
+    ? ownWishesHint(me, view.game.budget, { short: Boolean(chosen) })
+    : null;
   return (
     <section>
       <h2 className="text-label mb-1">
@@ -169,55 +187,88 @@ const Members = ({ view, meId }: { meId: string; view: SantaView }) => {
         <p className="text-caption text-rose mb-1">{STALE_LETTERS_HINT}</p>
       )}
       <ul>
-        {[...joined, ...invited].map((member) => (
-          <li
-            key={member.id}
-            className="border-line flex min-h-[56px] items-center gap-3 border-b"
-          >
+        {[...joined, ...invited].map((member) => {
+          const isMe = member.id === meId;
+          const name = (
+            <span className="inline-flex max-w-full items-center gap-1.5">
+              <span className="truncate">{isMe ? "Ты" : member.name}</span>
+              {member.id === view.game.ownerId && (
+                <Crown
+                  role="img"
+                  aria-label="организатор"
+                  size={16}
+                  strokeWidth={1.75}
+                  className="text-champagne flex-none"
+                />
+              )}
+            </span>
+          );
+          const status = (
+            <MemberStatusCell
+              status={memberStatus(member, { drawn, isMe })}
+              staleDays={stale.get(member.id)}
+              wishesHref={ownWishesHref(chosen)}
+            />
+          );
+          const avatar = (
             <Avatar
               name={member.name}
               color={member.avatarColor}
               size={36}
               decorative
             />
-            <span className="text-body text-paper min-w-0 flex-1 font-semibold">
-              <span className="inline-flex max-w-full items-center gap-1.5">
-                <span className="truncate">
-                  {member.id === meId ? "Ты" : member.name}
-                </span>
-                {member.id === view.game.ownerId && (
-                  <Crown
-                    role="img"
-                    aria-label="организатор"
-                    size={16}
-                    strokeWidth={1.75}
-                    className="text-champagne flex-none"
-                  />
-                )}
+          );
+          if (isMe) {
+            // Своя строка (auto-tasks-ux-7 WL01): кнопка «Собрать вишлист» —
+            // в строке с коротким «Ты», а подсказка и «Санта увидит: …» —
+            // под ними во всю ширину. Раньше кнопка справа сжимала колонку
+            // текста до 100 px на 360 px, и названия вишлиста не было видно.
+            return (
+              <li
+                key={member.id}
+                className="border-line flex min-h-[56px] items-start gap-3 border-b py-2.5"
+              >
+                {avatar}
+                <div className="text-body text-paper min-w-0 flex-1 font-semibold">
+                  <div className="flex min-h-9 items-center justify-between gap-3">
+                    {name}
+                    {status}
+                  </div>
+                  {/* Мне мало желаний в бюджете этой игры (R06, Z03, T28). */}
+                  {hint && (
+                    <p className="text-caption text-rose font-normal">{hint}</p>
+                  )}
+                  {chosen && (
+                    <OwnWishlist
+                      view={view}
+                      wishlist={chosen}
+                      initialOpen={openChoice}
+                    />
+                  )}
+                </div>
+              </li>
+            );
+          }
+          return (
+            <li
+              key={member.id}
+              className="border-line flex min-h-[56px] items-center gap-3 border-b"
+            >
+              {avatar}
+              <span className="text-body text-paper min-w-0 flex-1 font-semibold">
+                {name}
               </span>
-              {/* Мне мало желаний в бюджете этой игры (R06, Z03, T28). */}
-              {member.id === meId && hint && (
-                <span className="text-caption text-rose block font-normal">
-                  {hint}
-                </span>
+              {status}
+              {canRemoveMember(view, meId, member.id) && (
+                <RemoveMemberButton
+                  view={view}
+                  member={member}
+                  pending={removal}
+                />
               )}
-              {member.id === meId && chosen && (
-                <OwnWishlist view={view} wishlist={chosen} />
-              )}
-            </span>
-            <MemberStatusCell
-              status={memberStatus(member, {
-                drawn,
-                isMe: member.id === meId,
-              })}
-              staleDays={stale.get(member.id)}
-              wishesHref={ownWishesHref(chosen)}
-            />
-            {canRemoveMember(view, meId, member.id) && (
-              <RemoveMemberButton view={view} member={member} />
-            )}
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ul>
       {view.game.status === "drawn" && (
         <p className="text-caption text-rose mt-3 inline-flex items-center gap-1.5">
@@ -232,10 +283,14 @@ const Members = ({ view, meId }: { meId: string; view: SantaView }) => {
 const GameContent = () => {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const id = useSearchParams()?.get("id") ?? undefined;
+  const params = useSearchParams();
+  const id = params?.get("id") ?? undefined;
+  const openChoice = params?.get(SANTA_WISHLIST_PARAM) === "1";
   const meId = useSessionStore((state) => state.activeUserId);
   const game = useSantaGame(id);
-  const view = game.data;
+  // «Убрать» ждёт «Отменить» (OR06) — человека на экране уже нет.
+  const removal = usePendingRemoval(id ?? "");
+  const view = game.data && withoutMember(game.data, removal.pendingId);
 
   // Чужой по ссылке — на экран приглашения.
   useEffect(() => {
@@ -367,13 +422,7 @@ const GameContent = () => {
                 </p>
                 <p className="text-display mt-1 italic">{ward.name}</p>
                 <p className="text-caption text-ink-soft mt-1.5">
-                  Вишлист:{" "}
-                  {pluralize(ward.wishlist.length, [
-                    "желание",
-                    "желания",
-                    "желаний",
-                  ])}
-                  , {ward.wishlist.length - ward.overBudgetCount} в бюджете
+                  {wardLetterLine(ward.wishlist)}
                 </p>
               </>
             )
@@ -405,6 +454,7 @@ const GameContent = () => {
                   view={view}
                   meId={meId}
                   onAddExclusion={() => setPairOpen(true)}
+                  beforeDraw={removal.flush}
                 />
               )
             )}
@@ -459,6 +509,7 @@ const GameContent = () => {
             items={ward.wishlist}
             name={ward.name}
             budget={view.game.budget}
+            listUpdatedAt={ward.listUpdatedAt}
           />
           {/* «Какой подарок?» (X02, Y05): выбранное желание бронируется —
               друзья подопечного не купят второе такое же. */}
@@ -466,7 +517,12 @@ const GameContent = () => {
         </>
       )}
 
-      <Members view={view} meId={meId} />
+      <Members
+        view={view}
+        meId={meId}
+        removal={removal}
+        openChoice={openChoice}
+      />
 
       {isOwner && view.game.status === "gathering" && (
         <Exclusions

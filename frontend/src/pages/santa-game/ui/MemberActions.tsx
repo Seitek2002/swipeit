@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
@@ -20,16 +20,101 @@ import { ROUTES } from "@/shared/config";
 import { Avatar, BottomSheet, Button, ConfirmDialog, toast } from "@/shared/ui";
 
 import {
+  REMOVE_UNDO_MS,
   handOverCandidates,
   handOverCopy,
   removeMemberCopy,
   removedToast,
+  restoredToast,
 } from "../model/member-actions";
 
 const onError = (error: Error) =>
   toast(isApiError(error) ? error.message : "Не получилось. Попробуй ещё раз", {
     tone: "error",
   });
+
+type Member = { id: string; name: string };
+
+// «Убрать» до жеребьёвки с «Отменить» (auto-tasks-ux-7 OR06): строка
+// исчезает сразу, а запрос уходит через 5 с — пока его нет, человек в игре
+// с прежним вишлистом и исключениями, и «Отменить» просто ничего не шлёт.
+// Ушёл с экрана, свернул вкладку или нажал «Провести жеребьёвку» — запрос
+// уходит сразу (flush). Убрать второго — первый уходит сразу.
+export type PendingRemoval = {
+  flush: () => Promise<void>;
+  // Кого не показываем, пока ждём «Отменить».
+  pendingId: null | string;
+  start: (member: Member) => void;
+};
+
+export const usePendingRemoval = (gameId: string): PendingRemoval => {
+  const queryClient = useQueryClient();
+  const [pendingId, setPendingId] = useState<null | string>(null);
+  const waiting = useRef<{
+    member: Member;
+    timer: ReturnType<typeof setTimeout>;
+  } | null>(null);
+
+  const flush = useCallback(async () => {
+    const current = waiting.current;
+    if (!current) return;
+    clearTimeout(current.timer);
+    waiting.current = null;
+    try {
+      const next = await removeSantaMember(gameId, current.member.id);
+      queryClient.setQueryData(santaKeys.detail(gameId), next);
+      void queryClient.invalidateQueries({ queryKey: santaKeys.list() });
+    } catch (error) {
+      // Не получилось — человек снова в списке, тост говорит почему.
+      onError(error instanceof Error ? error : new Error(String(error)));
+    } finally {
+      setPendingId((id) => (id === current.member.id ? null : id));
+    }
+  }, [gameId, queryClient]);
+
+  const undo = useCallback((member: Member) => {
+    const current = waiting.current;
+    // Время уже вышло — запрос ушёл, возвращать нечего.
+    if (current?.member.id !== member.id) return;
+    clearTimeout(current.timer);
+    waiting.current = null;
+    setPendingId(null);
+    toast(restoredToast(member.name));
+  }, []);
+
+  const start = useCallback(
+    (member: Member) => {
+      void flush();
+      waiting.current = {
+        member,
+        timer: setTimeout(() => void flush(), REMOVE_UNDO_MS),
+      };
+      setPendingId(member.id);
+      toast(removedToast({ name: member.name, drawn: false }), {
+        action: { label: "Отменить", onClick: () => undo(member) },
+        duration: REMOVE_UNDO_MS,
+      });
+    },
+    [flush, undo],
+  );
+
+  // Ушёл с экрана или свернул вкладку — дослать сразу: таймер в фоне
+  // может не дожить.
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === "hidden") void flush();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", onHide);
+      void flush();
+    };
+  }, [flush]);
+
+  return { flush, pendingId, start };
+};
 
 // «Убрать из игры» у строки участника — организатору (auto-tasks-pm-2 Q05):
 // ссылку переслали дальше или коллега передумал. После жеребьёвки (R05) —
@@ -38,8 +123,11 @@ const onError = (error: Error) =>
 export const RemoveMemberButton = ({
   view,
   member,
+  pending,
 }: {
-  member: { id: string; name: string };
+  member: Member;
+  // До жеребьёвки — «Убрать» с «Отменить» (OR06).
+  pending: PendingRemoval;
   view: SantaView;
 }) => {
   const queryClient = useQueryClient();
@@ -77,7 +165,16 @@ export const RemoveMemberButton = ({
       <ConfirmDialog
         open={open}
         onClose={() => setOpen(false)}
-        onConfirm={() => remove.mutate()}
+        onConfirm={() => {
+          // После жеребьёвки отмены нет: подопечный сразу уходит другому
+          // Санте (R05).
+          if (drawn) {
+            remove.mutate();
+            return;
+          }
+          setOpen(false);
+          pending.start(member);
+        }}
         isLoading={remove.isPending}
         title={copy.title}
         description={copy.description}

@@ -91,7 +91,7 @@ export const WishlistPickSheet = ({
         title={pick ? PICK_TITLES[pick.mode] : undefined}
       >
         <ul className="flex flex-col">
-          {rows.map(({ list, caption, alreadyThere, disabled }) => (
+          {rows.map(({ list, caption, disabled }) => (
             <li key={list.id} className="border-line border-b last:border-b-0">
               <button
                 type="button"
@@ -99,7 +99,7 @@ export const WishlistPickSheet = ({
                 onClick={() => handlePick({ id: list.id, name: list.name })}
                 className={cn(
                   "flex h-14 w-full items-center gap-3 px-1 text-left",
-                  alreadyThere && "opacity-55",
+                  disabled && "opacity-55",
                 )}
               >
                 <ListCover cover={list.cover[0]} />

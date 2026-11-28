@@ -1,6 +1,10 @@
 import type { FriendWishlistsResponse } from "@/entities/wishlist";
 
-import type { MyReservation, OpenedWishlist } from "@/shared/api";
+import {
+  type MyReservation,
+  type OpenedWishlist,
+  showListName,
+} from "@/shared/api";
 import { ROUTES } from "@/shared/config";
 
 // Куда ведут фото и название строки «Я дарю» (UX-аудит X03): бронь по
@@ -23,10 +27,13 @@ export const reservationWishlistHref = ({
     : profile;
 };
 
-// Подпись под названием подарка: «Тимур · по ссылке · из вишлиста „День
-// рождения“ · на Новый год». «По ссылке» — чтобы человек по ссылке не
+// Подпись под названием подарка: «Тимур · по ссылке · из вишлиста «День
+// рождения» · на Новый год». «По ссылке» — чтобы человек по ссылке не
 // сливался с демо-другом того же имени. Название вишлиста — только если его
 // показываем (у «Общего» его нет, spec-multi-wishlists §3.5); не склоняем.
+// Название уже называет повод (вишлист «Новый год» на Новый год) — повод не
+// повторяем (UX-аудит WL16): occasion — строка без повтора
+// (occasionUnderName), пустая — повода нет или он в названии.
 export const reservationCaption = ({
   byLink,
   closed,
@@ -37,14 +44,14 @@ export const reservationCaption = ({
   byLink?: boolean;
   closed: boolean;
   listName?: string;
-  // Готовая строка повода (occasionLabel); пустая — повода нет.
+  // Готовая строка повода; пустая — не показываем.
   occasion: string;
   ownerName: string;
 }): string =>
   [
     ownerName,
     byLink && "по ссылке",
-    listName && `из вишлиста „${listName}“`,
+    listName && `из вишлиста «${listName}»`,
     occasion,
     closed && "уже подарено",
   ]
@@ -57,7 +64,7 @@ export const openedCaption = (occasion: string, deleted = false): string =>
   [!deleted && occasion, "по ссылке"].filter(Boolean).join(" · ");
 
 // Нижняя строка «Открывал по ссылке» (spec-multi-wishlists §3.5): с
-// названием вишлиста — «Посмотреть вишлист „День рождения“» (имя человека
+// названием вишлиста — «Посмотреть вишлист «День рождения»» (имя человека
 // уже строкой выше, без склонения); у «Общего» названия нет. Вишлист удалили —
 // строка ведёт на «Этот вишлист удалили» и так и подписана.
 export const openedLinkLabel = ({
@@ -67,14 +74,15 @@ export const openedLinkLabel = ({
   deleted
     ? "Этот вишлист удалили"
     : listName
-      ? `Посмотреть вишлист „${listName}“`
+      ? `Посмотреть вишлист «${listName}»`
       : "Посмотреть вишлист";
 
 // Карточка «Через 5 дней у Нурай — посмотреть вишлист» (spec §2.10): у
 // друга с несколькими вишлистами ведёт на вишлист к дню рождения (самый
 // новый из таких — ряд идёт по созданию), если он есть среди видимых. Нет
 // такого или вишлист один — профиль, как раньше. Открытый по умолчанию — без
-// ?list=.
+// ?list=. Название — как гостю (UX-аудит WL03): у непереименованного
+// «Общего» его нет — «вишлист «Общий»» читалось как «общий на всех».
 export const birthdayListLink = (
   friendId: string,
   data: FriendWishlistsResponse | undefined,
@@ -91,6 +99,6 @@ export const birthdayListLink = (
       birthday.id === data?.openId
         ? profile
         : `${profile}&list=${encodeURIComponent(birthday.id)}`,
-    listName: birthday.name,
+    ...(showListName(birthday) ? { listName: birthday.name } : {}),
   };
 };

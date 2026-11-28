@@ -8,6 +8,8 @@ import { pluralize } from "@/shared/lib/format";
 import type { SharedPickRequest } from "@/shared/lib/share-codec";
 import { BottomSheet, ShareActions } from "@/shared/ui";
 
+import { answerShareText } from "../model";
+
 type Props = {
   // Подпись NameSheet, если сервер ответит NAME_REQUIRED.
   caption: (name: string) => string;
@@ -36,7 +38,7 @@ export const SendPicksSheet = ({
     const { url } = await answerPickRequest(request.id);
     return {
       title: "Мой выбор подарков",
-      text: "Вот что мне понравилось из твоей подборки в SwipeIt",
+      text: answerShareText(count),
       url: absoluteUrl(url),
     };
   };
@@ -49,6 +51,8 @@ export const SendPicksSheet = ({
         title="Отправить выбор"
         footer={
           <ShareActions
+            // Текст со ссылкой, а не голый адрес (NG07).
+            copyWithText
             getPayload={getPayload}
             onError={requireName.handleError}
             qrLabel="QR-код ссылки-ответа"

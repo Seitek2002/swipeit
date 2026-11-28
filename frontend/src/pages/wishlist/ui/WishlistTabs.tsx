@@ -132,16 +132,29 @@ export const WishlistTabs = ({
           );
         })}
       </div>
-      {canCreate && (
-        <button
-          type="button"
-          onClick={onCreate}
-          className="rounded-chip text-rose relative inline-flex h-9 flex-none items-center gap-1.5 border-[1.5px] border-dashed border-[rgb(255_241_243/0.28)] px-3.5 text-[14px] leading-none font-medium whitespace-nowrap before:absolute before:inset-x-0 before:-inset-y-1 before:content-['']"
-        >
-          <Plus aria-hidden size={16} strokeWidth={1.75} />
-          Новый вишлист
-        </button>
-      )}
+      {canCreate && <NewListChip onCreate={onCreate} />}
     </div>
   );
 };
+
+// Пунктирный чип «+ Новый вишлист»: в конце ряда, а при одном вишлисте —
+// один под заголовком (решение владельца по В1, NG03).
+export const NewListChip = ({
+  className,
+  onCreate,
+}: {
+  className?: string;
+  onCreate: () => void;
+}) => (
+  <button
+    type="button"
+    onClick={onCreate}
+    className={cn(
+      "rounded-chip text-rose relative inline-flex h-9 flex-none items-center gap-1.5 border-[1.5px] border-dashed border-[rgb(255_241_243/0.28)] px-3.5 text-[14px] leading-none font-medium whitespace-nowrap before:absolute before:inset-x-0 before:-inset-y-1 before:content-['']",
+      className,
+    )}
+  >
+    <Plus aria-hidden size={16} strokeWidth={1.75} />
+    Новый вишлист
+  </button>
+);

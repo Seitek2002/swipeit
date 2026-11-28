@@ -17,6 +17,7 @@ import {
   useDragControls,
   useMotionValue,
   useReducedMotion,
+  useTransform,
 } from "motion/react";
 
 import { cn } from "@/shared/lib/utils";
@@ -54,7 +55,9 @@ const TONES = {
 } as const;
 
 // Строка со свайп-действиями: тянешь влево — из-под неё выезжают кнопки,
-// строка встаёт открытой целиком. Это второй путь к действиям: меню ⋮ в
+// строка встаёт открытой целиком. Начало строки при этом стоит на месте, а
+// конец уходит под кнопки (UX-аудит WL14): видно фото — понятно, какое это
+// желание. Кнопки по 64 px: три кнопки на 360 px оставляют фото бирки. Это второй путь к действиям: меню ⋮ в
 // строке остаётся основным, в том числе для клавиатуры и скринридера, —
 // поэтому закрытые кнопки вне фокуса и дерева доступности (inert).
 export const SwipeRow = ({
@@ -73,6 +76,12 @@ export const SwipeRow = ({
   const verticalRef = useRef(false);
   const [width, setWidth] = useState(0);
   const x = useMotionValue(0);
+  // Слой строки едет влево (жест и пружина — по x), содержимое — обратно:
+  // на экране оно стоит, а правый край слоя обрезает его (clip-path).
+  const back = useTransform(x, (value) => -value);
+  const clip = useTransform(x, (value) =>
+    value < 0 ? "inset(-12px 0px -12px -12px)" : "none",
+  );
   const controls = useDragControls();
   const reducedMotion = Boolean(useReducedMotion());
 
@@ -156,7 +165,7 @@ export const SwipeRow = ({
       <div
         ref={actionsRef}
         inert={!isOpen}
-        className="absolute inset-y-0 right-0 flex items-center gap-1.5 pr-1 pl-3"
+        className="absolute inset-y-0 right-0 flex items-center gap-2 pr-1 pl-2"
       >
         {actions.map(({ icon: Icon, label, onClick, tone = "neutral" }) => (
           <button
@@ -166,7 +175,7 @@ export const SwipeRow = ({
               onOpenChange(false);
               onClick();
             }}
-            className="group flex w-[72px] flex-col items-center gap-1.5 py-1"
+            className="group flex w-16 flex-col items-center gap-1.5 py-1"
           >
             <span
               className={cn(
@@ -195,7 +204,7 @@ export const SwipeRow = ({
         dragConstraints={{ left: -width, right: 0 }}
         dragElastic={0.05}
         dragMomentum={false}
-        style={{ x }}
+        style={{ x, clipPath: clip }}
         onPointerDown={handlePointerDown}
         onDragStart={() => {
           draggedRef.current = true;
@@ -205,7 +214,7 @@ export const SwipeRow = ({
         // Вертикальную прокрутку отдаём браузеру: свайп — только по X.
         className="relative touch-pan-y select-none"
       >
-        {children}
+        <motion.div style={{ x: back }}>{children}</motion.div>
       </motion.div>
     </div>
   );

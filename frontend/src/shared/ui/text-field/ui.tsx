@@ -19,10 +19,13 @@ const FieldShell = ({
   hint,
   error,
   counter,
+  counterFull,
   children,
 }: FieldProps & {
   children: React.ReactNode;
   counter?: string;
+  // Дошли до предела — счётчик цвета ошибки: дальше ввод не идёт.
+  counterFull?: boolean;
   id: string;
 }) => (
   <div className="flex flex-col gap-2">
@@ -34,7 +37,14 @@ const FieldShell = ({
           </label>
         )}
         {counter && (
-          <span className="text-caption text-rose tabular-nums">{counter}</span>
+          <span
+            className={cn(
+              "text-caption tabular-nums",
+              counterFull ? "text-pomegranate" : "text-rose",
+            )}
+          >
+            {counter}
+          </span>
         )}
       </div>
     )}
@@ -53,7 +63,12 @@ const FieldShell = ({
   </div>
 );
 
-type TextFieldProps = Omit<ComponentProps<"input">, "id"> & FieldProps;
+type TextFieldProps = Omit<ComponentProps<"input">, "id"> &
+  FieldProps & {
+    // С этой длины (и с maxLength) — счётчик «32 / 40», как у сообщения
+    // (UX-аудит WL15); на пределе он цвета ошибки.
+    counterFrom?: number;
+  };
 
 // Поле ввода (reference.html, .field): 52px, бархат-3, фокус — мандариновая
 // рамка, ошибка — гранатовая рамка и текст под полем.
@@ -62,13 +77,30 @@ export const TextField = ({
   hint,
   error,
   className,
+  counterFrom,
+  maxLength,
+  value,
   ...props
 }: TextFieldProps) => {
   const id = useId();
+  const length = typeof value === "string" ? value.length : 0;
+  const counted =
+    counterFrom !== undefined &&
+    maxLength !== undefined &&
+    length >= counterFrom;
   return (
-    <FieldShell id={id} label={label} hint={hint} error={error}>
+    <FieldShell
+      id={id}
+      label={label}
+      hint={hint}
+      error={error}
+      counter={counted ? `${length} / ${maxLength}` : undefined}
+      counterFull={counted && length >= (maxLength ?? 0)}
+    >
       <input
         id={id}
+        value={value}
+        maxLength={maxLength}
         aria-invalid={Boolean(error) || undefined}
         aria-describedby={
           error ? `${id}-error` : hint ? `${id}-hint` : undefined

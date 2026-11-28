@@ -48,6 +48,14 @@ export const loadGame = async (
       member.wishlistId ? [[member.userId, member.wishlistId]] : [],
     ),
   );
+  // Сменил вишлист после жеребьёвки (OR07) — santa_members.wishlist_changed_at.
+  const memberWishlistsChangedAt = Object.fromEntries(
+    joined.flatMap((member) =>
+      member.wishlistChangedAt
+        ? [[member.userId, member.wishlistChangedAt.toISOString()]]
+        : [],
+    ),
+  );
   return {
     id: row.id,
     title: row.title,
@@ -66,6 +74,9 @@ export const loadGame = async (
     boughtIds: joined.filter((m) => m.boughtAt).map((m) => m.userId),
     removedIds: row.removedIds,
     memberWishlists,
+    ...(Object.keys(memberWishlistsChangedAt).length > 0
+      ? { memberWishlistsChangedAt }
+      : {}),
     ...(row.drawFailedAt
       ? {
           drawFailed: {
@@ -169,9 +180,16 @@ export const saveGame = async (
     if (!before.participantIds.includes(userId)) continue;
     const wishlistId = chosenListIdOf(after, userId);
     if (wishlistId === chosenListIdOf(before, userId)) continue;
+    // После жеребьёвки — и когда (OR07): «Вишлист обновлён <дата>».
+    const changedAt = after.memberWishlistsChangedAt?.[userId];
     await tx
       .update(santaMembers)
-      .set({ wishlistId })
+      .set({
+        wishlistId,
+        ...(changedAt && changedAt !== before.memberWishlistsChangedAt?.[userId]
+          ? { wishlistChangedAt: new Date(changedAt) }
+          : {}),
+      })
       .where(memberWhere(after.id, userId));
   }
   for (const userId of after.participantIds) {

@@ -10,7 +10,7 @@ import {
   occasionFromDraft,
 } from "@/entities/wishlist";
 
-import { type Occasion, createPickRequest, upToGifts } from "@/shared/api";
+import { type Occasion, createPickRequest, pickLimitLabel } from "@/shared/api";
 import {
   AUDIENCES,
   AUDIENCE_LABELS,
@@ -140,7 +140,7 @@ export const PickRequestSheet = ({
           <div className="paper rounded-paper shadow-paper px-4 py-3.5">
             <p className="text-caption text-ink-soft">
               {maxPicks
-                ? `Друг выберет ${upToGifts(maxPicks)}`
+                ? `Друг выберет ${pickLimitLabel(maxPicks)}`
                 : "Друг выберет подарки"}
             </p>
             <p className="text-title-3 mt-0.5 italic">{conditions}</p>
@@ -215,7 +215,9 @@ export const PickRequestSheet = ({
                   key={option ?? "any"}
                   selected={maxPicks === option}
                   // «3» без контекста скринридеру непонятно.
-                  aria-label={option === null ? undefined : upToGifts(option)}
+                  aria-label={
+                    option === null ? undefined : pickLimitLabel(option)
+                  }
                   onClick={() => setMaxPicks(option)}
                 >
                   {option ?? "Сколько угодно"}

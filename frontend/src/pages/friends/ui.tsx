@@ -91,7 +91,7 @@ const SoonCard = ({
             {/* Название — пользовательский текст, не склоняем (DESIGN §8.4). */}
             <span className="min-w-0 truncate">
               {link.listName
-                ? `Посмотреть вишлист „${link.listName}“`
+                ? `Посмотреть вишлист «${link.listName}»`
                 : "Посмотреть вишлист"}
             </span>
           </span>

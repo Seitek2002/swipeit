@@ -1,3 +1,4 @@
+import { DEFAULT_WISHLIST_NAME } from "@swipeit/core/logic/wishlists";
 import { describe, expect, it } from "vitest";
 
 import type { WishlistSummary } from "@/shared/api";
@@ -5,6 +6,8 @@ import type { WishlistSummary } from "@/shared/api";
 import {
   chosenSantaWishlistId,
   defaultSantaWishlistId,
+  moreEmptyListsLabel,
+  santaChoiceRows,
   santaListCaption,
   wishesInBudgetOf,
 } from "./wishlist-choice";
@@ -24,7 +27,7 @@ const list = (
 });
 
 // Ряд GET /wishlists: «Общий» первым, дальше по созданию.
-const common = list("wl_common", "Общий", { isDefault: true });
+const common = list("wl_common", DEFAULT_WISHLIST_NAME, { isDefault: true });
 
 describe("вишлист для Санты по умолчанию (spec §2.9)", () => {
   it("с поводом «Новый год» — он, даже если название другое", () => {
@@ -130,5 +133,44 @@ describe("желания в бюджете вишлиста", () => {
       ),
     ).toBeUndefined();
     expect(wishesInBudgetOf([], 2000, priceOf)).toBe(0);
+  });
+});
+
+describe("пустые вишлисты свёрнуты (WL10)", () => {
+  const filled = list("wl_ny", "Новый год", { activeCount: 4 });
+  const empties = Array.from({ length: 7 }, (_, index) =>
+    list(`wl_e${index}`, `Пустой ${index}`),
+  );
+  const defaultList = { ...common, activeCount: 5 };
+
+  it("9 вишлистов, 2 непустых — строками два, остальные одной строкой", () => {
+    const rows = santaChoiceRows([defaultList, filled, ...empties], "wl_ny");
+    expect(rows.shown.map((entry) => entry.id)).toEqual(["wl_common", "wl_ny"]);
+    expect(rows.hidden).toHaveLength(7);
+    expect(moreEmptyListsLabel(rows.hidden.length)).toBe(
+      "Ещё 7 пустых вишлистов",
+    );
+  });
+
+  it("выбранный пустой и вишлист по умолчанию — всегда строкой", () => {
+    const emptyDefault = { ...common, activeCount: 0 };
+    const rows = santaChoiceRows([emptyDefault, filled, ...empties], "wl_e3");
+    expect(rows.shown.map((entry) => entry.id)).toEqual([
+      "wl_common",
+      "wl_ny",
+      "wl_e3",
+    ]);
+    expect(rows.hidden).toHaveLength(6);
+  });
+
+  it("одну пустую не сворачиваем; подписи по числу", () => {
+    const one = santaChoiceRows(
+      [defaultList, filled, ...empties.slice(0, 1)],
+      "wl_ny",
+    );
+    expect(one.shown).toHaveLength(3);
+    expect(one.hidden).toEqual([]);
+    expect(moreEmptyListsLabel(2)).toBe("Ещё 2 пустых вишлиста");
+    expect(moreEmptyListsLabel(21)).toBe("Ещё 21 пустой вишлист");
   });
 });

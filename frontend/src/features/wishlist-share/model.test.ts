@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ImportantDateView } from "@/shared/api";
+import { DEFAULT_WISHLIST_NAME, type ImportantDateView } from "@/shared/api";
 
 import {
   daysUntil,
@@ -11,6 +11,8 @@ import {
   sentSignatureOf,
   shareListLabel,
   shareListName,
+  shareMessageText,
+  shareStepOf,
   stepAfterCalendar,
   whenOptions,
   wishlistSignature,
@@ -216,14 +218,49 @@ describe("отправка по вишлисту (spec-multi-wishlists §4.5)", 
     ).toBe("when");
   });
 
+  it("после «Как тебя зовут?» вишлист с поводом — сразу отправка (WL06)", () => {
+    const initial = {
+      chosen: null,
+      fromReminder: false,
+      hasManyLists: true,
+      hasOccasion: true,
+    };
+    expect(shareStepOf({ ...initial, needsName: true })).toBe("name");
+    expect(shareStepOf({ ...initial, needsName: false })).toBe("send");
+    // Повод пришёл позже открытия — шаг выбирается по нему.
+    expect(
+      shareStepOf({ ...initial, hasOccasion: false, needsName: false }),
+    ).toBe("when");
+    // Человек сам ушёл на шаг — он и остаётся.
+    expect(
+      shareStepOf({ ...initial, chosen: "calendar", needsName: false }),
+    ).toBe("calendar");
+  });
+
+  it("текст для чата называет вишлист (WL11)", () => {
+    expect(shareMessageText("Новоселье у Айбека", "")).toBe(
+      "Мой вишлист «Новоселье у Айбека». Выбери, что подарить, — я не узнаю, кто что выбрал",
+    );
+    expect(
+      shareMessageText("День рождения", "на день рождения, 14 марта"),
+    ).toBe(
+      "Мой вишлист «День рождения» на день рождения, 14 марта. Выбери, что подарить, — я не узнаю, кто что выбрал",
+    );
+    expect(shareMessageText(undefined, "")).toBe(
+      "Мой вишлист. Выбери, что подарить, — я не узнаю, кто что выбрал",
+    );
+  });
+
   it("название на шаге 4 — не у непереименованного «Общего»", () => {
-    expect(shareListName({ isDefault: true, name: "Общий" })).toBeUndefined();
+    expect(
+      shareListName({ isDefault: true, name: DEFAULT_WISHLIST_NAME }),
+    ).toBeUndefined();
     expect(shareListName({ isDefault: true, name: "Мой" })).toBe("Мой");
     expect(shareListName({ isDefault: false, name: "День рождения" })).toBe(
       "День рождения",
     );
     expect(shareListName(undefined)).toBeUndefined();
-    expect(shareListLabel("День рождения")).toBe("Вишлист „День рождения“");
+    expect(shareListLabel("День рождения")).toBe("Вишлист «День рождения»");
   });
 });
 

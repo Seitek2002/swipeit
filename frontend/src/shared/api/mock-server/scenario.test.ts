@@ -1,3 +1,4 @@
+import { DEFAULT_WISHLIST_NAME } from "@swipeit/core/logic/wishlists";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -155,7 +156,7 @@ describe("сид: вишлисты (spec-multi-wishlists §5.6)", () => {
     const { activeId, lists } = await listsOf(DEMO_USER_ID);
     expect(activeId).toBe(GENERAL_ID);
     expect(lists.map((list) => [list.name, list.isDefault])).toEqual([
-      ["Общий", true],
+      [DEFAULT_WISHLIST_NAME, true],
       ["День рождения", false],
     ]);
     expect(lists.every((list) => list.activeCount > 0)).toBe(true);
@@ -242,7 +243,7 @@ describe("POST /demo/scenario/new-year", () => {
     const { activeId, lists } = await listsOf(DEMO_USER_ID);
     expect(activeId).toBe(NEW_YEAR_LIST_ID);
     expect(lists.map((list) => [list.id, list.name])).toEqual([
-      [GENERAL_ID, "Общий"],
+      [GENERAL_ID, DEFAULT_WISHLIST_NAME],
       [DEMO_BIRTHDAY_LIST_ID, "День рождения"],
       [NEW_YEAR_LIST_ID, "Новый год"],
     ]);
@@ -316,7 +317,10 @@ describe("POST /demo/scenario/new-year", () => {
       `/users/${NURAI_ID}/wishlists`,
       DEMO_USER_ID,
     );
-    expect(row.lists.map((list) => list.name)).toEqual(["Общий", "Новый год"]);
+    expect(row.lists.map((list) => list.name)).toEqual([
+      DEFAULT_WISHLIST_NAME,
+      "Новый год",
+    ]);
     expect(row.lists.map((list) => list.occasion?.kind)).toEqual([
       "birthday",
       "new_year",
@@ -526,7 +530,10 @@ describe("POST /demo/scenario/new-year", () => {
     await call("POST", "/demo/reset", DEMO_USER_ID);
     const { activeId, lists } = await listsOf(DEMO_USER_ID);
     expect(activeId).toBe(GENERAL_ID);
-    expect(lists.map((list) => list.name)).toEqual(["Общий", "День рождения"]);
+    expect(lists.map((list) => list.name)).toEqual([
+      DEFAULT_WISHLIST_NAME,
+      "День рождения",
+    ]);
   });
 
   it("повторный вызов — снова свежий сценарий", async () => {

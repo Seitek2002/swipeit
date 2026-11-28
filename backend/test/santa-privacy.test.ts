@@ -314,9 +314,11 @@ describe("Тайный Санта на сервере", () => {
         await ok(member, "POST", `/santa/${gameId}/join`),
       ];
       for (const view of responses) expectOnlyOwnList(member, view);
-      // Свой — только в своём «me» (не в списке игр).
+      // Свой — только в своём «me»: и в игре, и в списке игр (OR01).
       expect(responses[0]?.me).toHaveProperty("wishlist");
-      expect(responses[1]?.me).not.toHaveProperty("wishlist");
+      expect(responses[1]?.me?.wishlist?.id).toBe(
+        chosen.get(member.id)?.[0]?.id,
+      );
     }
     // Письма — по новому выбору: у каждого Санты желание из второго
     // вишлиста подопечного, названия вишлиста в письме нет.

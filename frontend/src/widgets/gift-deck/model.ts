@@ -1,4 +1,8 @@
-import type { WishlistSummary, WishlistsState } from "@/entities/wishlist";
+import {
+  WISH_TARGET_CHANGED,
+  type WishlistSummary,
+  type WishlistsState,
+} from "@/entities/wishlist";
 
 import {
   type SwipeContext,
@@ -6,6 +10,8 @@ import {
   type SwipeResponse,
   createSwipe,
 } from "@/shared/api";
+import { ROUTES } from "@/shared/config";
+import { pluralize } from "@/shared/lib/format";
 
 // Колода и несколько вишлистов (spec-multi-wishlists §4.3, §4.4). Чистые
 // правила — для тестов.
@@ -19,7 +25,7 @@ export type CardMenu = {
   canCopy: boolean;
   // «В новый вишлист…»: флаг включён и лимит не достигнут.
   canCreate: boolean;
-  // За «В другой вишлист…».
+  // За «В другой вишлист…» — в порядке ряда.
   more: WishlistSummary[];
   // Кнопка ⋮ на карточке: есть хоть одна строка.
   shown: boolean;
@@ -27,12 +33,30 @@ export type CardMenu = {
   targets: WishlistSummary[];
 };
 
+// Свежие (recent — id, свежий первым) — первыми, остальные — в порядке ряда.
+const byRecent = (
+  lists: readonly WishlistSummary[],
+  recent: readonly string[],
+): WishlistSummary[] => {
+  const rank = (id: string) => {
+    const index = recent.indexOf(id);
+    return index < 0 ? recent.length : index;
+  };
+  return lists
+    .map((list, index) => ({ index, list }))
+    .sort((a, b) => rank(a.list.id) - rank(b.list.id) || a.index - b.index)
+    .map(({ list }) => list);
+};
+
 // Меню ⋮ на карточке. С выключенным флагом меню нет совсем: колода как
 // раньше (spec §1, главный принцип). С одним вишлистом — «В новый вишлист…»
-// и ссылка на магазин (§4.4).
+// и ссылка на магазин (§4.4). Строками — четыре вишлиста, куда человек
+// клал недавно (recent, UX-аудит WL16), без пустых; «Общий», если он не
+// главный, — всегда среди них. Остальные — за «В другой вишлист…».
 export const cardMenuOf = (
   state: Pick<WishlistsState, "activeId" | "canCreate" | "enabled" | "lists">,
   hasOffers: boolean,
+  recent: readonly string[] = [],
 ): CardMenu => {
   if (!state.enabled) {
     return {
@@ -44,57 +68,114 @@ export const cardMenuOf = (
     };
   }
   const others = state.lists.filter((list) => list.id !== state.activeId);
-  const targets = others.slice(0, CARD_MENU_LISTS);
-  const more = others.slice(CARD_MENU_LISTS);
+  const ranked = byRecent(
+    others.filter((list) => list.isDefault || list.activeCount > 0),
+    recent,
+  );
+  const fallback = ranked.find((list) => list.isDefault);
+  const top = ranked.slice(0, CARD_MENU_LISTS);
+  const targets =
+    fallback && !top.includes(fallback)
+      ? [...top.slice(0, CARD_MENU_LISTS - 1), fallback]
+      : top;
+  const more = others.filter((list) => !targets.includes(list));
   return {
     canCreate: state.canCreate,
     canCopy: hasOffers,
     more,
-    shown: targets.length > 0 || state.canCreate || hasOffers,
+    shown:
+      targets.length > 0 || more.length > 0 || state.canCreate || hasOffers,
     targets,
   };
 };
 
 // Тосты колоды — тексты в одном месте.
-export const addedToast = (name: string) => `Добавлено в „${name}“`;
+export const addedToast = (name: string) => `Добавлено в «${name}»`;
 export const activatedToast = (name: string) =>
-  `Теперь „Хочу“ попадают в „${name}“`;
+  `Теперь «Хочу» попадают в «${name}»`;
 
-// Плашка «куда летят „Хочу“» для скринридера (spec §4.3).
+// Плашка «куда летят «Хочу»» для скринридера (spec §4.3).
 export const targetPillLabel = (name: string) =>
-  `„Хочу“ попадают в вишлист „${name}“. Сменить`;
+  `«Хочу» попадают в вишлист «${name}». Сменить`;
 
 // Первый «Хочу» после смены главного — тост «Добавлено в „Новый год“» один
 // раз на этом устройстве (spec §4.3). seen — главный, о котором уже сказали.
 // С одним вишлистом тоста нет, но главный запоминаем молча: создал второй
 // вишлист, не сделав его главным, — «Хочу» летят туда же, говорить нечего.
+// Главный удалили (seen — WISH_TARGET_CHANGED, UX-аудит WL02) — тост есть
+// и с одним оставшимся вишлистом: «Хочу» теперь летят в другое место.
 export const wishTargetNotice = (
   seen: null | string,
   activeId: string | undefined,
   hasMany: boolean,
 ): { seen: null | string; show: boolean } => {
   if (!activeId || seen === activeId) return { seen, show: false };
-  return { seen: activeId, show: hasMany };
+  return { seen: activeId, show: hasMany || seen === WISH_TARGET_CHANGED };
 };
 
-// Отметка — localStorage устройства. Хранилища нет — тост может
-// повториться, это не страшно.
-export const WISH_TARGET_SEEN_KEY = "swipeit:wish-target-seen";
+const WISHES = ["желание", "желания", "желаний"] as const;
 
-export const readWishTargetSeen = (): null | string => {
-  try {
-    return window.localStorage.getItem(WISH_TARGET_SEEN_KEY);
-  } catch {
-    return null;
-  }
+export type ReadySheet = {
+  action: string;
+  href: string;
+  text: string;
 };
 
-export const writeWishTargetSeen = (id: string) => {
-  try {
-    window.localStorage.setItem(WISH_TARGET_SEEN_KEY, id);
-  } catch {
-    // Хранилище недоступно — см. выше.
+const SEND_HINT =
+  "Отправь его тем, кто будет дарить: они увидят, что ты хочешь, и не повторятся.";
+
+// Шторка «Вишлист готов» (DESIGN.md §6, UX-аудит WL04). Порог — по
+// человеку (wishCount, разные подарки), а уйдёт главный (listCount — его
+// «Хочу»). С одним вишлистом — как раньше. С несколькими — называем, какой
+// уйдёт; главный пуст — отправлять нечего, ведём выбрать вишлист.
+export const readySheetOf = ({
+  hasMany,
+  listCount,
+  listName,
+  wishCount,
+}: {
+  hasMany: boolean;
+  listCount: number;
+  listName?: string;
+  wishCount: number;
+}): ReadySheet => {
+  const share = `${ROUTES.WISHLIST}?share=1`;
+  if (!hasMany || !listName) {
+    return {
+      action: "Отправить вишлист",
+      href: share,
+      text: `${pluralize(listCount, WISHES)} уже в списке. ${SEND_HINT}`,
+    };
   }
+  if (listCount === 0) {
+    return {
+      action: "Выбрать вишлист",
+      href: ROUTES.WISHLIST,
+      text: `Вишлист готов: ${pluralize(wishCount, WISHES)}. Выбери, какой отправить.`,
+    };
+  }
+  return {
+    action: `Отправить «${listName}»`,
+    href: share,
+    text: `В «${listName}» уже ${pluralize(listCount, WISHES)}. ${SEND_HINT}`,
+  };
+};
+
+// Тост «Подстроили ленту…» и шторка «Вишлист готов» в одну секунду делили
+// главный момент новичка (NG08): тост ждёт, пока шторку закроют.
+//   now — показать сразу; after-sheet — после шторки (она открыта или
+//   откроется после банта); none — показывать нечего.
+export const tasteToastTiming = ({
+  sheetOpen,
+  tasteJustFormed,
+  unlocking,
+}: {
+  sheetOpen: boolean;
+  tasteJustFormed: boolean;
+  unlocking: boolean;
+}): "after-sheet" | "none" | "now" => {
+  if (!tasteJustFormed) return "none";
+  return sheetOpen || unlocking ? "after-sheet" : "now";
 };
 
 // Свайп колоды на сервер. wishlistId — «В „Для дома“» из меню карточки:

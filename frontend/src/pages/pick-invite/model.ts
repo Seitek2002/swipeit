@@ -1,5 +1,5 @@
-import { minPicksFor, upToGifts } from "@/shared/api";
-import { plural } from "@/shared/lib/format";
+import { PICK_SEND_MIN, minPicksFor, upToGifts } from "@/shared/api";
+import { plural, pluralize } from "@/shared/lib/format";
 
 // Счётчик выбора друга по ссылке-фильтру и лимит «Сколько можно выбрать».
 //
@@ -22,8 +22,10 @@ export const countPicks = (
 };
 
 export type PickProgress = {
-  // Можно отправить выбор.
+  // Можно отправить выбор кнопкой под колодой.
   canSend: boolean;
+  // Колода кончилась — отправить можно и меньше цели «хотя бы три» (NG01).
+  canSendAtEnd: boolean;
   count: number;
   // Лимит выбран полностью — колода стоит.
   full: boolean;
@@ -32,6 +34,8 @@ export type PickProgress = {
   maxPicks?: number;
 };
 
+// С лимитом отправить можно с первого «Хочу» (лимит — сверху, NG01), без
+// лимита кнопка под колодой — с трёх.
 export const pickProgress = (
   count: number,
   maxPicks?: number,
@@ -42,6 +46,7 @@ export const pickProgress = (
     maxPicks,
     left: Math.max(0, min - count),
     canSend: count >= min,
+    canSendAtEnd: count >= PICK_SEND_MIN,
     full: maxPicks !== undefined && count >= maxPicks,
   };
 };
@@ -50,19 +55,36 @@ const gifts = (count: number) =>
   `${count} ${plural(count, ["подарок", "подарка", "подарков"])}`;
 
 // Шаг «Выбери…» на приглашении: без лимита — «хотя бы три», с лимитом —
-// сколько можно.
+// «до N» (NG01: не «Выбери 3 подарка» рядом с «Можно выбрать до 3»).
 export const pickGoalText = (maxPicks?: number) => {
-  const min = minPicksFor(maxPicks);
   if (maxPicks === undefined) return "Выбери хотя бы три подарка";
-  if (min === maxPicks) {
-    return maxPicks === 1 ? "Выбери один подарок" : `Выбери ${gifts(maxPicks)}`;
-  }
-  return `Выбери от ${min} ${upToGifts(maxPicks)}`;
+  return maxPicks === 1
+    ? "Выбери один подарок"
+    : `Выбери ${upToGifts(maxPicks)}`;
 };
 
-// Строка под колодой, пока отправлять рано.
+// Кнопка на приглашении: при лимите 1 — в единственном числе (NG06).
+export const startButtonText = (maxPicks?: number) =>
+  maxPicks === 1 ? "Выбрать подарок" : "Выбрать подарки";
+
+// Строка под колодой, пока отправлять рано. С лимитом это только «0 из N»:
+// отправить можно с первого «Хочу».
 export const progressText = ({ count, left, maxPicks }: PickProgress) => {
-  if (count === 0) return pickGoalText(maxPicks);
-  const of = maxPicks === undefined ? "" : `Выбрано ${count} из ${maxPicks}. `;
-  return `${of}Ещё ${gifts(left)} — и можно отправить`;
+  if (count === 0 || maxPicks !== undefined) return pickGoalText(maxPicks);
+  return `Ещё ${gifts(left)} — и можно отправить`;
 };
+
+// Конец колоды без лимита при 1–2 «Хочу» (NG01): главная кнопка «Отправить
+// выбор (1)» над «Начать заново» — иначе друг застревает. null — кнопка не
+// нужна: выбора нет или кнопка уже стоит под колодой.
+export const deckEndSendText = ({
+  canSend,
+  canSendAtEnd,
+  count,
+}: PickProgress) =>
+  canSendAtEnd && !canSend ? `Отправить выбор (${count})` : null;
+
+// Текст ссылки-ответа — и для «Поделиться», и для «Скопировать» (NG07):
+// голый адрес в чате непонятен.
+export const answerShareText = (count: number) =>
+  `Вот что мне нравится — ${pluralize(count, ["подарок", "подарка", "подарков"])}`;

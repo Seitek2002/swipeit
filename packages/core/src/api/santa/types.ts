@@ -48,6 +48,11 @@ export const SantaGameSchema = z.object({
   // userId → wishlistId. Нет записи или вишлист удалён — «Общий». Наружу не
   // отдаётся никогда: выбор каждого — только его (SantaMe.wishlist).
   memberWishlists: z.record(z.string(), z.string()).optional(),
+  // Когда участник сменил вишлист после жеребьёвки (auto-tasks-ux-7 OR07):
+  // userId → ISO. Санте — только дата в письме («Вишлист обновлён
+  // 6 декабря»), без названия. Наружу не отдаётся. Пока только в моке: на
+  // сервере нужна колонка santa_members.wishlist_changed_at.
+  memberWishlistsChangedAt: z.record(z.string(), z.string()).optional(),
   createdAt: z.string(),
 });
 
@@ -61,6 +66,7 @@ export type SantaGamePublic = Omit<
   | "boughtIds"
   | "drawFailed"
   | "memberWishlists"
+  | "memberWishlistsChangedAt"
   | "openedIds"
   | "removedIds"
 >;
@@ -198,6 +204,10 @@ export type SantaWardItem = GuestWishlist["items"][number] & {
   reserved?: boolean;
   // Моя бронь — «Купил: …» в письме Санты.
   reservedByMe?: boolean;
+  // Купленное мной не из выбранного сейчас вишлиста (подопечный сменил его
+  // после покупки, OR07): в письме — над списком «Ты купил: …», в «N
+  // желаний» и «Дороже бюджета» не входит.
+  outsideList?: boolean;
 };
 
 // Подопечный — только свой, только после жеребьёвки.
@@ -205,8 +215,11 @@ export type SantaWard = PlanParticipant & {
   // Повод и сообщение из его вишлиста — как у гостя.
   message?: string;
   occasion?: Occasion;
-  // Желаний дороже бюджета — для «Дороже бюджета: 4».
+  // Желаний дороже бюджета — для «Дороже бюджета: 4» (без outsideList).
   overBudgetCount: number;
+  // Подопечный сменил вишлист после жеребьёвки (OR07) — когда, ISO. Санте
+  // — «Вишлист обновлён 6 декабря», без названия.
+  listUpdatedAt?: string;
   wishlist: SantaWardItem[];
 };
 

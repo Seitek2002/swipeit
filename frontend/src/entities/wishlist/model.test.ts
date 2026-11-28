@@ -1,3 +1,4 @@
+import { DEFAULT_WISHLIST_NAME } from "@swipeit/core/logic/wishlists";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -70,7 +71,7 @@ const LISTS: WishlistsResponse = {
   lists: [
     {
       id: "wl_main",
-      name: "Общий",
+      name: DEFAULT_WISHLIST_NAME,
       isDefault: true,
       activeCount: 3,
       givenCount: 0,

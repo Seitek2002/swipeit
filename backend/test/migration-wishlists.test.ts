@@ -1,5 +1,9 @@
 import type { GuestWishlist } from "@swipeit/core/api/wishlist/types";
 import { createSeededRandom } from "@swipeit/core/logic/random";
+import {
+  DEFAULT_WISHLIST_NAME,
+  LEGACY_DEFAULT_WISHLIST_NAME,
+} from "@swipeit/core/logic/wishlists";
 import { asc, eq, sql } from "drizzle-orm";
 import {
   copyFile,
@@ -158,7 +162,8 @@ describe("миграция 0015: несколько вишлистов на ст
     ).toEqual([
       {
         ownerId: "u_dana",
-        name: "Общий",
+        // 0015 назвал его «Общий», 0017 — «Мои желания».
+        name: DEFAULT_WISHLIST_NAME,
         isDefault: true,
         occasion: { kind: "birthday", date: "2027-03-14" },
         message: "Буду рада",
@@ -166,7 +171,7 @@ describe("миграция 0015: несколько вишлистов на ст
       },
       {
         ownerId: "u_empty",
-        name: "Общий",
+        name: DEFAULT_WISHLIST_NAME,
         isDefault: true,
         occasion: null,
         message: null,
@@ -280,7 +285,7 @@ describe("миграция 0015: несколько вишлистов на ст
           message: "Буду рада",
           hideReservationCount: true,
         },
-        wishlist: { name: "Общий", isDefault: true },
+        wishlist: { name: DEFAULT_WISHLIST_NAME, isDefault: true },
       });
       expect((mine.json() as { items: unknown[] }).items).toHaveLength(4);
     } finally {
@@ -334,6 +339,51 @@ describe("миграция 0015 на пустой базе", () => {
       } finally {
         await database.close();
         await dropDatabase(url);
+      }
+    },
+    DB_TIMEOUT_MS,
+  );
+});
+
+// Миграция 0017 (ux-7 В2): «Общий» → «Мои желания», только непереименованный
+// и только без повтора названия.
+describe("миграция 0017: «Общий» называется «Мои желания»", () => {
+  it(
+    "непереименованный — «Мои желания»; переименованный и с повтором названия — как был",
+    async () => {
+      const url = databaseUrl("mig_0017");
+      await recreateDatabase(url);
+      const database = createDb(url.toString(), 1);
+      const old = await migrationsUpTo(16);
+      try {
+        await runMigrations(database.db, old);
+        await database.pool.query(`
+          insert into users (id, name, avatar_color) values
+            ('u_a', 'Дана', 'rose'), ('u_b', 'Нурай', 'mint'),
+            ('u_c', 'Азамат', 'rose');
+          insert into wishlists (id, owner_id, name, is_default) values
+            ('wl_a', 'u_a', '${LEGACY_DEFAULT_WISHLIST_NAME}', true),
+            ('wl_a2', 'u_a', 'Новый год', false),
+            ('wl_b', 'u_b', 'Всё подряд', true),
+            ('wl_c', 'u_c', '${LEGACY_DEFAULT_WISHLIST_NAME}', true),
+            ('wl_c2', 'u_c', 'мои желания', false);
+        `);
+        await runMigrations(database.db);
+        const rows = await database.db
+          .select({ id: schema.wishlists.id, name: schema.wishlists.name })
+          .from(schema.wishlists)
+          .orderBy(asc(schema.wishlists.id));
+        expect(rows).toEqual([
+          { id: "wl_a", name: DEFAULT_WISHLIST_NAME },
+          { id: "wl_a2", name: "Новый год" },
+          { id: "wl_b", name: "Всё подряд" },
+          { id: "wl_c", name: LEGACY_DEFAULT_WISHLIST_NAME },
+          { id: "wl_c2", name: "мои желания" },
+        ]);
+      } finally {
+        await database.close();
+        await dropDatabase(url);
+        await rm(old, { recursive: true, force: true });
       }
     },
     DB_TIMEOUT_MS,

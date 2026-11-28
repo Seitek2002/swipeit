@@ -1,3 +1,4 @@
+import { DEFAULT_WISHLIST_NAME } from "@swipeit/core/logic/wishlists";
 import { toDateKey } from "@swipeit/core/format";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -376,7 +377,7 @@ describe("письмо Санты и North Star по игре (metrics-2 M14, M1
     );
     expect(text).toContain("к жеребьёвке без вишлиста: 1");
     expect(text).not.toContain(LIST_NAME);
-    expect(text).not.toContain("Общий");
+    expect(text).not.toContain(DEFAULT_WISHLIST_NAME);
     expect(text).not.toMatch(/[a-z0-9]+_[a-z0-9_]+/i);
   });
 

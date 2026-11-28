@@ -120,7 +120,7 @@ export const Lobby = ({ view, meId }: { meId: string; view: PlanView }) => {
       </section>
 
       <section className="flex flex-col gap-3">
-        <p className="text-label">Позвать ещё</p>
+        <p className="text-label">Позвать друзей</p>
         <ShareActions
           getPayload={getPayload}
           qrLabel="QR-код приглашения в план"

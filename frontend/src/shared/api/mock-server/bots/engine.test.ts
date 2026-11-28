@@ -18,6 +18,7 @@ import { createSeededRandom } from "../random";
 import { DEMO_USER_ID, createSeedDb } from "../seed";
 import { type MockServer, createMockServer } from "../server";
 import { type BotScheduler, createDefaultBotEngine } from "./index";
+import { BOT_RESERVATIONS_MAX } from "./wishlist";
 
 // Движок ботов: реакция на триггеры, скорость, выключение, остановка.
 const stubPath = fileURLToPath(
@@ -174,6 +175,9 @@ describe("боты и вишлист", () => {
     );
     const reservers = mine.map((entry) => entry.reserver.userId);
     expect(new Set(reservers).size).toBe(reservers.length);
+    // «Скопировать», «Поделиться», QR — шесть отправок, а свободно почти
+    // всё: ботов на вишлист не больше двух (ux-7, «На заметку»).
+    expect(mine.length).toBeLessThanOrEqual(BOT_RESERVATIONS_MAX);
   });
 
   it("«Быстро» — короче, «Выкл» — ничего не планирует и не выполняет", async () => {

@@ -78,3 +78,10 @@ describe("santaPatch — только изменённые поля (R03)", () =
     expect(santaPatch(GAME, form)).toEqual({ exchangeDate: "2026-12-27" });
   });
 });
+
+describe("время жеребьёвки по умолчанию (OR03)", () => {
+  it("новая игра и правка без даты — через неделю в 20:00, как дедлайн плана", () => {
+    expect(newSantaForm(NOW).drawAt).toBe("2026-12-05T20:00");
+    expect(santaFormOf(GAME, NOW).drawAt).toBe("2026-12-05T20:00");
+  });
+});

@@ -15,6 +15,9 @@ import {
 } from "@/shared/ui";
 
 type Props = {
+  // Название вишлиста, когда их несколько (UX-аудит WL11): «Добавить в
+  // «Свадьба»» и тост «Добавлено в «Свадьба»». Без него — как раньше.
+  listName?: string;
   onClose: () => void;
   open: boolean;
   // В какой вишлист (несколько вишлистов, spec §2.3): открытый на экране.
@@ -35,7 +38,12 @@ const isUrl = (value: string) => /^https?:\/\/\S+\.\S+/i.test(value.trim());
 
 // «Своё желание» (TASKS T08): название, цена от–до, ссылка и фото — по
 // желанию. Фото сжимается и ложится в IndexedDB, в базу — только ключ.
-export const CustomWishSheet = ({ open, onClose, wishlistId }: Props) => {
+export const CustomWishSheet = ({
+  listName,
+  open,
+  onClose,
+  wishlistId,
+}: Props) => {
   const queryClient = useQueryClient();
   const [title, setTitle] = useState("");
   const [priceMin, setPriceMin] = useState("");
@@ -66,7 +74,9 @@ export const CustomWishSheet = ({ open, onClose, wishlistId }: Props) => {
       toast(
         created.shareJustUnlocked
           ? "Вишлист готов — можно отправить друзьям"
-          : "Желание добавлено",
+          : listName
+            ? `Добавлено в «${listName}»`
+            : "Желание добавлено",
       );
       reset();
       onClose();
@@ -119,7 +129,9 @@ export const CustomWishSheet = ({ open, onClose, wishlistId }: Props) => {
           loading={create.isPending}
           disabled={!title.trim() || isProcessing}
         >
-          Добавить в вишлист
+          <span className="truncate">
+            {listName ? `Добавить в «${listName}»` : "Добавить в вишлист"}
+          </span>
         </Button>
       }
     >

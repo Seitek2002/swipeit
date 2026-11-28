@@ -2,6 +2,7 @@ import {
   DEFAULT_WISHLIST_NAME,
   defaultWishlistOf,
   itemsInList,
+  legacyDefaultToRename,
   resolveWishlist,
 } from "@swipeit/core/logic/wishlists";
 
@@ -138,7 +139,12 @@ export const defaultListFrom = (db: Db, ownerId: string): Wishlist =>
 // в нём. version остаётся 1.
 export const normalizeWishlists = (db: Db): Db => {
   for (const ownerId of Object.keys(db.users)) {
-    const fallback = defaultListOf(ensureLists(db, ownerId)).id;
+    const lists = ensureLists(db, ownerId);
+    // «Общий» → «Мои желания» (как миграция 0017 сервера): демо-база в
+    // localStorage со старым названием.
+    const legacy = legacyDefaultToRename(lists);
+    if (legacy) legacy.name = DEFAULT_WISHLIST_NAME;
+    const fallback = defaultListOf(lists).id;
     for (const item of db.wishlistItems[ownerId] ?? []) {
       item.wishlistId ??= fallback;
     }

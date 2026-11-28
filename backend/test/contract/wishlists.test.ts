@@ -155,7 +155,9 @@ describe.each(CLIENTS)("несколько вишлистов — %s", (_name, c
     );
     expect(rename).toMatchObject({ code: "VALIDATION" });
     // «Общий» тоже занят как название.
-    expect(await failure(createList({ name: "общий" }))).toMatchObject({
+    expect(
+      await failure(createList({ name: DEFAULT_WISHLIST_NAME.toUpperCase() })),
+    ).toMatchObject({
       code: "VALIDATION",
     });
     expect(await failure(createList({ name: "   " }))).toMatchObject({
@@ -838,30 +840,54 @@ describe.each(CLIENTS)("желания по вишлистам — %s", (_name, 
     expect((await wishlist()).wishCount).toBe(1);
   });
 
-  it("удалили вишлист, выбранный в Санте, — участнику тост «Санта в игре … теперь видит „Общий“»", async () => {
+  it("удалили вишлист, выбранный в Санте, — в ответе игра, отдельного тоста нет", async () => {
     await api.call(me, "PATCH", "/me", { name: "Айгерим" });
     const newYear = await createList("Новый год");
     await createList("Для дома");
-    await api.call(me, "POST", "/santa", {
-      title: "Офис",
-      budget: 2000,
-      exchangeDate: "2026-12-28",
-      participantIds: [],
-      wishlistId: newYear.id,
-    });
+    const game = await api.call<{ game: { id: string } }>(
+      me,
+      "POST",
+      "/santa",
+      {
+        title: "Офис",
+        budget: 2000,
+        exchangeDate: "2026-12-28",
+        participantIds: [],
+        wishlistId: newYear.id,
+      },
+    );
     const toasts = () =>
       api.events().flatMap((event) => (event.type === "toast" ? [event] : []));
-    expect(toasts()).toEqual([]);
-    await api.call(me, "DELETE", `/wishlists/${newYear.id}`);
-    expect(toasts()).toEqual([
-      {
-        type: "toast",
-        text: santaListGoneText("Офис", DEFAULT_WISHLIST_NAME),
-        forUserId: me.id,
-      },
-    ]);
-    expect(santaListGoneText("Офис", DEFAULT_WISHLIST_NAME)).toBe(
-      "Санта в игре „Офис“ теперь видит „Общий“",
+    const response = await api.call<DeleteWishlistResponse>(
+      me,
+      "DELETE",
+      `/wishlists/${newYear.id}`,
     );
+    // Тост удаления на клиенте говорит и про Санту (UX-аудит WL02):
+    // событие-тост его бы перекрыло.
+    expect(response).toEqual({
+      movedCount: 0,
+      santaGames: [{ id: game.game.id, title: "Офис" }],
+    });
+    expect(toasts()).toEqual([]);
+    expect(santaListGoneText("Офис", DEFAULT_WISHLIST_NAME)).toBe(
+      `Санта в игре «Офис» теперь видит «${DEFAULT_WISHLIST_NAME}»`,
+    );
+  });
+
+  it("подарок, отмеченный в двух вишлистах, после удаления обоих — одна строка в «Подарили»", async () => {
+    const home = await createList("Новоселье");
+    const newYear = await createList("Новый год");
+    const watch = await like(0, home.id);
+    await copy(watch, newYear.id);
+    await given(watch);
+    await api.call(me, "DELETE", `/wishlists/${home.id}`);
+    await api.call(me, "DELETE", `/wishlists/${newYear.id}`);
+    const main = await wishlist();
+    expect(main.items.map((item) => [item.source, item.status])).toEqual([
+      [{ kind: "product", productId: products[0]?.id }, "given"],
+    ]);
+    const [row] = (await lists()).lists;
+    expect(row).toMatchObject({ activeCount: 0, givenCount: 1 });
   });
 });

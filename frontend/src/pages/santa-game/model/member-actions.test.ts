@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  REMOVE_UNDO_MS,
   askOwnerToRemove,
   canRemoveMember,
   handOverCandidates,
@@ -8,6 +9,8 @@ import {
   leaveAction,
   removeMemberCopy,
   removedToast,
+  restoredToast,
+  withoutMember,
 } from "./member-actions";
 
 const game = (status: "drawn" | "gathering") =>
@@ -37,8 +40,48 @@ describe("убрать участника (Q05, R05)", () => {
     ).toEqual({
       title: "Убрать из игры?",
       description:
-        "Азамат не будет участвовать в «Офис» и не сможет вступить снова",
+        "Азамат не будет участвовать в «Офис» и не сможет вступить снова. Вернуть можно сразу, кнопкой «Отменить»",
     });
+  });
+});
+
+describe("«Убрать» с «Отменить» до жеребьёвки (OR06)", () => {
+  const view = {
+    members: [
+      { id: "u_me", name: "Айгерим", joined: true },
+      { id: "u_azamat", name: "Азамат", joined: true },
+      { id: "u_nurai", name: "Нурай", joined: false },
+    ],
+    game: {
+      participantIds: ["u_me", "u_azamat"],
+      invitedIds: ["u_nurai"],
+      exclusions: [
+        ["u_azamat", "u_nurai"],
+        ["u_me", "u_nurai"],
+      ] as Array<[string, string]>,
+    },
+  } as unknown as Parameters<typeof withoutMember>[0];
+
+  it("пока ждём «Отменить» — человека нет ни в списке, ни в составе, ни в исключениях", () => {
+    expect(withoutMember(view, "u_nurai")).toEqual({
+      members: view.members.slice(0, 2),
+      game: {
+        participantIds: ["u_me", "u_azamat"],
+        invitedIds: [],
+        exclusions: [],
+      },
+    });
+    expect(withoutMember(view, "u_azamat").game).toEqual({
+      participantIds: ["u_me"],
+      invitedIds: ["u_nurai"],
+      exclusions: [["u_me", "u_nurai"]],
+    });
+  });
+
+  it("ничего не ждём — тот же экран; «Отменить» — тост о возвращении", () => {
+    expect(withoutMember(view, null)).toBe(view);
+    expect(restoredToast("Азамат")).toBe("Азамат снова в игре");
+    expect(REMOVE_UNDO_MS).toBe(5000);
   });
 });
 

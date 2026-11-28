@@ -37,14 +37,22 @@ export const needsWishes = (member: StatusMember) =>
 const allOverBudget = (member: StatusMember) =>
   memberWishlistStatus(member) === "few" && (member.wishesInBudget ?? 0) === 0;
 
-// Подсказка в моей строке (R06, Z03, T28); null — подсказки нет.
+// Подсказка в моей строке (R06, Z03, T28); null — подсказки нет. short —
+// под ней ещё «Санта увидит: …» (auto-tasks-ux-7 WL01): одна строка на
+// 360 px, что делать — говорит кнопка рядом с «Ты».
 export const ownWishesHint = (
   member: StatusMember,
   budget: number,
+  { short = false }: { short?: boolean } = {},
 ): null | string => {
   if (!needsWishes(member)) return null;
-  return allOverBudget(member)
-    ? `Ничего в бюджете ${formatPrice(budget)} — добавь пару желаний подешевле`
+  if (allOverBudget(member)) {
+    return short
+      ? `Ничего в бюджете ${formatPrice(budget)}`
+      : `Ничего в бюджете ${formatPrice(budget)} — добавь пару желаний подешевле`;
+  }
+  return short
+    ? "Мало желаний в бюджете"
     : "Собери вишлист, чтобы твоему Санте было проще";
 };
 

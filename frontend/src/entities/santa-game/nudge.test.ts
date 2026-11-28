@@ -1,3 +1,4 @@
+import { DEFAULT_WISHLIST_NAME } from "@swipeit/core/logic/wishlists";
 import { describe, expect, it } from "vitest";
 
 import type { SantaSummary } from "@/shared/api";
@@ -92,7 +93,11 @@ describe("memberWishlistStatus (Z03, T28)", () => {
 });
 
 describe("подсказка Санты — по выбранному вишлисту (spec-multi-wishlists §2.9)", () => {
-  const general = { id: "wl_general", isDefault: true, name: "Общий" };
+  const general = {
+    id: "wl_general",
+    isDefault: true,
+    name: DEFAULT_WISHLIST_NAME,
+  };
   const newYear = { id: "wl_ny", isDefault: false, name: "Новый год" };
   const lists = [general, newYear];
   const prices: Record<string, number[]> = {
@@ -167,5 +172,56 @@ describe("подсказка Санты — по выбранному вишли
         pricesOf,
       })?.gameId,
     ).toBe("Офис");
+  });
+
+  it("OR01: ответ GET /santa с выбранным «Новым годом», 3 в бюджете — плашки нет", () => {
+    // Карточка списка — как её отдают мок и сервер: me без подопечного, но
+    // со своим выбранным вишлистом.
+    const summary: SantaSummary = {
+      game: {
+        id: "sg_office",
+        title: "Офис, Новый год",
+        ownerId: "me",
+        budget: 2000,
+        exchangeDate: "2026-12-28",
+        status: "gathering",
+        participantIds: ["me", "a", "b"],
+        invitedIds: [],
+        exclusions: [],
+        createdAt: "2026-11-28T06:00:00.000Z",
+      },
+      members: [],
+      role: "owner",
+      me: {
+        envelope: "sealed",
+        bought: false,
+        ward: null,
+        wishlist: { id: newYear.id, name: newYear.name },
+      },
+      boughtCount: 0,
+      openedCount: 0,
+      drawIssue: null,
+      drawFailed: null,
+    };
+    const ready: Record<string, number[]> = {
+      wl_general: [500],
+      wl_ny: [500, 900, 1500],
+    };
+    expect(
+      santaWishlistNudge([summary], "me", {
+        activeId: "wl_general",
+        lists,
+        pricesOf: (id) => ready[id ?? ""] ?? [],
+      }),
+    ).toBeNull();
+    // Без поля (старый ответ) считали бы «Общий» — и звали бы зря.
+    const old = { ...summary, me: { ...summary.me, wishlist: undefined } };
+    expect(
+      santaWishlistNudge([old as SantaSummary], "me", {
+        activeId: "wl_general",
+        lists,
+        pricesOf: (id) => ready[id ?? ""] ?? [],
+      }),
+    ).not.toBeNull();
   });
 });

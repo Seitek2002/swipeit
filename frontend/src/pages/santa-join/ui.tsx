@@ -19,6 +19,7 @@ import {
   SantaWishlistField,
   chosenSantaWishlistId,
   ownerName,
+  santaJoinDeadline,
   santaTerms,
   useSantaGame,
 } from "@/entities/santa-game";
@@ -34,6 +35,7 @@ import {
 } from "@/shared/api";
 import { REMOTE_COPY, ROUTES } from "@/shared/config";
 import { useAppMode } from "@/shared/lib/app-status";
+import { clock } from "@/shared/lib/clock";
 import { copyText, useInviteCode } from "@/shared/lib/dom";
 import { pluralize } from "@/shared/lib/format";
 import { inAppJoinText } from "@/shared/lib/in-app-browser";
@@ -57,7 +59,9 @@ import {
 import {
   type ClosedInvite,
   LOST_PROFILE_ACTION,
+  ONLY_CHOSEN_NOTE,
   closedInvite,
+  inviteHeading,
   joinInput,
   lostProfileHint,
   lostProfileMessage,
@@ -382,18 +386,21 @@ const JoinContent = () => {
 
   const owner = ownerName(view);
   const joined = view.members.filter((member) => member.joined);
+  // До какого срока вступать — только пока вступить можно (OR03).
+  const deadline = closed ? null : santaJoinDeadline(view.game, clock.now());
 
   return (
     <div className="flex min-h-full flex-col">
       {requireName.sheet}
       <div className="flex-1 px-5 pt-4">
         <p className="text-title-3 text-rose">
-          {owner
-            ? `${owner} зовёт в Тайного Санту`
-            : "Тебя зовут в Тайного Санту"}
+          {inviteHeading({ closed: closed !== null, owner })}
         </p>
         <h1 className="text-title-1 mt-1">{view.game.title}</h1>
         <p className="text-body text-paper mt-2">{santaTerms(view.game)}</p>
+        {deadline && (
+          <p className="text-body text-paper mt-1 font-semibold">{deadline}</p>
+        )}
         <div className="paper rounded-paper shadow-paper mt-5 flex items-center gap-3 px-4 py-3.5">
           <AvatarStack
             people={joined.map((member) => ({
@@ -468,6 +475,11 @@ const JoinContent = () => {
             {createUser.isError && (
               <p role="alert" className="text-caption text-rose text-center">
                 Не получилось. Проверь связь и попробуй ещё раз
+              </p>
+            )}
+            {wishlistChoice && (
+              <p className="text-caption text-rose text-center">
+                {ONLY_CHOSEN_NOTE}
               </p>
             )}
             {namesake && <NamesakeNote name={namesake.name} place="santa" />}

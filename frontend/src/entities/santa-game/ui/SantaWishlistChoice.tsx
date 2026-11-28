@@ -1,12 +1,18 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
+
+import { ChevronDown } from "lucide-react";
 
 import type { WishlistSummary } from "@/shared/api";
 import { cn } from "@/shared/lib/utils";
 
 import { useWishesInBudget } from "../api";
-import { santaListCaption } from "../wishlist-choice";
+import {
+  moreEmptyListsLabel,
+  santaChoiceRows,
+  santaListCaption,
+} from "../wishlist-choice";
 
 type Props = {
   // Бюджет игры для подписи «3 в бюджете 2 000 сом»; null — не задан.
@@ -34,9 +40,15 @@ export const SantaWishlistChoice = ({
   value,
 }: Props) => {
   const inBudget = useWishesInBudget(lists, budget, true);
+  // Пустые свёрнуты (WL10): при 9 вишлистах блок не уводит «Кто играет»
+  // на второй экран.
+  const [expanded, setExpanded] = useState(false);
+  const rows = santaChoiceRows(lists, value);
+  const shown = expanded ? lists : rows.shown;
+  const collapsed = !expanded && rows.hidden.length > 0;
   return (
     <div role="radiogroup" aria-label={label} className="flex flex-col">
-      {lists.map((list) => {
+      {shown.map((list) => {
         const selected = list.id === value;
         return (
           <button
@@ -75,6 +87,18 @@ export const SantaWishlistChoice = ({
           </button>
         );
       })}
+      {collapsed && (
+        // Высота 36 px, зона нажатия 44 px — псевдоэлементом.
+        <button
+          type="button"
+          aria-expanded={false}
+          onClick={() => setExpanded(true)}
+          className="text-caption text-rose relative flex h-9 items-center gap-1 self-start font-semibold before:absolute before:-inset-x-2 before:-inset-y-1 before:content-['']"
+        >
+          {moreEmptyListsLabel(rows.hidden.length)}
+          <ChevronDown aria-hidden size={16} strokeWidth={1.75} />
+        </button>
+      )}
     </div>
   );
 };
@@ -88,7 +112,7 @@ export const SantaWishlistField = (props: Omit<Props, "label">) => (
       Какой вишлист увидит твой Санта
     </p>
     <SantaWishlistChoice {...props} label="Какой вишлист увидит твой Санта" />
-    <p className="text-caption text-rose mt-2">
+    <p className="text-caption text-rose mt-1">
       Поменять можно потом, на экране игры
     </p>
   </section>

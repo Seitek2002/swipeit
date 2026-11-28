@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import { motion, useReducedMotion } from "motion/react";
 
 import { cn } from "@/shared/lib/utils";
@@ -13,6 +15,9 @@ type Props = {
   drawingBow: boolean;
   likes: number;
   onBowDone: () => void;
+  // Плашка «куда летят «Хочу»» справа в том же ряду (UX-аудит WL07): ряд
+  // над колодой один. Подпись тогда короткая — «Ещё 3».
+  trailing?: ReactNode;
 };
 
 const EASE = [0.16, 1, 0.3, 1] as const;
@@ -26,7 +31,12 @@ const BOW_PATHS = [
 
 // Лента прогресса до открытия шеринга (DESIGN.md §7 WishRibbon): 5 сегментов,
 // заполненный — мандарин. Подпись короткая — полная фраза на 360px не влезает.
-export const WishRibbon = ({ likes, drawingBow, onBowDone }: Props) => {
+export const WishRibbon = ({
+  likes,
+  drawingBow,
+  onBowDone,
+  trailing,
+}: Props) => {
   const reduceMotion = useReducedMotion();
   const filled = Math.min(likes, RIBBON_SEGMENTS);
   const left = RIBBON_SEGMENTS - filled;
@@ -60,12 +70,17 @@ export const WishRibbon = ({ likes, drawingBow, onBowDone }: Props) => {
       </div>
       <p
         className={cn(
-          "text-caption text-rose truncate",
+          "text-caption text-rose min-w-0 flex-1 truncate",
           drawingBow && "opacity-0",
         )}
       >
-        {left > 0 ? `Ещё ${left} — и можно отправить` : "Вишлист готов"}
+        {left > 0
+          ? trailing
+            ? `Ещё ${left}`
+            : `Ещё ${left} — и можно отправить`
+          : "Вишлист готов"}
       </p>
+      {trailing}
 
       {drawingBow && (
         <div className="pointer-events-none absolute inset-x-0 -inset-y-[18px] grid place-items-center">

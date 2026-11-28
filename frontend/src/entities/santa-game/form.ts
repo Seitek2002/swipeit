@@ -45,13 +45,19 @@ export const santaFormValid = (values: SantaFormValues): boolean =>
   Boolean(values.exchangeDate) &&
   (values.drawMode === "manual" || !Number.isNaN(Date.parse(values.drawAt)));
 
+// Жеребьёвка по умолчанию — в 20:00 того дня, как дедлайн у планов
+// (auto-tasks-ux-7 OR03): текущие минуты («22:42») выглядели случайными.
+const DEFAULT_DRAW_TIME = "20:00";
+const drawAtDefault = (now: number) =>
+  `${toDateKey(now + 7 * DAY)}T${DEFAULT_DRAW_TIME}`;
+
 // Новая игра: обмен через две недели, жеребьёвка по дате — через неделю.
 export const newSantaForm = (now: number): SantaFormValues => ({
   title: "",
   budget: "2000",
   exchangeDate: toDateKey(now + 14 * DAY),
   drawMode: "manual",
-  drawAt: toLocalInput(now + 7 * DAY),
+  drawAt: drawAtDefault(now),
 });
 
 // Форма правки — из игры. Жеребьёвки по дате нет — подставляем ту же
@@ -64,7 +70,9 @@ export const santaFormOf = (
   budget: String(game.budget),
   exchangeDate: game.exchangeDate,
   drawMode: game.drawAt ? "date" : "manual",
-  drawAt: toLocalInput(game.drawAt ? Date.parse(game.drawAt) : now + 7 * DAY),
+  drawAt: game.drawAt
+    ? toLocalInput(Date.parse(game.drawAt))
+    : drawAtDefault(now),
 });
 
 // Только изменённые поля: сервер проверяет даты, только если их меняли, —

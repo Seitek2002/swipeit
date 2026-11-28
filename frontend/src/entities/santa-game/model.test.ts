@@ -8,6 +8,7 @@ import {
   gatheringStatus,
   ownerName,
   santaInviteText,
+  santaJoinDeadline,
 } from "./model";
 
 type LabelView = Parameters<typeof drawLabel>[0];
@@ -38,10 +39,10 @@ describe("строка сбора Санты (W09)", () => {
     expect(gatheringStatus(view)).toBe("Ждём, пока вступят: Нурай");
   });
 
-  it("назначена дата — под конвертом дата", () => {
-    const dated = { ...game, drawAt: "2026-12-20T14:00:00.000Z" };
+  it("назначена дата — под конвертом дата и время (OR03)", () => {
+    const dated = { ...game, drawAt: new Date(2026, 11, 20, 20).toISOString() };
     expect(drawLabel({ ...owner, game: dated })).toMatch(
-      /^Жеребьёвка 20\sдекабря/,
+      /^Жеребьёвка 20\sдекабря, 20:00$/,
     );
   });
 
@@ -129,5 +130,23 @@ describe("имя организатора (Z02)", () => {
     expect(ownerName({ members, game: { ownerId: "u_me" } })).toBe("Айгерим");
     expect(ownerName({ members, game: { ownerId: "u_nurai" } })).toBe("Нурай");
     expect(ownerName({ members, game: { ownerId: "u_gone" } })).toBeUndefined();
+  });
+});
+
+describe("срок на приглашении (OR03)", () => {
+  const plain = (text: null | string) => text?.replace(/ /g, " ") ?? null;
+  const now = new Date(2026, 10, 28, 12, 0).getTime();
+  const drawAt = new Date(2026, 11, 5, 20, 0).toISOString();
+
+  it("«По дате» — дата и время жеребьёвки и «вступи до неё»", () => {
+    expect(plain(santaJoinDeadline({ drawAt }, now))).toBe(
+      "Жеребьёвка 5 декабря в 20:00 — вступи до неё",
+    );
+  });
+
+  it("«Когда все соберутся» и прошедшая дата — без строки", () => {
+    expect(santaJoinDeadline({ drawAt: undefined }, now)).toBeNull();
+    const later = new Date(2026, 11, 6).getTime();
+    expect(santaJoinDeadline({ drawAt }, later)).toBeNull();
   });
 });

@@ -18,6 +18,7 @@ import {
   ActiveFilterChips,
   FiltersButton,
   FiltersSheet,
+  countActiveFilters,
   describeFilters,
 } from "@/features/product-filters";
 
@@ -63,8 +64,12 @@ export const GiftsPage = () => {
       setFilters({ ...filters, budget: { ...filters.budget, max } }),
   });
   // Куда летят «Хочу» — при двух и больше вишлистах (spec-multi-wishlists
-  // §4.3): первым чипом ряда фильтров.
+  // §4.3). Лишнего ряда над колодой не добавляет (UX-аудит WL07): до порога —
+  // в ряду ленты прогресса, после — на её месте, а если есть фильтры —
+  // первым чипом их ряда.
   const target = useWishTargetBanner();
+  const pillInFilters =
+    summary.shareUnlocked && countActiveFilters(filters) > 0;
 
   return (
     <Screen>
@@ -85,13 +90,14 @@ export const GiftsPage = () => {
         {santa.banner}
         <ActiveFilterChips
           filters={filters}
-          leading={target.pill}
+          leading={pillInFilters ? target.pill : undefined}
           onChange={setFilters}
         />
         <GiftDeck
           filters={filters}
           onEditFilters={() => setFiltersOpen(true)}
           onSwipe={santa.collapse}
+          ribbonPill={pillInFilters ? undefined : target.compactPill}
         />
       </div>
       <FiltersSheet

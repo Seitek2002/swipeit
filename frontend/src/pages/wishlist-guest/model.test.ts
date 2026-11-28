@@ -4,6 +4,7 @@ import { ApiError } from "@/shared/api";
 
 import {
   deletedWishlistAction,
+  deletedWishlistMineText,
   guestNextStep,
   isDeletedWishlistError,
 } from "./model";
@@ -68,6 +69,29 @@ describe("ссылка удалённого вишлиста (spec-multi-wishlis
       href: "/friends/profile/?id=u_dana",
       label: "Открыть профиль Даны",
     });
+  });
+
+  it("имя не просклонять без пола — «Открыть профиль: Эрлан» (NG02)", () => {
+    const erlan = (gender?: "male") =>
+      deletedWishlistAction({
+        owner: { name: "Эрлан", userId: "u_erlan", gender },
+        friendIds: ["u_erlan"],
+      }).label;
+    expect(erlan()).toBe("Открыть профиль: Эрлан");
+    expect(erlan("male")).toBe("Открыть профиль Эрлана");
+  });
+
+  it("владелец по ссылке своего удалённого вишлиста — «Открыть мой вишлист» (NG04)", () => {
+    expect(
+      deletedWishlistAction({
+        owner: { name: "Дана", userId: "u_dana" },
+        friendIds: [],
+        myId: "u_dana",
+      }),
+    ).toEqual({ href: "/wishlist/", label: "Открыть мой вишлист", mine: true });
+    expect(deletedWishlistMineText("Мои желания")).toBe(
+      "Желания из него — в «Мои желания»",
+    );
   });
 
   it("не другу, без владельца или без имени — «Собрать свой вишлист»", () => {

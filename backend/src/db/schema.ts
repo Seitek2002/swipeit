@@ -615,6 +615,10 @@ export const santaMembers = pgTable(
     // пилота. Повторное вскрытие не меняет, новое письмо после «Убрать» —
     // перезаписывает.
     wardInBudgetAtOpen: smallint("ward_in_budget_at_open"),
+    // Когда участник сменил вишлист, который видит его Санта, после
+    // жеребьёвки (сам или удалив выбранный, auto-tasks-ux-7 OR07): в письме
+    // Санты — «Вишлист обновлён <дата>». Пусто — не менял.
+    wishlistChangedAt: at("wishlist_changed_at"),
     // Порядок участников: организатор, позванные, вступившие (B11).
     seq: bigserial("seq", { mode: "number" }).notNull(),
   },

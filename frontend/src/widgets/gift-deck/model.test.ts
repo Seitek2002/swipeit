@@ -1,23 +1,26 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { WishlistSummary } from "@/entities/wishlist";
+import { WISH_TARGET_CHANGED, type WishlistSummary } from "@/entities/wishlist";
 
 import { type Transport, getTransport, setTransport } from "@/shared/api";
 
 import {
   CARD_MENU_LISTS,
+  activatedToast,
   addedToast,
   cardMenuOf,
+  readySheetOf,
   sendDeckSwipe,
   targetPillLabel,
+  tasteToastTiming,
   wishTargetNotice,
 } from "./model";
 
-const list = (id: string, name = id): WishlistSummary => ({
+const list = (id: string, name = id, activeCount = 1): WishlistSummary => ({
   id,
   name,
   isDefault: id === "general",
-  activeCount: 0,
+  activeCount,
   givenCount: 0,
   cover: [],
 });
@@ -63,6 +66,33 @@ describe("меню ⋮ на карточке", () => {
     const menu = cardMenuOf(state(ids), false);
     expect(menu.targets.map((item) => item.id)).toEqual(["a", "b", "c", "d"]);
     expect(menu.more.map((item) => item.id)).toEqual(["e", "f"]);
+  });
+
+  it("строками — куда клали недавно (WL16), «Общий» не главный — всегда", () => {
+    const ids = ["general", "a", "b", "c", "d", "e", "f"];
+    const menu = cardMenuOf(state(ids, "a"), false, ["f", "e", "d", "c"]);
+    expect(menu.targets.map((item) => item.id)).toEqual([
+      "f",
+      "e",
+      "d",
+      "general",
+    ]);
+    expect(menu.more.map((item) => item.id)).toEqual(["b", "c"]);
+  });
+
+  it("пустые вишлисты — не строками, а за «В другой вишлист…»", () => {
+    const menu = cardMenuOf(
+      {
+        activeId: "general",
+        canCreate: true,
+        enabled: true,
+        lists: [list("general"), list("empty", "empty", 0), list("home")],
+      },
+      false,
+    );
+    expect(menu.targets.map((item) => item.id)).toEqual(["home"]);
+    expect(menu.more.map((item) => item.id)).toEqual(["empty"]);
+    expect(menu.shown).toBe(true);
   });
 
   it("на лимите и без офферов — только строки вишлистов", () => {
@@ -116,11 +146,104 @@ describe("тост первого «Хочу» после смены главн�
 });
 
 describe("тексты", () => {
-  it("тост и подпись плашки", () => {
-    expect(addedToast("Для дома")).toBe("Добавлено в „Для дома“");
-    expect(targetPillLabel("День рождения")).toBe(
-      "„Хочу“ попадают в вишлист „День рождения“. Сменить",
+  it("тост и подпись плашки — в «ёлочках»", () => {
+    expect(addedToast("Для дома")).toBe("Добавлено в «Для дома»");
+    expect(activatedToast("Для дома")).toBe(
+      "Теперь «Хочу» попадают в «Для дома»",
     );
+    expect(targetPillLabel("День рождения")).toBe(
+      "«Хочу» попадают в вишлист «День рождения». Сменить",
+    );
+  });
+});
+
+describe("главный удалили — первый «Хочу» с тостом (WL02)", () => {
+  it("тост есть и с одним оставшимся вишлистом", () => {
+    expect(wishTargetNotice(WISH_TARGET_CHANGED, "general", false)).toEqual({
+      seen: "general",
+      show: true,
+    });
+  });
+});
+
+describe("шторка «Вишлист готов» (WL04)", () => {
+  it("один вишлист — как раньше", () => {
+    expect(
+      readySheetOf({ hasMany: false, listCount: 5, wishCount: 5 }),
+    ).toEqual({
+      action: "Отправить вишлист",
+      href: "/wishlist/?share=1",
+      text: "5 желаний уже в списке. Отправь его тем, кто будет дарить: они увидят, что ты хочешь, и не повторятся.",
+    });
+  });
+
+  it("несколько — называем, какой уйдёт", () => {
+    expect(
+      readySheetOf({
+        hasMany: true,
+        listCount: 4,
+        listName: "Новый год",
+        wishCount: 6,
+      }),
+    ).toMatchObject({
+      action: "Отправить «Новый год»",
+      href: "/wishlist/?share=1",
+      text: expect.stringMatching(/^В «Новый год» уже 4 желания\. Отправь его/),
+    });
+  });
+
+  it("главный пуст — выбрать, какой отправить, без шторки отправки", () => {
+    expect(
+      readySheetOf({
+        hasMany: true,
+        listCount: 0,
+        listName: "Свадьба",
+        wishCount: 6,
+      }),
+    ).toEqual({
+      action: "Выбрать вишлист",
+      href: "/wishlist/",
+      text: "Вишлист готов: 6 желаний. Выбери, какой отправить.",
+    });
+  });
+});
+
+describe("тост вкуса и «Вишлист готов» (NG08)", () => {
+  it("вкус сложился на пятом «Хочу» — после шторки", () => {
+    expect(
+      tasteToastTiming({
+        sheetOpen: false,
+        tasteJustFormed: true,
+        unlocking: true,
+      }),
+    ).toBe("after-sheet");
+  });
+
+  it("шторка открыта — тоже после", () => {
+    expect(
+      tasteToastTiming({
+        sheetOpen: true,
+        tasteJustFormed: true,
+        unlocking: false,
+      }),
+    ).toBe("after-sheet");
+  });
+
+  it("шторки нет — сразу; вкуса нет — ничего", () => {
+    expect(
+      tasteToastTiming({
+        sheetOpen: false,
+        tasteJustFormed: true,
+        unlocking: false,
+      }),
+    ).toBe("now");
+    expect(
+      tasteToastTiming({
+        sheetOpen: false,
+        tasteJustFormed: false,
+        unlocking: true,
+      }),
+    ).toBe("none");
   });
 });
 

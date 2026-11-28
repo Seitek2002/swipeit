@@ -112,12 +112,23 @@ const decodeOccasion = (
 const isWebUrl = (value: string | undefined): value is string =>
   Boolean(value && value.length <= 500 && /^https?:\/\//i.test(value));
 
+// Пол — для «Азамату», «Айгерим выбрала», «Вишлист Эрлана» (NG02); по «Показывать подарки» профиля.
+type Gender = "female" | "male";
+const GenderShort = z.enum(["f", "m"]);
+const toGender = (g?: "f" | "m"): Gender | undefined =>
+  g === "f" ? "female" : g === "m" ? "male" : undefined;
+const fromGender = (gender?: Gender) =>
+  gender === "female" ? "f" : gender === "male" ? "m" : undefined;
+
 const WishlistShort = z.object({
   o: z.object({
     n: z.string().min(1).max(40),
     c: z.enum(AVATAR_COLORS),
     u: z.string().max(40).optional(),
     b: z.string().max(5).optional(),
+    // Пол владельца — только если он выбрал «для него / для неё». Нет —
+    // заголовок без падежа: «Вишлист» над именем.
+    g: GenderShort.optional(),
   }),
   oc: OccasionShort.optional(),
   m: z.string().max(200).optional(),
@@ -175,6 +186,7 @@ export type SharedWishlist = {
   owner: {
     avatarColor: (typeof AVATAR_COLORS)[number];
     birthday?: string;
+    gender?: Gender;
     name: string;
     userId?: string;
   };
@@ -187,6 +199,7 @@ export const encodeWishlist = (wishlist: SharedWishlist): string =>
       c: wishlist.owner.avatarColor,
       u: wishlist.owner.userId,
       b: wishlist.owner.birthday,
+      g: fromGender(wishlist.owner.gender),
     },
     oc: encodeOccasion(wishlist.occasion),
     m: wishlist.message?.slice(0, 200) || undefined,
@@ -225,6 +238,7 @@ export const decodeWishlist = (
       avatarColor: short.o.c,
       userId: short.o.u,
       birthday: short.o.b,
+      gender: toGender(short.o.g),
     },
     occasion: decodeOccasion(short.oc),
     message: short.m,
@@ -253,14 +267,6 @@ export const sharedItemKey = (item: SharedWishlist["items"][number]) =>
   item.key ?? item.productId ?? `custom:${item.custom?.title ?? ""}`;
 
 // ── «Выбери подарок сам» ────────────────────────────────────────────────
-
-// Пол — для «Азамату», «Айгерим выбрала»; по «Показывать подарки» профиля.
-type Gender = "female" | "male";
-const GenderShort = z.enum(["f", "m"]);
-const toGender = (g?: "f" | "m"): Gender | undefined =>
-  g === "f" ? "female" : g === "m" ? "male" : undefined;
-const fromGender = (gender?: Gender) =>
-  gender === "female" ? "f" : gender === "male" ? "m" : undefined;
 
 const PickRequestShort = z.object({
   i: z.string().min(1).max(40),

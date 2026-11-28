@@ -14,7 +14,9 @@ export const PICK_TITLES: Record<PickMode, string> = {
 };
 
 export type PickRow = {
-  // Подарок там уже есть: строка приглушена, подпись «Уже есть».
+  // Подарок там уже есть: подпись «Уже есть»; копия — строка неактивна и
+  // приглушена, перемещение — «Уже есть — оставим один» (сольём, UX-аудит
+  // WL16), строка как обычная.
   alreadyThere: boolean;
   caption: string;
   // Копию туда не положить; переместить можно — сольём (§2.4).
@@ -65,7 +67,11 @@ export const pickRowsOf = ({
       const alreadyThere = Boolean(listItems && hasTwinIn(item, listItems));
       return {
         alreadyThere,
-        caption: alreadyThere ? "Уже есть" : listCaption(list.activeCount),
+        caption: !alreadyThere
+          ? listCaption(list.activeCount)
+          : mode === "move"
+            ? "Уже есть — оставим один"
+            : "Уже есть",
         disabled: alreadyThere && mode === "copy",
         list,
       };

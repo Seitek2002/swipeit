@@ -42,6 +42,7 @@ describe("privacyText", () => {
       "Вишлистов может быть несколько. По ссылке друг видит только тот, на который она ведёт.",
       "Друзья видят в твоём профиле вишлисты, где есть желания.",
       "Тайный Санта видит вишлист, выбранный тобой в игре.",
+      "Игра в Тайного Санту не делает вас друзьями: другие участники не видят твоих вишлистов.",
     ];
     const remote = privacyText("remote", {
       multiWishlists: true,
@@ -49,11 +50,11 @@ describe("privacyText", () => {
     });
     if (remote.kind !== "remote") throw new Error("ждали remote");
     // Сразу после строки о вишлисте.
-    expect(remote.items.slice(2, 6)).toEqual([
+    expect(remote.items.slice(2, 7)).toEqual([
       "Вишлист, заметки и фото своих желаний.",
       ...lists,
     ]);
-    expect(remote.items).toHaveLength(9);
+    expect(remote.items).toHaveLength(10);
     for (const mode of ["local", "lan"] as const) {
       const demo = privacyText(mode, { multiWishlists: true, telegram: false });
       if (demo.kind !== "demo") throw new Error("ждали demo");

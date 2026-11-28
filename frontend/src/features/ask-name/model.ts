@@ -1,10 +1,16 @@
-import { genitive, sameName } from "@/shared/lib/format";
+import { knownGenitive, sameName } from "@/shared/lib/format";
 
 export const NAME_MAX = 40;
 
 // Подписи NameSheet по месту (DESIGN.md §7 NameSheet).
 export const NAME_CAPTIONS = {
-  wishlist: (name: string) => `Друзья увидят: «Вишлист ${genitive(name)}»`,
+  // Имя не просклонять (пол неизвестен) — без «Вишлист Эрлан» (NG02).
+  wishlist: (name: string, gender?: "female" | "male") => {
+    const owner = knownGenitive(name, gender);
+    return owner
+      ? `Друзья увидят: «Вишлист ${owner}»`
+      : `Друзья увидят вишлист с именем «${name.trim()}»`;
+  },
   plan: () => "Так тебя увидят в плане",
   santa: () => "Так тебя увидят в игре",
   pick: (name: string) => `Друг увидит: «${name} хочет подарить тебе подарок»`,

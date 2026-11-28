@@ -232,6 +232,28 @@ describe.each(CLIENTS)("«Выбери подарок сам» — %s", (_name, 
     expect(answer.picks).toHaveLength(feed.length);
   });
 
+  it("предел — сверху (NG01): один «Хочу» — ответ и с «до 3», и без предела", async () => {
+    const sender = await person({ name: "Айгерим" });
+    const friend = await person({ name: "Айжан" });
+    for (const maxPicks of [3, undefined]) {
+      const { request } = await api.call<{ request: PickRequest }>(
+        sender,
+        "POST",
+        "/pick-requests",
+        { filters: FILTERS, hidePrices: false, maxPicks },
+      );
+      const [first] = (await pickFeed(friend, request.id)).items;
+      if (!first) throw new Error("лента пуста");
+      await swipe(friend, request.id, first.id, "like");
+      const { answer } = await api.call<{ answer: PickAnswer }>(
+        friend,
+        "POST",
+        `/pick-requests/${request.id}/answer`,
+      );
+      expect(answer.picks.map((pick) => pick.productId)).toEqual([first.id]);
+    }
+  });
+
   it("«для неё» + «Красота» (G05): в запросе, в ленте друга нет подарков «для него»", async () => {
     const sender = await person({ name: "Дана" });
     const filters = {

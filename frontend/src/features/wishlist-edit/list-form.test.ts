@@ -1,3 +1,4 @@
+import { DEFAULT_WISHLIST_NAME } from "@swipeit/core/logic/wishlists";
 import { describe, expect, it } from "vitest";
 
 import { ApiError, WISHLIST_ERRORS } from "@/shared/api";
@@ -11,7 +12,7 @@ import {
 } from "./list-form";
 
 const lists = [
-  { id: "wl_general", name: "Общий" },
+  { id: "wl_general", name: DEFAULT_WISHLIST_NAME },
   { id: "wl_ny", name: "Новый год" },
 ];
 
@@ -36,7 +37,7 @@ describe("listNameError: ошибка под полем названия", () =>
 
   it("переименование: своё старое название можно", () => {
     expect(listNameError("НОВЫЙ ГОД", lists, "wl_ny")).toBeUndefined();
-    expect(listNameError("общий", lists, "wl_ny")).toBe(
+    expect(listNameError(" мои ЖЕЛАНИЯ ", lists, "wl_ny")).toBe(
       WISHLIST_ERRORS.nameTaken,
     );
   });

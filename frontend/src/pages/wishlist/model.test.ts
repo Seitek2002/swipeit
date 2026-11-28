@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest";
 
+import { santaWishlistChoiceHref } from "@/entities/santa-game";
 import type { WishlistSummary } from "@/entities/wishlist";
 
-import { MAX_WISHLISTS } from "@/shared/api";
+import { DEFAULT_WISHLIST_NAME, MAX_WISHLISTS } from "@/shared/api";
+import { ROUTES } from "@/shared/config";
 
 import {
   activatedToast,
   deleteListDialog,
   emptyListText,
   listChipLabel,
+  listDeletedToast,
   listHref,
+  santaChangeHref,
   wishSwipeActions,
   wishlistRowOf,
 } from "./model";
@@ -29,52 +33,55 @@ const list = (
 });
 
 const general = (extra: Partial<WishlistSummary> = {}) =>
-  list("wl_general", "Общий", { isDefault: true, ...extra });
+  list("wl_general", DEFAULT_WISHLIST_NAME, { isDefault: true, ...extra });
 
-describe("wishlistRowOf: когда виден ряд вишлистов (spec §4.1)", () => {
+describe("wishlistRowOf: когда виден ряд вишлистов (spec §4.1, В1)", () => {
   it("флаг выключен — ряда нет, экран как раньше", () => {
     const row = wishlistRowOf({ enabled: false, lists: [] }, 7);
     expect(row).toEqual({
       canCreate: false,
+      createOnly: false,
       limitReached: false,
       shown: false,
-      showTarget: false,
     });
   });
 
-  it("новичок без желаний — ряда нет", () => {
-    expect(wishlistRowOf({ enabled: true, lists: [general()] }, 0).shown).toBe(
-      false,
-    );
+  it("новичок без желаний — ни ряда, ни «+ Новый вишлист»", () => {
+    const row = wishlistRowOf({ enabled: true, lists: [general()] }, 0);
+    expect(row.shown).toBe(false);
+    expect(row.createOnly).toBe(false);
   });
 
-  it("первое желание — «Общий» и «+ Новый вишлист», без строки «куда летят»", () => {
+  it("один вишлист с желанием — только «+ Новый вишлист», без чипа и ⋮", () => {
     const row = wishlistRowOf(
       { enabled: true, lists: [general({ activeCount: 1 })] },
       1,
     );
     expect(row).toEqual({
-      canCreate: true,
+      canCreate: false,
+      createOnly: true,
       limitReached: false,
-      shown: true,
-      showTarget: false,
+      shown: false,
     });
   });
 
-  it("желание только в «Подарили» — ряд тоже виден", () => {
+  it("желание только в «Подарили» — «+ Новый вишлист» тоже есть", () => {
     expect(
       wishlistRowOf({ enabled: true, lists: [general({ givenCount: 1 })] }, 0)
-        .shown,
+        .createOnly,
     ).toBe(true);
   });
 
-  it("два вишлиста — ряд и «куда летят», даже если оба пустые", () => {
+  it("два вишлиста — ряд, даже если оба пустые", () => {
     const row = wishlistRowOf(
       { enabled: true, lists: [general(), list("wl_b", "День рождения")] },
       0,
     );
-    expect(row.shown).toBe(true);
-    expect(row.showTarget).toBe(true);
+    expect(row).toMatchObject({
+      canCreate: true,
+      createOnly: false,
+      shown: true,
+    });
   });
 
   it("на лимите «+ Новый вишлист» нет — подпись в настройках", () => {
@@ -89,8 +96,11 @@ describe("wishlistRowOf: когда виден ряд вишлистов (spec �
     expect(row.limitReached).toBe(true);
   });
 
-  it("ряд ещё не пришёл — ряда нет", () => {
-    expect(wishlistRowOf({ enabled: true, lists: [] }, 3).shown).toBe(false);
+  it("ряд ещё не пришёл — ничего нет", () => {
+    expect(wishlistRowOf({ enabled: true, lists: [] }, 3)).toMatchObject({
+      createOnly: false,
+      shown: false,
+    });
   });
 });
 
@@ -98,7 +108,7 @@ describe("listChipLabel: чип для скринридера", () => {
   it("главный — с «сюда попадают „Хочу“»", () => {
     expect(
       listChipLabel(list("wl_b", "День рождения", { activeCount: 5 }), true),
-    ).toBe("День рождения, 5 желаний, сюда попадают „Хочу“");
+    ).toBe("День рождения, 5 желаний, сюда попадают «Хочу»");
   });
 
   it("не главный — название и число", () => {
@@ -118,39 +128,122 @@ describe("listHref", () => {
   });
 });
 
-describe("deleteListDialog (spec §2.7)", () => {
-  it("с желаниями — сколько и куда переедут", () => {
-    expect(deleteListDialog("День рождения", 12, "Общий")).toEqual({
-      title: "Удалить вишлист „День рождения“?",
-      description:
-        "12 желаний перенесём в „Общий“. Ссылка на этот вишлист перестанет работать.",
+describe("deleteListDialog (spec §2.7, WL02, WL12)", () => {
+  const base = {
+    defaultName: DEFAULT_WISHLIST_NAME,
+    isMain: false,
+    name: "День рождения",
+    santaGames: [] as string[],
+    snapshotLinks: false,
+    wishes: 12,
+  };
+
+  it("обычный — сколько и куда переедут, ссылка закроется", () => {
+    expect(deleteListDialog(base)).toEqual({
+      title: "Удалить вишлист «День рождения»?",
+      description: `12 желаний перенесём в «${DEFAULT_WISHLIST_NAME}». Ссылка на этот вишлист перестанет работать.`,
     });
   });
 
+  it("главный — куда теперь «Хочу»", () => {
+    expect(deleteListDialog({ ...base, isMain: true }).description).toBe(
+      `12 желаний перенесём в «${DEFAULT_WISHLIST_NAME}». «Хочу» будут попадать в «${DEFAULT_WISHLIST_NAME}». Ссылка на этот вишлист перестанет работать.`,
+    );
+  });
+
+  it("выбран в Санте — что увидит Санта", () => {
+    expect(
+      deleteListDialog({ ...base, santaGames: ["Офис НГ"] }).description,
+    ).toContain(
+      `Санта в игре «Офис НГ» будет видеть «${DEFAULT_WISHLIST_NAME}».`,
+    );
+  });
+
+  it("главный и в двух играх — обе строки", () => {
+    const { description } = deleteListDialog({
+      ...base,
+      isMain: true,
+      santaGames: ["Офис НГ", "Семья"],
+    });
+    expect(description).toContain("«Хочу» будут попадать");
+    expect(description).toContain(
+      "Санта в играх «Офис НГ», «Семья» будет видеть",
+    );
+  });
+
   it("переименованный «Общий» — его название", () => {
-    expect(deleteListDialog("Новый год", 1, "Всё подряд").description).toBe(
-      "1 желание перенесём в „Всё подряд“. Ссылка на этот вишлист перестанет работать.",
+    expect(
+      deleteListDialog({ ...base, defaultName: "Всё подряд", wishes: 1 })
+        .description,
+    ).toBe(
+      "1 желание перенесём в «Всё подряд». Ссылка на этот вишлист перестанет работать.",
     );
   });
 
   it("пустой — только про ссылку", () => {
-    expect(deleteListDialog("Новоселье", 0, "Общий").description).toBe(
+    expect(deleteListDialog({ ...base, wishes: 0 }).description).toBe(
       "Ссылка на этот вишлист перестанет работать.",
+    );
+  });
+
+  it("демо (ссылка — снимок): честно, что ссылка у друзей откроется", () => {
+    expect(
+      deleteListDialog({ ...base, snapshotLinks: true, wishes: 1 }).description,
+    ).toBe(
+      `1 желание перенесём в «${DEFAULT_WISHLIST_NAME}». В демо ссылка хранит сам вишлист — у кого она уже есть, тот её откроет.`,
+    );
+  });
+});
+
+describe("listDeletedToast: один тост после удаления (WL02)", () => {
+  const base = {
+    defaultName: DEFAULT_WISHLIST_NAME,
+    isMain: false,
+    name: "Новый год",
+    santaGames: [] as string[],
+  };
+
+  it("обычный", () => {
+    expect(listDeletedToast(base)).toBe("Вишлист «Новый год» удалён");
+  });
+
+  it("главный", () => {
+    expect(listDeletedToast({ ...base, isMain: true })).toBe(
+      `Вишлист удалён. «Хочу» теперь попадают в «${DEFAULT_WISHLIST_NAME}»`,
+    );
+  });
+
+  it("Санта", () => {
+    expect(listDeletedToast({ ...base, santaGames: ["Офис НГ"] })).toBe(
+      `Вишлист удалён. Санта в игре «Офис НГ» теперь видит «${DEFAULT_WISHLIST_NAME}»`,
+    );
+  });
+
+  it("главный и Санта", () => {
+    expect(
+      listDeletedToast({ ...base, isMain: true, santaGames: ["Офис НГ"] }),
+    ).toBe(
+      `Вишлист удалён. «Хочу» попадают в «${DEFAULT_WISHLIST_NAME}», его же видит Санта в игре «Офис НГ»`,
     );
   });
 });
 
 describe("тексты", () => {
-  it("пустой вишлист: главный и не главный", () => {
+  it("пустой вишлист: главный и не главный (WL13)", () => {
     expect(emptyListText(false).action).toBe("Свайпать в этот вишлист");
-    expect(emptyListText(false).title).toContain("Отметь его главным");
+    expect(emptyListText(false).title).toBe(
+      "Пока пусто. Пусть «Хочу» попадают сюда — и свайпай ленту. Или перенеси сюда желания: ⋮ у желания в другом вишлисте.",
+    );
     expect(emptyListText(true).action).toBe("Смотреть подарки");
-    expect(emptyListText(true).title).not.toContain("Отметь его главным");
+    expect(emptyListText(true).title).not.toContain("Пусть «Хочу»");
+    for (const text of [emptyListText(true), emptyListText(false)]) {
+      expect(text.title).not.toMatch(/главн/i);
+    }
   });
 
   it("тост «сделать главным»", () => {
     expect(activatedToast("День рождения")).toBe(
-      "Теперь „Хочу“ попадают в „День рождения“",
+      "Теперь «Хочу» попадают в «День рождения»",
     );
   });
 });
@@ -166,9 +259,9 @@ describe("wishSwipeActions: свайп-действия строки (spec §4.2
     ]);
   });
 
-  it("два и больше — первым «Переместить», всего три (216 px на 360)", () => {
+  it("два и больше — первым «Перенести», всего три (по 64 px, WL14)", () => {
     expect(wishSwipeActions("active", true)).toEqual([
-      { action: "move", label: "Переместить" },
+      { action: "move", label: "Перенести" },
       { action: "given", label: "Подарили" },
       { action: "delete", label: "Удалить", tone: "danger" },
     ]);
@@ -181,5 +274,17 @@ describe("wishSwipeActions: свайп-действия строки (spec §4.2
   it("«Подарили» — «Вернуть», «Удалить» при любом числе вишлистов", () => {
     expect(actionsOf("given", false)).toEqual(["restore", "delete"]);
     expect(actionsOf("given", true)).toEqual(["restore", "delete"]);
+  });
+});
+
+describe("«Поменять» в тосте удаления (OR02)", () => {
+  it("одна игра — её экран с выбором вишлиста, несколько — список игр, нет — без кнопки", () => {
+    expect(santaChangeHref([{ id: "sg_1" }])).toBe(
+      santaWishlistChoiceHref("sg_1"),
+    );
+    expect(santaChangeHref([{ id: "sg_1" }, { id: "sg_2" }])).toBe(
+      ROUTES.SANTA,
+    );
+    expect(santaChangeHref([])).toBeNull();
   });
 });

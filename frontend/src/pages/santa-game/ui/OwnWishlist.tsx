@@ -17,6 +17,8 @@ import {
 } from "../model/member-status";
 
 type Props = {
+  // Открыть шторку выбора сразу (из тоста об удалённом вишлисте, OR02).
+  initialOpen?: boolean;
   view: SantaView;
   wishlist: { id: string; name: string };
 };
@@ -25,9 +27,9 @@ type Props = {
 // (spec-multi-wishlists §4.8) — до и после жеребьёвки: Санта сразу видит
 // новый вишлист. Название — только мне: другим и организатору его не
 // отдают.
-export const OwnWishlist = ({ view, wishlist }: Props) => {
+export const OwnWishlist = ({ view, wishlist, initialOpen = false }: Props) => {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initialOpen);
   const { enabled, hasMany, lists } = useActiveWishlist();
   const gameId = view.game.id;
   const change = useMutation({
@@ -52,8 +54,12 @@ export const OwnWishlist = ({ view, wishlist }: Props) => {
   if (!enabled) return null;
   return (
     <>
+      {/* Название — целиком, до двух строк (WL01): это главный ответ на
+          «какой вишлист видит Санта». */}
       <span className="text-caption text-rose flex flex-wrap items-baseline gap-x-2 font-normal">
-        <span className="min-w-0 truncate">{santaSeesLine(wishlist.name)}</span>
+        <span className="line-clamp-2 min-w-0 break-words">
+          {santaSeesLine(wishlist.name)}
+        </span>
         {/* Текстовая кнопка — когда ряд вишлистов пришёл. Зона нажатия
             ≥ 44 px — псевдоэлементом, строка участника не растёт. */}
         {hasMany && (

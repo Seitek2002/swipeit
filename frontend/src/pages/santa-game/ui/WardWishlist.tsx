@@ -26,6 +26,11 @@ import { cn } from "@/shared/lib/utils";
 import { Skeleton } from "@/shared/ui";
 
 import { needsSantaIdeas, santaIdeas } from "../model/ideas";
+import {
+  boughtOutsideLine,
+  listUpdatedCaption,
+  splitWardItems,
+} from "../model/ward";
 
 type OpenDetails = (product: Product, choice?: Record<string, string>) => void;
 
@@ -203,15 +208,33 @@ const SantaIdeas = ({
   );
 };
 
+// Купленное не из нового вишлиста подопечного (OR07) — одной строкой над
+// списком: название товара — из каталога.
+const BoughtOutside = ({ item }: { item: SantaWardItem }) => {
+  const { data: product } = useProduct(item.productId);
+  const title = product?.title ?? item.custom?.title ?? "…";
+  return (
+    <p className="paper rounded-paper shadow-paper text-caption text-ink flex items-center gap-2 px-3 py-2.5 font-semibold">
+      <Gift aria-hidden size={16} strokeWidth={1.75} className="flex-none" />
+      <span className="min-w-0">{boughtOutsideLine(title)}</span>
+    </p>
+  );
+};
+
 export const WardWishlist = ({
-  items: allItems,
+  items: wardItems,
   name,
   budget,
+  listUpdatedAt,
 }: {
   budget: number;
   items: SantaWardItem[];
+  // Подопечный сменил вишлист после жеребьёвки (OR07).
+  listUpdatedAt?: string;
   name: string;
 }) => {
+  const { boughtOutside, list: allItems } = splitWardItems(wardItems);
+  const updated = listUpdatedCaption(listUpdatedAt);
   const [showOver, setShowOver] = useState(false);
   const [details, setDetails] = useState<{
     choice?: Record<string, string>;
@@ -246,6 +269,10 @@ export const WardWishlist = ({
   if (items.length === 0) {
     return (
       <div className="flex flex-col gap-5">
+        {updated && <p className="text-caption text-rose">{updated}</p>}
+        {boughtOutside.map((item) => (
+          <BoughtOutside key={item.key} item={item} />
+        ))}
         {ideasBlock}
         <ProductDetailsSheet
           product={details?.product ?? null}
@@ -259,6 +286,10 @@ export const WardWishlist = ({
   return (
     <section aria-label={`Вишлист: ${name}`} className="flex flex-col gap-3">
       <h2 className="text-label">Вишлист: {name}</h2>
+      {updated && <p className="text-caption text-rose -mt-2">{updated}</p>}
+      {boughtOutside.map((item) => (
+        <BoughtOutside key={item.key} item={item} />
+      ))}
       {inBudget.length === 0 && (
         <p className="text-caption text-rose">
           В бюджете ничего нет — посмотри, что дороже, или выбери свой подарок.

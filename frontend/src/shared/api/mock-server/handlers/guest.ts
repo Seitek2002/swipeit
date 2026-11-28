@@ -196,6 +196,8 @@ export const shareWishlist: Handler = async (ctx, { body }) => {
       avatarColor: user.avatarColor,
       userId: user.id,
       birthday: user.birthday,
+      // «Вишлист Эрлана» у гостя (NG02) — если выбран «для него / для неё».
+      gender: user.audience === "all" ? undefined : user.audience,
     },
     // У значимой даты — только дата и готовый повод: своё название и
     // dateId личные и в ссылку не попадают (TECH_SPEC §8).
@@ -418,6 +420,7 @@ export const getUserWishlist: Handler = async (ctx, { params, query }) => {
       name: owner.name ?? "",
       avatarColor: owner.avatarColor,
       userId: owner.id,
+      gender: owner.audience === "all" ? undefined : owner.audience,
     },
     meta: { occasion, message: list.message },
     items: guestItems(db, owner.id, list).map((item) => ({

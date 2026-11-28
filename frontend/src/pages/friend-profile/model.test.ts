@@ -1,4 +1,7 @@
-import { pickFriendWishlist } from "@swipeit/core/logic/wishlists";
+import {
+  DEFAULT_WISHLIST_NAME,
+  pickFriendWishlist,
+} from "@swipeit/core/logic/wishlists";
 import { describe, expect, it } from "vitest";
 
 import type { FriendWishlistSummary } from "@/entities/wishlist";
@@ -9,7 +12,7 @@ import { friendListHref, friendListsViewOf } from "./model";
 
 const general: FriendWishlistSummary = {
   id: "wl_general",
-  name: "Общий",
+  name: DEFAULT_WISHLIST_NAME,
   isDefault: true,
   activeCount: 7,
 };

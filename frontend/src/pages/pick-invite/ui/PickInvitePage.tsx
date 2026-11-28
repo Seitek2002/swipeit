@@ -20,7 +20,7 @@ import {
   getShare,
   isApiError,
   pickKeys,
-  upToGifts,
+  pickLimitLabel,
 } from "@/shared/api";
 import { ROUTES, shareScreenPath } from "@/shared/config";
 import { occasionLabel } from "@/shared/lib/format";
@@ -44,9 +44,11 @@ import {
 import {
   type PickOverrides,
   countPicks,
+  deckEndSendText,
   pickGoalText,
   pickProgress,
   progressText,
+  startButtonText,
 } from "../model";
 import { SendPicksSheet } from "./SendPicksSheet";
 
@@ -104,7 +106,7 @@ const Invite = ({
         </p>
         {request.maxPicks !== undefined && (
           <p className="text-title-3 text-champagne mt-2">
-            Можно выбрать {upToGifts(request.maxPicks)}
+            Можно выбрать {pickLimitLabel(request.maxPicks, { spelled: true })}
           </p>
         )}
         {request.message && (
@@ -134,7 +136,7 @@ const Invite = ({
           loading={starting}
           onClick={onStart}
         >
-          Выбрать подарки
+          {startButtonText(request.maxPicks)}
         </Button>
         {startFailed && (
           <p role="alert" className="text-caption text-rose mt-2.5 text-center">
@@ -151,7 +153,8 @@ const nameCaption = (request: SharedPickRequest) => () =>
   `${request.from.name} увидит имя вместе с твоим выбором`;
 
 // Лента друга: фильтры из ссылки заблокированы, свайпы — в контексте pick и
-// в собственный вишлист не попадают. После 3 «Хочу» — «Отправить выбор».
+// в собственный вишлист не попадают. «Отправить выбор» — с первого «Хочу»
+// при лимите, без лимита — после 3 (NG01).
 const PickSwipe = ({
   request,
   onBack,
@@ -182,6 +185,8 @@ const PickSwipe = ({
   );
   const { count, maxPicks } = progress;
   const openSend = () => requireName.run(() => setSendOpen(true));
+  // Конец колоды с 1–2 «Хочу» без лимита — главная кнопка отправки (NG01).
+  const endText = deckEndSendText(progress);
 
   return (
     <>
@@ -199,6 +204,13 @@ const PickSwipe = ({
         context={{ kind: "pick", requestId: request.id }}
         hidePrices={request.hidePrices}
         hideRibbon
+        endAction={
+          endText ? (
+            <Button size="lg" onClick={openSend}>
+              {endText}
+            </Button>
+          ) : undefined
+        }
         onLike={(product) => mark(product.id, true)}
         onUnlike={(product) => mark(product.id, false)}
         // Лимит выбран — колода кончается шагом отправки: больше «Хочу» не

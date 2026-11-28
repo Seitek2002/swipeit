@@ -16,9 +16,10 @@ import {
 import { type ReserveAccess } from "@/features/reserve-gift";
 
 import { useFriends, useMe } from "@/entities/user";
-import { useWishlistSummary } from "@/entities/wishlist";
+import { useActiveWishlist, useWishlistSummary } from "@/entities/wishlist";
 
 import {
+  DEFAULT_WISHLIST_NAME,
   type GuestWishlist,
   WISHLIST_ERRORS,
   getShare,
@@ -53,6 +54,7 @@ import {
 import {
   type GuestNextStep,
   deletedWishlistAction,
+  deletedWishlistMineText,
   guestNextStep,
   isDeletedWishlistError,
 } from "./model";
@@ -190,17 +192,25 @@ const NextStepPlaque = ({
 const DeletedWishlist = ({
   owner,
 }: {
-  owner?: { name: string; userId?: string };
+  owner?: { gender?: "female" | "male"; name: string; userId?: string };
 }) => {
   const friends = useFriends();
+  const { data: me } = useMe();
+  const lists = useActiveWishlist();
   const action = deletedWishlistAction({
     owner,
     friendIds: (friends.data ?? []).map((friend) => friend.user.id),
+    myId: me?.id,
   });
+  const defaultName =
+    lists.lists.find((list) => list.isDefault)?.name ?? DEFAULT_WISHLIST_NAME;
   return (
     <EmptyState
       className="h-full"
       title={WISHLIST_ERRORS.deleted}
+      description={
+        action.mine ? deletedWishlistMineText(defaultName) : undefined
+      }
       action={
         <Link
           href={action.href}
@@ -384,6 +394,7 @@ const LongLinkGuest = ({ encoded }: { encoded: string }) => {
       <div role="status" aria-label="Загружаем вишлист">
         <GuestWishlistHeader
           owner={decoded.owner}
+          ownerGender={decoded.owner.gender}
           listName={decoded.listName}
           occasion={decoded.occasion}
           message={decoded.message}

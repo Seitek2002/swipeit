@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   approveWarning,
   drumLabels,
+  extendRequestCopy,
+  extendRequestText,
   laggingOf,
   resultNote,
   timedOutTitle,
@@ -194,5 +196,28 @@ describe("«Время вышло» (Y02)", () => {
       { name: "Азамат", left: 1, started: true },
       { name: "Нурай", left: 2, started: false },
     ]);
+  });
+});
+
+describe("«Попросить продлить» у участника (OR05)", () => {
+  const url = "https://example.kg/plans/join/?id=p_1";
+
+  it("с именем организатора — обращение по имени; в буфер — со ссылкой", () => {
+    const text = extendRequestText({
+      ownerName: "Айгерим",
+      title: "Корпоратив офиса",
+    });
+    expect(text).toBe(
+      "Айгерим, продли, пожалуйста, «Корпоратив офиса» — не успели долистать.",
+    );
+    expect(extendRequestCopy(text, url)).toBe(
+      "Айгерим, продли, пожалуйста, «Корпоратив офиса» — не успели долистать. https://example.kg/plans/join/?id=p_1",
+    );
+  });
+
+  it("без имени — без обращения", () => {
+    expect(extendRequestText({ ownerName: " ", title: "Обед" })).toBe(
+      "Продли, пожалуйста, «Обед» — не успели долистать.",
+    );
   });
 });

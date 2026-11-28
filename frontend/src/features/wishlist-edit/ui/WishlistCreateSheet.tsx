@@ -9,7 +9,7 @@ import {
   useWishlists,
 } from "@/entities/wishlist";
 
-import { WISHLIST_NAME_MAX } from "@/shared/api";
+import { WISHLIST_NAME_COUNTER_FROM, WISHLIST_NAME_MAX } from "@/shared/api";
 import {
   BottomSheet,
   Button,
@@ -81,7 +81,7 @@ export const WishlistCreateSheet = ({
       },
       {
         onSuccess: (list) => {
-          toast(`Вишлист „${list.name}“ готов`);
+          toast(`Вишлист «${list.name}» готов`);
           onCreated?.(list, main);
           onClose();
         },
@@ -139,6 +139,7 @@ export const WishlistCreateSheet = ({
           label="Название"
           placeholder="Например, Новоселье"
           maxLength={WISHLIST_NAME_MAX}
+          counterFrom={WISHLIST_NAME_COUNTER_FROM}
           enterKeyHint="done"
           autoComplete="off"
           value={name}
@@ -149,7 +150,7 @@ export const WishlistCreateSheet = ({
           }}
         />
         <Switch
-          label="Пусть „Хочу“ из ленты попадают сюда"
+          label="Пусть «Хочу» из ленты попадают сюда"
           checked={main}
           onChange={setMain}
         />

@@ -1,3 +1,4 @@
+import { DEFAULT_WISHLIST_NAME } from "@swipeit/core/logic/wishlists";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -184,7 +185,7 @@ describe("создание игры", () => {
       envelope: "sealed",
       bought: false,
       ward: null,
-      wishlist: { id: "wl_main_aigerim", name: "Общий" },
+      wishlist: { id: "wl_main_aigerim", name: DEFAULT_WISHLIST_NAME },
     });
     expect(view.members.map((m) => [m.name, m.joined, m.hasWishlist])).toEqual([
       ["Айгерим", true, true],
@@ -565,7 +566,8 @@ describe("приватность пар", () => {
     const drawn = await drawnGame();
     const id = drawn.game.id;
     const before = await call<SantaSummary[]>("GET", "/santa", DEMO_USER_ID);
-    expect(before[0]?.me).toEqual({
+    // Свой выбранный вишлист (OR01) — тоже в карточке, у демо-профиля их два.
+    expect(before[0]?.me).toMatchObject({
       envelope: "ready",
       bought: false,
       ward: null,
@@ -1328,7 +1330,10 @@ describe("выбранный вишлист (L07)", () => {
       nurai.id,
       { wishlistId: generalId },
     );
-    expect(switched.me?.wishlist).toEqual({ id: generalId, name: "Общий" });
+    expect(switched.me?.wishlist).toEqual({
+      id: generalId,
+      name: DEFAULT_WISHLIST_NAME,
+    });
     expect(
       titlesOf(await call<SantaView>("GET", gamePath(id), santa.id)),
     ).toEqual(["Книга"]);
@@ -1342,7 +1347,7 @@ describe("выбранный вишлист (L07)", () => {
     ).toEqual(["Книга", "Свитер"]);
     expect(
       (await call<SantaView>("GET", gamePath(id), nurai.id)).me?.wishlist,
-    ).toEqual({ id: generalId, name: "Общий" });
+    ).toEqual({ id: generalId, name: DEFAULT_WISHLIST_NAME });
 
     // Чужой вишлист — NOT_FOUND, не участник — FORBIDDEN.
     await expect(
@@ -1356,6 +1361,51 @@ describe("выбранный вишлист (L07)", () => {
         wishlistId: await defaultIdOf(stranger.id),
       }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  // На сервере даты смены пока нет (нужна колонка santa_members), поэтому
+  // тест — только мока; outsideList проверяет контракт.
+  it("OR07: сменил вишлист после жеребьёвки — в письме дата, купленное из старого помечено", async () => {
+    const { owner, azamat, nurai, newYear, id } = await setup();
+    await wishIn(nurai.id, "Свитер", newYear.id);
+    await wishIn(nurai.id, "Книга", await defaultIdOf(nurai.id));
+    // До жеребьёвки смена письмо не меняет — даты нет.
+    await call("POST", gamePath(id, "/wishlist"), nurai.id, {
+      wishlistId: await defaultIdOf(nurai.id),
+    });
+    await call("POST", gamePath(id, "/wishlist"), nurai.id, {
+      wishlistId: newYear.id,
+    });
+    await call("POST", gamePath(id, "/draw"), owner.id);
+    const santa = await santaOf(id, [owner, azamat], nurai.id);
+    const letter = await call<SantaView>(
+      "POST",
+      gamePath(id, "/open"),
+      santa.id,
+    );
+    expect(letter.me?.ward).not.toHaveProperty("listUpdatedAt");
+    const sweater = letter.me?.ward?.wishlist.find(
+      (item) => item.custom?.title === "Свитер",
+    );
+    await call("POST", gamePath(id, "/bought"), santa.id, {
+      itemKey: sweater?.key,
+    });
+    await call("POST", gamePath(id, "/wishlist"), nurai.id, {
+      wishlistId: await defaultIdOf(nurai.id),
+    });
+    const after = await call<SantaView>("GET", gamePath(id), santa.id);
+    expect(after.me?.ward?.listUpdatedAt).toBe(new Date(NOW).toISOString());
+    expect(
+      after.me?.ward?.wishlist.map((item) => [
+        item.custom?.title,
+        item.outsideList ?? false,
+      ]),
+    ).toEqual([
+      ["Книга", false],
+      ["Свитер", true],
+    ]);
+    // Название и id вишлиста — нигде в письме.
+    expect(JSON.stringify(after.me?.ward)).not.toContain(newYear.id);
   });
 
   it("статус — по выбранному: 5 желаний в «Общем», 0 в «Новом годе» — без вишлиста", async () => {

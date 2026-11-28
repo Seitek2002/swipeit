@@ -1,3 +1,4 @@
+import { DEFAULT_WISHLIST_NAME } from "@swipeit/core/logic/wishlists";
 import { createSeededRandom } from "@swipeit/core/logic/random";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -214,7 +215,7 @@ describe("превью ссылки вишлиста по вишлисту (spec
       '<meta property="og:title" content="Вишлист Даны">',
     );
     expect(mainHtml).toContain("5 желаний");
-    expect(mainHtml).not.toContain("Общий");
+    expect(mainHtml).not.toContain(DEFAULT_WISHLIST_NAME);
 
     const code = await share(owner, birthday.id);
     await app.inject({
@@ -225,6 +226,32 @@ describe("превью ссылки вишлиста по вишлисту (spec
     const closed = (await preview(code, "TelegramBot")).body;
     expect(closed).toContain("Ссылка больше не работает");
     expect(closed).not.toContain("День рождения");
+  });
+
+  it("мужское имя без пола — «Вишлист: Эрлан», «для него» — «Вишлист Эрлана» (NG02)", async () => {
+    const { products } = await testCatalog();
+    const titleOf = async (patch: object) => {
+      const owner = await person({ name: "Эрлан", ...patch });
+      for (const product of products.slice(0, 5)) {
+        await call(owner, "POST", "/swipes", {
+          productId: product.id,
+          decision: "like",
+          context: { kind: "self" },
+        });
+      }
+      const { code } = (
+        await call(owner, "POST", "/wishlist/share")
+      ).json() as { code: string };
+      return (await preview(code, "TelegramBot")).body;
+    };
+    const neutral = await titleOf({});
+    expect(neutral).toContain(
+      '<meta property="og:title" content="Вишлист: Эрлан">',
+    );
+    expect(neutral).not.toContain('content="Вишлист Эрлан"');
+    expect(await titleOf({ audience: "male" })).toContain(
+      '<meta property="og:title" content="Вишлист Эрлана">',
+    );
   });
 
   it("удалённое желание в число не входит", async () => {

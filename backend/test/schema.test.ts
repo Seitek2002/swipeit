@@ -1,3 +1,4 @@
+import { DEFAULT_WISHLIST_NAME } from "@swipeit/core/logic/wishlists";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -176,7 +177,7 @@ describe("ограничения схемы (BACKEND.md §4.2)", () => {
       db
         .insert(schema.wishlists)
         .values({ id, ownerId: "u_1", name, isDefault });
-    await list("wl_main", "Общий", true);
+    await list("wl_main", DEFAULT_WISHLIST_NAME, true);
     await list("wl_ny", "Новый год");
     const item = (id: string, wishlistId = "wl_main") =>
       db.insert(schema.wishlistItems).values({
@@ -208,14 +209,16 @@ describe("ограничения схемы (BACKEND.md §4.2)", () => {
       name: string,
       isDefault = false,
     ) => db.insert(schema.wishlists).values({ id, ownerId, name, isDefault });
-    await list("wl_a", "u_1", "Общий", true);
+    await list("wl_a", "u_1", DEFAULT_WISHLIST_NAME, true);
     expect(await pgCode(list("wl_b", "u_1", "Второй общий", true))).toBe(
       UNIQUE,
     );
     await list("wl_c", "u_1", "Новый год");
     expect(await pgCode(list("wl_d", "u_1", "НОВЫЙ год"))).toBe(UNIQUE);
     // У другого человека — те же названия можно.
-    expect(await pgCode(list("wl_e", "u_2", "Общий", true))).toBeNull();
+    expect(
+      await pgCode(list("wl_e", "u_2", DEFAULT_WISHLIST_NAME, true)),
+    ).toBeNull();
     expect(await pgCode(list("wl_f", "u_2", "Новый год"))).toBeNull();
     expect(await pgCode(list("wl_g", "u_1", ""))).toBe(CHECK);
     expect(await pgCode(list("wl_h", "u_1", "я".repeat(41)))).toBe(CHECK);
@@ -224,7 +227,12 @@ describe("ограничения схемы (BACKEND.md §4.2)", () => {
   it("удалили вишлист — главный и выбор в Санте пустеют (→ «Общий»), желания уходят каскадом", async () => {
     await user("u_1");
     await db.insert(schema.wishlists).values([
-      { id: "wl_main", ownerId: "u_1", name: "Общий", isDefault: true },
+      {
+        id: "wl_main",
+        ownerId: "u_1",
+        name: DEFAULT_WISHLIST_NAME,
+        isDefault: true,
+      },
       { id: "wl_bd", ownerId: "u_1", name: "День рождения" },
     ]);
     await db

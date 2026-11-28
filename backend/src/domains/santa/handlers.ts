@@ -74,7 +74,7 @@ import {
   wishlists,
 } from "../../db/schema";
 import { datesOf } from "../dates/handlers";
-import { areFriends, makeFriends } from "../friends/handlers";
+import { areFriends } from "../friends/handlers";
 import {
   checkSantaMemberWishlist,
   countEvent,
@@ -406,9 +406,16 @@ const wardOf = async (
     new Set(shown.map(itemKeyOf)),
     myKeys,
   );
-  const wishlist = [...shown, ...extra].map((item) =>
-    wardItemOf(ctx, game, item, reservers.get(itemKeyOf(item)), santaId),
-  );
+  const wishlist = [
+    ...shown.map((item) =>
+      wardItemOf(ctx, game, item, reservers.get(itemKeyOf(item)), santaId),
+    ),
+    // Купил не из выбранного сейчас (OR07) — в письме отдельно сверху.
+    ...extra.map((item) => ({
+      ...wardItemOf(ctx, game, item, reservers.get(itemKeyOf(item)), santaId),
+      outsideList: true,
+    })),
+  ];
   return {
     ...profileOf(ward),
     ...(occasion ? { occasion } : {}),
@@ -417,7 +424,13 @@ const wardOf = async (
     wishlist: wishlist.sort(
       (a, b) => Number(Boolean(a.reserved)) - Number(Boolean(b.reserved)),
     ),
-    overBudgetCount: wishlist.filter((item) => item.overBudget).length,
+    overBudgetCount: wishlist.filter(
+      (item) => item.overBudget && !item.outsideList,
+    ).length,
+    // Сменил вишлист после жеребьёвки (OR07) — только дата.
+    ...(game.memberWishlistsChangedAt?.[wardId]
+      ? { listUpdatedAt: game.memberWishlistsChangedAt[wardId] }
+      : {}),
   };
 };
 
@@ -499,7 +512,9 @@ const viewOf = async (
             withWard && wardId ? await wardOf(ctx, game, wardId, userId) : null,
           // Жеребьёвка была, а пары нет — подопечный удалил профиль (Q05).
           ...(game.status === "drawn" && !wardId ? { wardLeft: true } : {}),
-          ...(withWard ? await myListOf(ctx.tx, game, userId) : {}),
+          // Свой вишлист в игре — и в карточке списка (OR01): по нему
+          // подсказка «Собери вишлист» считает выбранный, а не «Общий».
+          ...(await myListOf(ctx.tx, game, userId)),
         }
       : null,
     boughtCount: game.boughtIds.length,
@@ -516,6 +531,8 @@ const viewOf = async (
 };
 
 // Карточка в списке: подопечный — только после вскрытия, без вишлиста.
+// Свой выбранный вишлист (SantaMe.wishlist) — как в SantaView, только себе
+// (auto-tasks-ux-7 OR01).
 const summaryOf = async (
   ctx: ServerContext,
   game: StoredGame,
@@ -534,6 +551,7 @@ const summaryOf = async (
       envelope: view.me.envelope,
       bought: view.me.bought,
       ward: ward ? profileOf(ward) : null,
+      ...(view.me.wishlist ? { wishlist: view.me.wishlist } : {}),
     },
   };
 };
@@ -806,8 +824,11 @@ export const joinSantaGame: ServerHandler = async (ctx, { params, body }) => {
     },
   );
   if (joined) {
-    // Вступивший — друг организатору, не всем участникам (§4.3, п. 1).
-    await makeFriends(ctx.tx, game.ownerId, me.id, "santa", ctx.clock);
+    // Вступление в Санту дружбы не создаёт (решение владельца по
+    // auto-tasks-ux-7 OR04): экран вступления спрашивает только, какой
+    // вишлист увидит Санта, — организатор (часто HR или руководитель) не
+    // должен заодно видеть остальные вишлисты коллег. Игре дружба не нужна:
+    // участники видят друг друга как соучастники (GET /users/:id).
     await reachStep(ctx.tx, me.id, "santa_joined", ctx.clock.now());
     // Вишлист игры уже выбран и записан: собран до вступления — шаг сразу
     // (metrics-2 M16), а не после следующего «Хочу».
@@ -953,6 +974,14 @@ export const setSantaWishlist: ServerHandler = async (
       const list = findOwnWishlist(await ownListsOf(ctx.tx, me.id), wishlistId);
       const before = (await santaListOf(ctx.tx, game, me.id)).id;
       game.memberWishlists = { ...game.memberWishlists, [me.id]: list.id };
+      // После жеребьёвки письмо Санты меняется — в нём «Вишлист обновлён
+      // <дата>» (OR07), как у мока.
+      if (before !== list.id && game.status === "drawn") {
+        game.memberWishlistsChangedAt = {
+          ...game.memberWishlistsChangedAt,
+          [me.id]: new Date(ctx.clock.now()).toISOString(),
+        };
+      }
       return before !== list.id;
     },
   );

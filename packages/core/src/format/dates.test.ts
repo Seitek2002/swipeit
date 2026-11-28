@@ -8,6 +8,7 @@ import {
   formatRemainingShort,
   isPastDate,
   occasionLabel,
+  occasionUnderName,
   remainingVerb,
 } from "./dates";
 
@@ -121,5 +122,59 @@ describe("повод в прошлом и год у даты (W03)", () => {
     expect(isPastDate("2026-11-27", now)).toBe(true);
     expect(isPastDate("2026-11-28", now)).toBe(false);
     expect(isPastDate("2026-12-31", now)).toBe(false);
+  });
+});
+
+describe("повод под названием вишлиста (NG05)", () => {
+  const now = new Date("2026-11-28T12:00:00").getTime();
+  it("название совпало с поводом — только дата", () => {
+    expect(
+      occasionUnderName(
+        "Новый год",
+        { kind: "new_year", date: "2026-12-31" },
+        now,
+      ),
+    ).toBe("31 декабря");
+    expect(
+      occasionUnderName(
+        " день  рождения",
+        { kind: "birthday", date: "2026-12-15" },
+        now,
+      ),
+    ).toBe("15 декабря");
+    expect(
+      occasionUnderName(
+        "Свадьба",
+        { kind: "important", preset: "wedding", date: "2027-06-02" },
+        now,
+      ),
+    ).toBe("2 июня 2027");
+  });
+
+  it("8 Марта: дата уже в названии — строки нет", () => {
+    expect(
+      occasionUnderName(
+        "8 марта",
+        { kind: "march_8", date: "2027-03-08" },
+        now,
+      ),
+    ).toBe("");
+  });
+
+  it("название другое — повод целиком", () => {
+    expect(
+      occasionUnderName(
+        "Для дома",
+        { kind: "new_year", date: "2026-12-31" },
+        now,
+      ),
+    ).toBe("на Новый год, 31 декабря");
+    expect(
+      occasionUnderName(
+        undefined,
+        { kind: "new_year", date: "2026-12-31" },
+        now,
+      ),
+    ).toBe("на Новый год, 31 декабря");
   });
 });

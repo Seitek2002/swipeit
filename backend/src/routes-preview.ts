@@ -2,13 +2,13 @@ import type { PickRequest } from "@swipeit/core/api/pick/types";
 import {
   formatDayMonth,
   formatPrice,
-  genitive,
-  occasionLabel,
+  occasionUnderName,
   pluralize,
+  wishlistTitleText,
 } from "@swipeit/core/format";
 import { isApiError } from "@swipeit/core/errors";
 import { occasionForOthersFrom } from "@swipeit/core/logic/occasion";
-import { withListName } from "@swipeit/core/logic/wishlists";
+import { guestListName, withListName } from "@swipeit/core/logic/wishlists";
 import { and, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 
@@ -74,14 +74,16 @@ const previewOf = async (db: Db, code: string, now: number): Promise<Preview> =>
         // Желаний этого вишлиста — столько, сколько увидит гость: «Хочу»
         // без удалённых и без повторов.
         const wishes = (await guestItemsOf(tx, owner.id, list)).length;
+        // Название повторяет повод («Новый год») — только дата (NG05).
         const label =
           occasion && occasion.kind !== "just_because"
-            ? occasionLabel(occasion, now)
+            ? occasionUnderName(guestListName(list), occasion, now)
             : "";
         return {
           // «Вишлист Даны — День рождения»; у «Общего» — «Вишлист Даны».
+          // Пол неизвестен и имя не склоняется — «Вишлист: Эрлан» (NG02).
           title: withListName(
-            `Вишлист ${genitive(owner.name ?? "", genderOf(owner.audience))}`,
+            wishlistTitleText(owner.name ?? "", genderOf(owner.audience)),
             list,
           ),
           description: [

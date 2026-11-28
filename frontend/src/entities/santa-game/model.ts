@@ -48,6 +48,12 @@ export const gatheringIssue = (view: GatheringView): null | string => {
 export const gatheringStatus = (view: GatheringView) =>
   gatheringIssue(view) ?? (view.role === "owner" ? ALL_IN : ALL_IN_WAIT);
 
+const timeOf = (iso: string) =>
+  new Date(iso).toLocaleTimeString("ru", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
 // Подпись под запечатанным конвертом (DESIGN.md §7 SantaEnvelope): дата
 // жеребьёвки, если она назначена, иначе — состояние сбора. Жеребьёвка по
 // дате не прошла (Y09) — так и пишем: прошедшая дата крупно сбивала с толку.
@@ -59,16 +65,23 @@ export const drawLabel = (
   if (drawFailedNow({ drawFailed: view.drawFailed, game: view.game })) {
     return DRAW_FAILED_STATUS;
   }
+  // С временем (auto-tasks-ux-7 OR03): «Жеребьёвка 5 декабря» без него
+  // читалось как «весь день 5-го можно вступать».
   return view.game.drawAt
-    ? `Жеребьёвка ${formatDayMonth(view.game.drawAt)}`
+    ? `Жеребьёвка ${formatDayMonth(view.game.drawAt)}, ${timeOf(view.game.drawAt)}`
     : gatheringStatus(view);
 };
 
-const timeOf = (iso: string) =>
-  new Date(iso).toLocaleTimeString("ru", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+// Срок на экране приглашения в игру «По дате» (OR03): ссылку в офисе
+// открывают через день-два, и «вступлю потом» после даты — это уже
+// «Жеребьёвка прошла». «Когда все соберутся» и прошедшая дата — null.
+export const santaJoinDeadline = (
+  game: Pick<SantaView["game"], "drawAt">,
+  now: number,
+): null | string =>
+  game.drawAt && Date.parse(game.drawAt) > now
+    ? `Жеребьёвка ${formatDayMonth(game.drawAt)} в ${timeOf(game.drawAt)} — вступи до неё`
+    : null;
 
 // Текст приглашения в игру — «Позвать по ссылке», «Позвать друзей» (Y06) и
 // «Позвать» в карточке списка. Игра «По дате» (Z04) — до когда вступить:

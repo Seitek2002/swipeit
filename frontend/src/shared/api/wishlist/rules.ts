@@ -9,6 +9,7 @@ export {
   sameWishlistName,
   showListName,
   WISHLIST_ERRORS,
+  WISHLIST_NAME_COUNTER_FROM,
   WISHLIST_NAME_MAX,
 } from "@swipeit/core/logic/wishlists";
 export { WishlistNameSchema } from "@swipeit/core/api/wishlist/inputs";

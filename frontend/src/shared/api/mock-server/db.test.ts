@@ -1,3 +1,7 @@
+import {
+  DEFAULT_WISHLIST_NAME,
+  LEGACY_DEFAULT_WISHLIST_NAME,
+} from "@swipeit/core/logic/wishlists";
 import { describe, expect, it } from "vitest";
 
 import { createEmptyDb, parseDb } from "./db";
@@ -75,7 +79,7 @@ describe("чтение базы", () => {
       {
         id,
         ownerId: "u_dana",
-        name: "Общий",
+        name: DEFAULT_WISHLIST_NAME,
         isDefault: true,
         occasion: { kind: "birthday", date: "2027-03-14" },
         message: "Буду рада",
@@ -89,5 +93,49 @@ describe("чтение базы", () => {
     ]);
     // Повторное чтение ничего не меняет.
     expect(parseDb(JSON.stringify(db))).toEqual(db);
+  });
+
+  it("«Общий» демо-базы — «Мои желания», как миграция 0017; переименованный и повтор названия — как были", () => {
+    const user = (id: string) => ({
+      id,
+      name: id,
+      avatarColor: "rose",
+      interests: [],
+      audience: "all",
+      isBot: false,
+      createdAt: "2026-11-01T00:00:00.000Z",
+    });
+    const list = (
+      id: string,
+      ownerId: string,
+      name: string,
+      isDefault: boolean,
+    ) => ({
+      id,
+      ownerId,
+      name,
+      isDefault,
+      createdAt: "2026-11-01T00:00:00.000Z",
+    });
+    const raw = {
+      ...createEmptyDb(),
+      users: { u_a: user("u_a"), u_b: user("u_b"), u_c: user("u_c") },
+      wishlists: {
+        u_a: [list("wl_a", "u_a", LEGACY_DEFAULT_WISHLIST_NAME, true)],
+        u_b: [list("wl_b", "u_b", "Всё подряд", true)],
+        u_c: [
+          list("wl_c", "u_c", LEGACY_DEFAULT_WISHLIST_NAME, true),
+          list("wl_c2", "u_c", "мои желания", false),
+        ],
+      },
+    };
+    const db = parseDb(JSON.stringify(raw));
+    if (db === null || db === "broken") throw new Error("база сброшена");
+    expect(db.wishlists.u_a?.[0]?.name).toBe(DEFAULT_WISHLIST_NAME);
+    expect(db.wishlists.u_b?.[0]?.name).toBe("Всё подряд");
+    expect(db.wishlists.u_c?.map((entry) => entry.name)).toEqual([
+      LEGACY_DEFAULT_WISHLIST_NAME,
+      "мои желания",
+    ]);
   });
 });

@@ -2,7 +2,11 @@ import type { ReactNode } from "react";
 
 import type { Occasion } from "@/shared/api";
 import { clock, useClockOffset } from "@/shared/lib/clock";
-import { genitive, isPastDate, occasionLabel } from "@/shared/lib/format";
+import {
+  isPastDate,
+  occasionUnderName,
+  wishlistTitle,
+} from "@/shared/lib/format";
 import { Avatar } from "@/shared/ui";
 
 type Props = {
@@ -17,7 +21,8 @@ type Props = {
     avatarColor: Parameters<typeof Avatar>[0]["color"];
     name: string;
   };
-  // Пол для «Вишлист Азамата»; у гостя по ссылке неизвестен.
+  // Пол для «Вишлист Азамата» — из профиля друга или из ссылки (NG02). Нет —
+  // имя на согласную не склоняем: «Вишлист» подписью над именем.
   ownerGender?: "female" | "male";
   titleAs?: "h1" | "h2";
 };
@@ -37,19 +42,26 @@ export const GuestWishlistHeader = ({
 }: Props) => {
   const now = clock.at(useClockOffset());
   // Прошедший повод гостю не показываем; дата не в этом году — с годом (W03).
+  // Название повторяет повод («Новый год») — только дата (NG05).
   const occasionText =
     occasion?.date && isPastDate(occasion.date, now)
       ? ""
-      : occasionLabel(occasion ?? undefined, now);
+      : occasionUnderName(listName, occasion ?? undefined, now);
+  // Без имени (профиль, открытый по прямому id) — просто «Вишлист».
+  const title = wishlistTitle(owner.name, ownerGender);
   return (
     <div className="px-5 pt-2.5 pb-1">
       <Avatar name={owner.name} color={owner.avatarColor} size={56} />
-      <Title className="text-title-1 mt-3.5">
-        {/* Без имени (профиль, открытый по прямому id) — без «Вишлист ». */}
-        {owner.name.trim()
-          ? `Вишлист ${genitive(owner.name, ownerGender)}`
-          : "Вишлист"}
-      </Title>
+      {title.caption ? (
+        // Имя не просклонять (пол неизвестен): «Вишлист» подписью, имя —
+        // крупно, без «Вишлист Эрлан» (NG02).
+        <Title className="mt-3.5">
+          <span className="text-caption text-rose block">{title.caption}</span>
+          <span className="text-title-1 block break-words">{title.title}</span>
+        </Title>
+      ) : (
+        <Title className="text-title-1 mt-3.5">{title.title}</Title>
+      )}
       {listName && (
         <p className="text-title-2 text-paper mt-1 line-clamp-2 break-words">
           {listName}

@@ -7,10 +7,11 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
-import type {
-  WishlistItem,
-  WishlistResponse,
-  WishlistsResponse,
+import {
+  type WishlistItem,
+  type WishlistResponse,
+  type WishlistsResponse,
+  noteWishlistUse,
 } from "@/entities/wishlist";
 
 import {
@@ -294,10 +295,33 @@ export const deleteItemMutation = (queryClient: QueryClient) => {
   };
 };
 
-// «Перенесено в „Подарили“ — и в „Новый год“» (spec §2.5): копии подарка в
-// других вишлистах отмечены тоже. Названия — из ряда вишлистов.
-const givenText = (queryClient: QueryClient, item: MarkGivenResponse) => {
+// «Мне это подарили» отметит и копии в других вишлистах (spec §2.5, UX-аудит
+// WL09): «здесь и в „Новый год“», чтобы не читалось как перенос туда.
+// others — названия других вишлистов с копией (undefined — ряд не пришёл).
+export const givenToastText = (others: ReadonlyArray<string | undefined>) => {
   const base = "Перенесено в «Подарили»";
+  if (others.length === 0) return base;
+  const [name] = others;
+  if (others.length === 1) {
+    return name
+      ? `${base} — здесь и в «${name}»`
+      : `${base} — здесь и ещё в одном вишлисте`;
+  }
+  // Вишлистов не больше 10 — других не больше 9: «в 2…9 вишлистах».
+  return `${base} — здесь и ещё в ${others.length} вишлистах`;
+};
+
+// Подпись над кнопкой шторки «Тебе это подарили?»: отметим и копии.
+export const givenCopiesCaption = (others: readonly string[]) => {
+  if (others.length === 0) return undefined;
+  const [name] = others;
+  return others.length === 1 && name
+    ? `Отметим и в «${name}»`
+    : `Отметим и ещё в ${others.length} вишлистах`;
+};
+
+// Названия — из ряда вишлистов.
+const givenText = (queryClient: QueryClient, item: MarkGivenResponse) => {
   const others = [
     ...new Set(
       (item.alsoGiven ?? [])
@@ -305,15 +329,12 @@ const givenText = (queryClient: QueryClient, item: MarkGivenResponse) => {
         .filter((id) => id !== item.wishlistId),
     ),
   ];
-  if (others.length === 0) return base;
-  const name = queryClient
-    .getQueryData<WishlistsResponse>(wishlistKeys.lists())
-    ?.lists.find((list) => list.id === others[0])?.name;
-  if (others.length === 1 && name) return `${base} — и в „${name}“`;
-  // Вишлистов не больше 10 — других не больше 9: «в 2…9 вишлистах».
-  return others.length === 1
-    ? `${base} — и ещё в одном вишлисте`
-    : `${base} — и ещё в ${others.length} вишлистах`;
+  const lists = queryClient.getQueryData<WishlistsResponse>(
+    wishlistKeys.lists(),
+  )?.lists;
+  return givenToastText(
+    others.map((id) => lists?.find((list) => list.id === id)?.name),
+  );
 };
 
 type GivenInput = {
@@ -406,11 +427,12 @@ export const moveItemMutation = (queryClient: QueryClient) => {
       }: Awaited<ReturnType<typeof moveWishlistItem>>,
       { to }: MoveInput,
     ) => {
+      noteWishlistUse(to.id);
       if (merged) {
-        toast(`Уже был в „${to.name}“ — оставили один`);
+        toast(`Уже был в «${to.name}» — оставили один`);
         return;
       }
-      toast(`Перенесено в „${to.name}“`, {
+      toast(`Перенесено в «${to.name}»`, {
         action: {
           label: "Отменить",
           onClick: () => {
@@ -478,10 +500,11 @@ export const copyItemMutation = (queryClient: QueryClient) => {
       { to }: CopyInput,
     ) => {
       if (alreadyThere) {
-        toast(`Уже есть в „${to.name}“`, { tone: "info" });
+        toast(`Уже есть в «${to.name}»`, { tone: "info" });
         return;
       }
-      toast(`Скопировано в „${to.name}“`, {
+      noteWishlistUse(to.id);
+      toast(`Скопировано в «${to.name}»`, {
         action: {
           label: "Отменить",
           onClick: () => {

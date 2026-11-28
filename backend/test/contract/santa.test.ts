@@ -1,3 +1,4 @@
+import { DEFAULT_WISHLIST_NAME } from "@swipeit/core/logic/wishlists";
 import type { Product } from "@swipeit/core/api/catalog/types";
 import type {
   SantaSummary,
@@ -666,6 +667,62 @@ describe.each(CLIENTS)("Тайный Санта — %s", (_name, create) => {
       ]);
       // Трое вступили — провести можно, хоть Нурай ещё позвана.
       expect((await getGame(owner, id)).drawIssue).toBeNull();
+    });
+
+    it("OR04: вступление по ссылке не делает другом организатора — вишлисты друг друга закрыты, игра работает", async () => {
+      const { owner, azamat } = await trio();
+      const [guest] = await crowd(1);
+      const colleague = guest as Caller;
+      // У обоих — непустые вишлисты: друзьям такие видны (§2.10).
+      for (const caller of [owner, colleague]) {
+        await api.call(caller, "POST", "/wishlist/items", {
+          title: "Свитер",
+          priceMin: 500,
+        });
+      }
+      const created = await createGame(owner, { participantIds: [azamat.id] });
+      const id = created.game.id;
+      await act(azamat, id, "/join");
+      await act(colleague, id, "/join");
+      // Не друзья: ни в «Друзьях», ни вишлистов в профиле — в обе стороны.
+      const friendIds = async (caller: Caller) =>
+        (
+          await api.call<Array<{ user: { id: string } }>>(
+            caller,
+            "GET",
+            "/friends",
+          )
+        ).map((entry) => entry.user.id);
+      expect(await friendIds(owner)).not.toContain(colleague.id);
+      expect(await friendIds(colleague)).not.toContain(owner.id);
+      await fails(
+        api.call(owner, "GET", `/users/${colleague.id}/wishlists`),
+        "NOT_FOUND",
+      );
+      await fails(
+        api.call(colleague, "GET", `/users/${owner.id}/wishlists`),
+        "NOT_FOUND",
+      );
+      // Друг до игры — друг и после.
+      expect(await friendIds(owner)).toContain(azamat.id);
+      // Игра без дружбы: участник в списке с именем и статусом вишлиста,
+      // жеребьёвка, письмо с вишлистом подопечного.
+      const view = await getGame(owner, id);
+      expect(
+        view.members.find((member) => member.id === colleague.id),
+      ).toMatchObject({ name: "Гость 1", joined: true, hasWishlist: true });
+      await act(owner, id, "/draw");
+      const everyone = [owner, azamat, colleague];
+      const wards = await wardsOf(id, everyone);
+      expectPairs(
+        wards,
+        everyone.map((caller) => caller.id),
+      );
+      const santa = everyone.find((caller) => wards[caller.id] === owner.id);
+      const letter = await act(santa as Caller, id, "/open");
+      expect(
+        letter.me?.ward?.wishlist.map((item) => item.custom?.title),
+      ).toEqual(["Свитер"]);
     });
 
     it("без имени — NAME_REQUIRED; неизвестная игра — NOT_FOUND", async () => {
@@ -1503,7 +1560,7 @@ describe.each(CLIENTS)("Тайный Санта — %s", (_name, create) => {
       });
       expect((await act(daniyar, id, "/join")).me?.wishlist).toEqual({
         id: await defaultIdOf(daniyar),
-        name: "Общий",
+        name: DEFAULT_WISHLIST_NAME,
       });
       // Повторное вступление вишлист не меняет.
       const again = await act(nurai, id, "/join", {
@@ -1596,6 +1653,42 @@ describe.each(CLIENTS)("Тайный Санта — %s", (_name, create) => {
       }
     });
 
+    it("«Вишлист обновлён»: смена до жеребьёвки — без даты; после и удаление выбранного — listUpdatedAt у Санты (OR07)", async () => {
+      const { owner, azamat, nurai } = await trio();
+      const newYear = await createList(nurai, { name: "Новый год" });
+      const home = await createList(nurai, { name: "Для дома" });
+      await wishIn(nurai, "Свитер", newYear.id);
+      await wishIn(nurai, "Лампа", home.id);
+      await wishIn(nurai, "Книга", await defaultIdOf(nurai));
+      const created = await createGame(owner, {
+        participantIds: [azamat.id, nurai.id],
+      });
+      const id = created.game.id;
+      await act(azamat, id, "/join");
+      await act(nurai, id, "/join", { wishlistId: home.id });
+      // До жеребьёвки смена письмо не меняет — даты нет.
+      await chooseList(nurai, id, newYear.id);
+      await act(owner, id, "/draw");
+      const santa = await santaOf(id, [owner, azamat, nurai], nurai);
+      const letter = await act(santa, id, "/open");
+      expect(letter.me?.ward).not.toHaveProperty("listUpdatedAt");
+
+      // После жеребьёвки — сменил сам.
+      await chooseList(nurai, id, home.id);
+      expect((await getGame(santa, id)).me?.ward?.listUpdatedAt).toBe(
+        new Date(NOW).toISOString(),
+      );
+
+      // Удалил выбранный — Санта видит «Общий», дата обновилась.
+      api.advance(60_000);
+      await api.call(nurai, "DELETE", `/wishlists/${home.id}`);
+      const after = await getGame(santa, id);
+      expect(after.me?.ward?.listUpdatedAt).toBe(
+        new Date(NOW + 60_000).toISOString(),
+      );
+      expect(titlesOf(after.me?.ward)).toContain("Книга");
+    });
+
     it("смена после жеребьёвки видна Санте; не участнику — FORBIDDEN, чужой вишлист — NOT_FOUND", async () => {
       const { owner, azamat, nurai } = await trio();
       const newYear = await createList(nurai, { name: "Новый год" });
@@ -1617,7 +1710,10 @@ describe.each(CLIENTS)("Тайный Санта — %s", (_name, create) => {
       const before = api.events().length;
       const generalId = await defaultIdOf(nurai);
       const switched = await chooseList(nurai, id, generalId);
-      expect(switched.me?.wishlist).toEqual({ id: generalId, name: "Общий" });
+      expect(switched.me?.wishlist).toEqual({
+        id: generalId,
+        name: DEFAULT_WISHLIST_NAME,
+      });
       // Санта сразу видит новый — событие santa, без названия вишлиста.
       const events = api.events().slice(before);
       expect(
@@ -1626,7 +1722,7 @@ describe.each(CLIENTS)("Тайный Санта — %s", (_name, create) => {
             event.type === "db:changed" && event.scope.includes("santa"),
         ),
       ).toBe(true);
-      expect(JSON.stringify(events)).not.toContain("Общий");
+      expect(JSON.stringify(events)).not.toContain(DEFAULT_WISHLIST_NAME);
       expect(titlesOf((await getGame(santa, id)).me?.ward)).toEqual(["Книга"]);
       // Тот же вишлист ещё раз — ничего не меняет.
       const quiet = api.events().length;
@@ -1671,7 +1767,13 @@ describe.each(CLIENTS)("Тайный Санта — %s", (_name, create) => {
       expect(titlesOf(after.me?.ward)).toEqual(["Книга", "Свитер"]);
       expect(
         after.me?.ward?.wishlist.find((item) => item.key === sweater?.key),
-      ).toMatchObject({ reservedByMe: true });
+      ).toMatchObject({ reservedByMe: true, outsideList: true });
+      // OR07: купленное не из нового вишлиста помечено — письмо покажет его
+      // сверху и не посчитает в «N желаний» и «Дороже бюджета».
+      expect(
+        after.me?.ward?.wishlist.find((item) => item.custom?.title === "Книга"),
+      ).not.toHaveProperty("outsideList");
+      expect(after.me?.ward?.overBudgetCount).toBe(0);
       // Повтор той же покупки — не ошибка; новое из старого вишлиста — нет.
       await act(santa, id, "/bought", { itemKey: sweater?.key });
       expect((await getGame(santa, id)).me?.bought).toBe(true);
@@ -1701,7 +1803,7 @@ describe.each(CLIENTS)("Тайный Санта — %s", (_name, create) => {
       ]);
       expect((await getGame(nurai, id)).me?.wishlist).toEqual({
         id: await defaultIdOf(nurai),
-        name: "Общий",
+        name: DEFAULT_WISHLIST_NAME,
       });
     });
 
@@ -1759,10 +1861,40 @@ describe.each(CLIENTS)("Тайный Санта — %s", (_name, create) => {
         expectHidden(await act(caller, id, "/open"));
         for (const view of await listGames(caller)) expectHidden(view);
       }
-      // Свой — без подопечного в списке, и в списке названия тоже нет.
+      // Себе — и в списке (OR01): по выбранному считают подсказка и
+      // карточка игры.
       for (const view of await listGames(nurai)) {
-        expect(view.me).not.toHaveProperty("wishlist");
+        expect(view.me?.wishlist).toEqual({
+          id: secret.id,
+          name: "Тайный список Нурай",
+        });
       }
+    });
+
+    it("OR01: GET /santa отдаёт свой выбранный вишлист до и после жеребьёвки; с одним вишлистом поля нет", async () => {
+      const { owner, azamat, nurai } = await trio();
+      const newYear = await createList(nurai, { name: "Новый год" });
+      const created = await createGame(owner, {
+        participantIds: [azamat.id, nurai.id],
+      });
+      const id = created.game.id;
+      await act(azamat, id, "/join");
+      await act(nurai, id, "/join");
+      const [gathering] = await listGames(nurai);
+      expect(gathering?.me?.wishlist).toEqual({
+        id: newYear.id,
+        name: "Новый год",
+      });
+      // У организатора и Азамата по одному вишлисту — ответ прежний.
+      expect((await listGames(owner))[0]?.me).not.toHaveProperty("wishlist");
+      expect((await listGames(azamat))[0]?.me).not.toHaveProperty("wishlist");
+      // Сменила — список видит новый.
+      const general = await defaultIdOf(nurai);
+      await chooseList(nurai, id, general);
+      expect((await listGames(nurai))[0]?.me?.wishlist?.id).toBe(general);
+      await chooseList(nurai, id, newYear.id);
+      await act(owner, id, "/draw");
+      expect((await listGames(nurai))[0]?.me?.wishlist?.id).toBe(newYear.id);
     });
   });
 

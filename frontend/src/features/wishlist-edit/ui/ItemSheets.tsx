@@ -19,7 +19,12 @@ import {
 
 import { type Product, VariantPicker } from "@/entities/product";
 import { useFriends } from "@/entities/user";
-import { WishMiniTag, type WishlistItem } from "@/entities/wishlist";
+import {
+  WishMiniTag,
+  type WishlistItem,
+  useActiveWishlist,
+  useWishlistsItems,
+} from "@/entities/wishlist";
 
 import { clock, useClockOffset } from "@/shared/lib/clock";
 import { toDateKey } from "@/shared/lib/format";
@@ -33,7 +38,29 @@ import {
   TextField,
 } from "@/shared/ui";
 
-import { useMarkGiven, useUpdateItem } from "../model";
+import { hasTwinIn } from "../list-pick";
+import { givenCopiesCaption, useMarkGiven, useUpdateItem } from "../model";
+
+// Вишлисты, где у желания есть активная копия: «Мне это подарили» отметит и
+// их (spec §2.5, UX-аудит WL09). Желания других вишлистов — только пока
+// шторка открыта (кэш общий с чипами ряда).
+const useCopyListNames = (item: null | WishlistItem): string[] => {
+  const { lists } = useActiveWishlist();
+  const fallback = lists.find((list) => list.isDefault)?.id;
+  const home = item?.wishlistId ?? fallback;
+  const others = lists.filter((list) => list.id !== home);
+  const itemsOf = useWishlistsItems(
+    others.map((list) => list.id),
+    item !== null && item.status === "active" && others.length > 0,
+  );
+  if (!item) return [];
+  return others
+    .filter((list) => {
+      const listItems = itemsOf.get(list.id);
+      return Boolean(listItems && hasTwinIn(item, listItems));
+    })
+    .map((list) => list.name);
+};
 
 export type ItemAction =
   | "copy"
@@ -308,6 +335,7 @@ export const GivenSheet = ({
 }) => {
   const markGiven = useMarkGiven();
   const friends = useFriends();
+  const copiesCaption = givenCopiesCaption(useCopyListNames(item));
   const today = toDateKey(clock.at(useClockOffset()));
   const [giver, setGiver] = useState<Giver>({ kind: "none" });
   const [otherName, setOtherName] = useState("");
@@ -346,9 +374,16 @@ export const GivenSheet = ({
       onClose={onClose}
       title="Тебе это подарили?"
       footer={
-        <Button size="lg" onClick={handleConfirm}>
-          Перенести в «Подарили»
-        </Button>
+        <>
+          {copiesCaption && (
+            <p className="text-caption text-rose text-center">
+              {copiesCaption}
+            </p>
+          )}
+          <Button size="lg" onClick={handleConfirm}>
+            Перенести в «Подарили»
+          </Button>
+        </>
       }
     >
       {display && (

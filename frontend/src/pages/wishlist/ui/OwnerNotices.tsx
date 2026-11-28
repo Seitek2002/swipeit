@@ -15,23 +15,42 @@ import { withBasePath } from "@/shared/lib/base-path";
 import { pluralize } from "@/shared/lib/format";
 import { Button, IconButton, Switch, toast } from "@/shared/ui";
 
-// Счётчик броней владельцу (DESIGN.md §8.3): кто и что выбрал — сюрприз,
-// видно только количество, и его тоже можно скрыть.
-export const ReservationNote = ({ data }: { data: WishlistResponse }) => {
+// «Скрыть, сколько уже выбрали» — у каждого вишлиста своё (wishlistId; без
+// него — главный).
+export const useHideReservationCount = (wishlistId?: string) => {
   const queryClient = useQueryClient();
-  const hidden = data.meta.hideReservationCount;
-  const count = data.reservationCount ?? 0;
-
-  const toggle = (next: boolean) => {
-    updateWishlistMeta({ hideReservationCount: next })
+  return (next: boolean) => {
+    updateWishlistMeta({
+      hideReservationCount: next,
+      ...(wishlistId ? { wishlistId } : {}),
+    })
       .then(() => queryClient.invalidateQueries({ queryKey: wishlistKeys.all }))
       .catch(() => toast("Не получилось сохранить", { tone: "error" }));
   };
+};
+
+// Счётчик броней владельцу (DESIGN.md §8.3): кто и что выбрал — сюрприз,
+// видно только количество, и его тоже можно скрыть. withToggle — переключатель
+// под счётчиком; при двух вишлистах и больше он в ⋮ «Настроить вишлист»
+// (NG03): на 360×640 желаний иначе не видно.
+export const ReservationNote = ({
+  data,
+  wishlistId,
+  withToggle = true,
+}: {
+  data: WishlistResponse;
+  wishlistId?: string;
+  withToggle?: boolean;
+}) => {
+  const hidden = data.meta.hideReservationCount;
+  const count = data.reservationCount ?? 0;
+  const toggle = useHideReservationCount(wishlistId);
 
   // Броней нет и счётчик не скрыт — скрывать нечего: строка с переключателем
   // была первой строкой вишлиста и сбивала с толку (auto-tasks U11). Скрытый
   // счётчик — переключатель остаётся, чтобы вернуть его.
   if (!hidden && count === 0) return null;
+  if (hidden && !withToggle) return null;
 
   return (
     <div className="mx-5 mt-3.5">
@@ -43,12 +62,14 @@ export const ReservationNote = ({ data }: { data: WishlistResponse }) => {
       )}
       {/* Строка — вся зона нажатия, 44px; -my-1 оставляет в потоке прежние
           36px, чтобы отступы вокруг не выросли. */}
-      <Switch
-        className="-my-1"
-        label="Скрыть, сколько уже выбрали"
-        checked={hidden}
-        onChange={toggle}
-      />
+      {withToggle && (
+        <Switch
+          className="-my-1"
+          label="Скрыть, сколько уже выбрали"
+          checked={hidden}
+          onChange={toggle}
+        />
+      )}
     </div>
   );
 };

@@ -8,7 +8,9 @@ import { friendships, users } from "../../db/schema";
 import { lockMe, readUser, rowToUser, type UserRow } from "../users/queries";
 
 // Друзья на сервере (BACKEND.md §4.3): ботов нет, дружба появляется сама —
-// при вступлении в план или Санту и при открытии вишлиста по короткой ссылке.
+// при вступлении в план и при открытии вишлиста по короткой ссылке.
+// Вступление в Санту дружбы больше не создаёт (auto-tasks-ux-7 OR04):
+// source "santa" остаётся у строк, созданных раньше.
 
 export type FriendSource = "plan" | "santa" | "wishlist_link";
 

@@ -120,6 +120,13 @@
       "when": 1795884863201,
       "tag": "0016_ward_in_budget_at_open",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795906560363,
+      "tag": "0017_default_wishlist_name",
+      "breakpoints": true
     }
   ]
 }

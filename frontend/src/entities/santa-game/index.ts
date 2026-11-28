@@ -50,6 +50,7 @@ export {
   type SantaView,
   type SantaWardItem,
   santaInviteText,
+  santaJoinDeadline,
   santaTerms,
 } from "./model";
 export { ExclusionList } from "./ui/ExclusionList";
@@ -65,3 +66,4 @@ export {
   defaultSantaWishlistId,
   santaListCaption,
 } from "./wishlist-choice";
+export { SANTA_WISHLIST_PARAM, santaWishlistChoiceHref } from "./wishlist-link";

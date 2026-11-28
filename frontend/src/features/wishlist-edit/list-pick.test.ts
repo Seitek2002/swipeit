@@ -1,3 +1,4 @@
+import { DEFAULT_WISHLIST_NAME } from "@swipeit/core/logic/wishlists";
 import { describe, expect, it } from "vitest";
 
 import type { WishlistItem, WishlistSummary } from "@/entities/wishlist";
@@ -38,7 +39,7 @@ const custom = (id: string, extra: Partial<WishlistItem> = {}) =>
   });
 
 const lists = [
-  list("wl_general", "Общий", 5, { isDefault: true }),
+  list("wl_general", DEFAULT_WISHLIST_NAME, 5, { isDefault: true }),
   list("wl_ny", "Новый год", 2),
   list("wl_home", "Для дома"),
 ];
@@ -117,7 +118,11 @@ describe("pickRowsOf: строки шторки «Переместить в…»
       lists,
       mode: "move",
     });
-    expect(ny).toMatchObject({ alreadyThere: true, disabled: false });
+    expect(ny).toMatchObject({
+      alreadyThere: true,
+      caption: "Уже есть — оставим один",
+      disabled: false,
+    });
   });
 
   it("желания вишлиста ещё не пришли — «Уже есть» не пишем", () => {

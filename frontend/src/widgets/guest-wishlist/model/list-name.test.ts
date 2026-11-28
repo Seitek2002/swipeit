@@ -1,3 +1,4 @@
+import { DEFAULT_WISHLIST_NAME } from "@swipeit/core/logic/wishlists";
 import { describe, expect, it } from "vitest";
 
 import { guestListTitle } from "./list-name";
@@ -13,7 +14,7 @@ describe("название вишлиста в шапке гостя (spec §4.7
     expect(
       guestListTitle({
         meta: {},
-        list: { id: "wl_0", name: "Общий", showName: false },
+        list: { id: "wl_0", name: DEFAULT_WISHLIST_NAME, showName: false },
       }),
     ).toBeUndefined();
   });
@@ -22,7 +23,7 @@ describe("название вишлиста в шапке гостя (spec §4.7
     expect(
       guestListTitle({
         meta: { listName: "Старое" },
-        list: { id: "wl_0", name: "Общий", showName: false },
+        list: { id: "wl_0", name: DEFAULT_WISHLIST_NAME, showName: false },
       }),
     ).toBeUndefined();
   });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { findNamesake, namesakeText } from "./model";
+import { NAME_CAPTIONS, findNamesake, namesakeText } from "./model";
 
 describe("тёзки на экранах приглашений (R04)", () => {
   const people = [
@@ -25,6 +25,24 @@ describe("тёзки на экранах приглашений (R04)", () => {
     );
     expect(namesakeText("Азамат", "plan")).toBe(
       "В плане уже есть Азамат. Если это ты с другого телефона или браузера — открой план там, где вступал. Если нет — добавь первую букву фамилии",
+    );
+  });
+});
+
+describe("подпись шторки имени у вишлиста (NG02)", () => {
+  it("без пола имя на согласную не склоняем — нет «Вишлист Эрлан»", () => {
+    expect(NAME_CAPTIONS.wishlist("Эрлан")).toBe(
+      "Друзья увидят вишлист с именем «Эрлан»",
+    );
+    expect(NAME_CAPTIONS.wishlist("Эрлан")).not.toContain("Вишлист Эрлан");
+  });
+
+  it("пол известен или имя склоняется — «Вишлист Эрлана», «Вишлист Даны»", () => {
+    expect(NAME_CAPTIONS.wishlist("Эрлан", "male")).toBe(
+      "Друзья увидят: «Вишлист Эрлана»",
+    );
+    expect(NAME_CAPTIONS.wishlist("Дана")).toBe(
+      "Друзья увидят: «Вишлист Даны»",
     );
   });
 });

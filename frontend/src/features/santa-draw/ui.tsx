@@ -27,7 +27,11 @@ export const SantaDrawButton = ({
   view,
   meId,
   onAddExclusion,
+  beforeDraw,
 }: {
+  // Перед жеребьёвкой: «Убрать» с «Отменить» ещё ждёт (auto-tasks-ux-7
+  // OR06) — сначала дослать его, иначе убранный попал бы в пары.
+  beforeDraw?: () => Promise<void>;
   meId: string;
   onAddExclusion: () => void;
   view: SantaView;
@@ -48,7 +52,10 @@ export const SantaDrawButton = ({
     canAddPair(view.members, pairsAmong(view.game.exclusions, view.members));
 
   const draw = useMutation({
-    mutationFn: () => drawSantaGame(view.game.id),
+    mutationFn: async () => {
+      await beforeDraw?.();
+      return drawSantaGame(view.game.id);
+    },
     onSuccess: (next) => {
       setOpen(false);
       queryClient.setQueryData(santaKeys.detail(view.game.id), next);

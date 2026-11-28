@@ -1,7 +1,9 @@
 import {
   IMPORTANT_DATE_PHRASE_PREFIX,
+  IMPORTANT_DATE_PRESET_LABELS,
   IMPORTANT_DATE_PRESET_PHRASES,
   OCCASION_DATE_IN_PHRASE,
+  OCCASION_LABELS,
   OCCASION_PHRASES,
 } from "../config/index";
 
@@ -205,6 +207,34 @@ export const occasionLabel = (
   // У 8 Марта дата уже в названии.
   if (OCCASION_DATE_IN_PHRASE.has(occasion.kind)) return phrase;
   return [phrase, date].filter(Boolean).join(", ");
+};
+
+const KIND_NAMES: Record<string, string> = OCCASION_LABELS;
+const PRESET_NAMES: Record<string, string> = IMPORTANT_DATE_PRESET_LABELS;
+const sameWords = (a: string, b: string) => {
+  const norm = (text: string) =>
+    text.toLocaleLowerCase("ru").replaceAll("ё", "е").replace(/\s+/g, "");
+  return norm(a) === norm(b);
+};
+
+// Строка повода под названием вишлиста (ux-7 NG05): вишлист «Новый год» с
+// поводом «на Новый год, 31 декабря» — повтор. Название совпало с поводом
+// (без регистра и пробелов) — остаётся только дата; у 8 Марта дата уже в
+// названии — строки нет. Иначе — как occasionLabel.
+export const occasionUnderName = (
+  listName: string | undefined,
+  occasion?: OccasionLike,
+  now?: number,
+): string => {
+  const full = occasionLabel(occasion, now);
+  if (!listName || !occasion) return full;
+  const name =
+    occasion.kind === "important"
+      ? occasion.preset && PRESET_NAMES[occasion.preset]
+      : KIND_NAMES[occasion.kind];
+  if (!name || !sameWords(name, listName)) return full;
+  if (OCCASION_DATE_IN_PHRASE.has(occasion.kind) || !occasion.date) return "";
+  return formatOccasionDate(occasion.date, now);
 };
 
 // День рождения "MM-DD" → «14 марта» (год не хранится).

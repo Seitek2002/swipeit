@@ -3,7 +3,7 @@ import {
   PickAnswerImportSchema,
   PickRequestInputSchema,
 } from "@swipeit/core/api/pick/inputs";
-import { fitsPickLimit, upToGifts } from "@swipeit/core/api/pick/limit";
+import { pickAnswerProblem } from "@swipeit/core/api/pick/limit";
 import type { PickAnswer, PickRequest } from "@swipeit/core/api/pick/types";
 import type { Occasion } from "@swipeit/core/api/wishlist/types";
 import { nameRequired, validation } from "@swipeit/core/errors";
@@ -161,9 +161,6 @@ export const answerPickRequest: ServerHandler = async (ctx, { params }) => {
   const me = await readMe(ctx);
   if (!me.name) throw nameRequired();
   const picks = await picksOf(ctx.tx, me.id, requestId);
-  if (picks.length === 0) {
-    throw validation("Сначала выбери хотя бы один подарок");
-  }
   const answeredAt = new Date(ctx.clock.now());
   const answer: PickAnswer = {
     requestId,
@@ -176,14 +173,11 @@ export const answerPickRequest: ServerHandler = async (ctx, { params }) => {
     .from(pickRequests)
     .where(eq(pickRequests.id, requestId))
     .limit(1);
-  // «Сколько можно выбрать»: лишние «Хочу» экран друга не даёт поставить —
-  // сюда они доходят только мимо него.
+  // От одного «Хочу» до «Сколько можно выбрать» (NG01): лишние «Хочу» экран
+  // друга не даёт поставить — сюда они доходят только мимо него.
   const maxPicks = request ? readStoredFilters(request).maxPicks : undefined;
-  if (!fitsPickLimit(picks.length, maxPicks)) {
-    throw validation(
-      `Можно выбрать ${upToGifts(maxPicks ?? 0)} — верни лишнее и отправь снова`,
-    );
-  }
+  const problem = pickAnswerProblem(picks.length, maxPicks);
+  if (problem) throw validation(problem);
   if (!request) {
     return { url: `/pick/answer/?d=${encodePickAnswer(answer)}`, answer };
   }

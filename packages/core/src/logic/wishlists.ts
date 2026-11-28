@@ -13,10 +13,19 @@ import { ApiError, forbidden, notFound, validation } from "../errors";
 // Желание можно переместить (та же строка) или скопировать (новая строка с
 // тем же ключом брони).
 
-export const DEFAULT_WISHLIST_NAME = "Общий";
+// Вишлист по умолчанию — «Мои желания» (решение владельца по В2 ux-7:
+// «Общий» на карточке друга и при одном вишлисте читался как «общий на
+// всех»). В коде и комментариях он по-прежнему зовётся «Общим».
+export const DEFAULT_WISHLIST_NAME = "Мои желания";
+// Прежнее название. Непереименованные «Общие» переименовывают миграция 0017
+// сервера и нормализация базы мока (legacyDefaultToRename).
+export const LEGACY_DEFAULT_WISHLIST_NAME = "Общий";
 // Решение владельца В5: случаев в году меньше; поднять — эта константа.
 export const MAX_WISHLISTS = 10;
 export const WISHLIST_NAME_MAX = 40;
+// С этой длины под полем названия — счётчик «32 / 40» (UX-аудит WL15):
+// иначе 41-й символ пропадал молча.
+export const WISHLIST_NAME_COUNTER_FROM = 30;
 // Сколько фото в обложке вишлиста (мозаика в ряду и в шторках выбора).
 export const WISHLIST_COVER_SIZE = 4;
 
@@ -25,7 +34,7 @@ export const WISHLIST_ERRORS = {
   deleted: "Этот вишлист удалили",
   empty: "В этом вишлисте пока пусто",
   featureOff: "Несколько вишлистов пока недоступны",
-  keepDefault: "„Общий“ удалить нельзя",
+  keepDefault: `«${DEFAULT_WISHLIST_NAME}» удалить нельзя`,
   limit: `Можно до ${MAX_WISHLISTS} вишлистов`,
   nameTaken: "Вишлист с таким названием уже есть",
   notFound: "Вишлист не найден",
@@ -210,13 +219,44 @@ export const planCopy = <T extends KeyedActiveItem>(
   return existing ? { kind: "alreadyThere", existing } : { kind: "copy" };
 };
 
+// Та же отметка «подарили»: дата и даритель. Копии одного подарка «Мне это
+// подарили» отмечает разом (§2.5) — отметка у них одна.
+const sameGivenMark = (
+  a: WishlistItem["given"],
+  b: WishlistItem["given"],
+): boolean =>
+  Boolean(a && b) &&
+  a?.at === b?.at &&
+  a?.fromUserId === b?.fromUserId &&
+  a?.fromName === b?.fromName;
+
+type DeletionItem = KeyedActiveItem & Pick<WishlistItem, "given" | "order">;
+
+// Двойник строки в «Общем» при удалении вишлиста: у активной — активный
+// с тем же ключом (findTwin), у подаренной — подаренный с тем же ключом и
+// той же отметкой (UX-аудит WL05: один подарок, отмеченный в двух
+// вишлистах, после их удаления — одна строка в «Подарили»).
+const deletionTwin = <T extends DeletionItem>(
+  pool: readonly T[],
+  item: T,
+): T | undefined => {
+  if (item.status === "active") return findTwin(pool, itemKeyOf(item), item.id);
+  const key = itemKeyOf(item);
+  return pool.find(
+    (entry) =>
+      entry.id !== item.id &&
+      entry.status === "given" &&
+      itemKeyOf(entry) === key &&
+      sameGivenMark(entry.given, item.given),
+  );
+};
+
 // Удаление вишлиста (§2.7, решение В2): все его желания — и активные, и
-// подаренные — переезжают в «Общий», наверх, в прежнем порядке; активный
-// двойник в «Общем» — слияние (mergeOnMove). moves — id строк, которые
+// подаренные — переезжают в «Общий», наверх, в прежнем порядке. Двойник в
+// «Общем» — слияние (mergeOnMove): у активной — активный двойник, у
+// подаренной — подаренный с той же отметкой. moves — id строк, которые
 // перекладываем (сверху вниз), merges — какие строки слить и в какую.
-export const planListDeletion = <
-  T extends KeyedActiveItem & Pick<WishlistItem, "order">,
->(
+export const planListDeletion = <T extends DeletionItem>(
   deletedItems: readonly T[],
   defaultItems: readonly T[],
 ): {
@@ -225,14 +265,16 @@ export const planListDeletion = <
 } => {
   const moves: string[] = [];
   const merges: Array<{ movingId: string; targetId: string }> = [];
+  // «Общий» вместе с уже переложенными: повтор и среди самих переезжающих.
+  const pool: T[] = [...defaultItems];
   const sorted = [...deletedItems].sort((a, b) => a.order - b.order);
   for (const item of sorted) {
-    const twin =
-      item.status === "active"
-        ? findTwin(defaultItems, itemKeyOf(item), item.id)
-        : undefined;
+    const twin = deletionTwin(pool, item);
     if (twin) merges.push({ movingId: item.id, targetId: twin.id });
-    else moves.push(item.id);
+    else {
+      moves.push(item.id);
+      pool.push(item);
+    }
   }
   return { merges, moves };
 };
@@ -267,6 +309,21 @@ export const findNameClash = <T extends NamedList>(
     (list) => list.id !== exceptId && sameWishlistName(list.name, name),
   );
 
+// «Общий» со старым названием, который пора назвать «Мои желания»: только
+// непереименованный (ровно «Общий») и только если «Мои желания» у человека
+// ещё нет — иначе повтор названия. Как миграция 0017 сервера.
+export const legacyDefaultToRename = <T extends NamedList>(
+  lists: readonly T[],
+): T | undefined => {
+  const fallback = defaultWishlistOf(lists);
+  if (!fallback || fallback.name !== LEGACY_DEFAULT_WISHLIST_NAME) {
+    return undefined;
+  }
+  return findNameClash(lists, DEFAULT_WISHLIST_NAME, fallback.id)
+    ? undefined
+    : fallback;
+};
+
 // Сколько вишлистов можно держать: с выключенным флагом — только «Общий».
 export const maxWishlists = (enabled: boolean): number =>
   enabled ? MAX_WISHLISTS : 1;
@@ -295,10 +352,11 @@ export const assertCanRenameWishlist = (
   }
 };
 
-// Тост участнику Санты, чей выбранный в игре вишлист удалили (§5.3): игра
-// теперь видит «Общий» (его желания туда и переехали).
+// Участнику Санты, чей выбранный в игре вишлист удалили (§5.3): игра
+// теперь видит «Общий» (его желания туда и переехали). Клиент ставит это
+// в тост удаления (DeleteWishlistResponse.santaGames).
 export const santaListGoneText = (gameTitle: string, defaultName: string) =>
-  `Санта в игре „${gameTitle}“ теперь видит „${defaultName}“`;
+  `Санта в игре «${gameTitle}» теперь видит «${defaultName}»`;
 
 // DELETE /wishlists/:id: «Общий» — запасной для главного, старых ссылок,
 // Санты и желаний удалённых вишлистов (§2.2).
@@ -421,8 +479,14 @@ export const pickFriendWishlist = <
 // Название показываем гостю, в превью и на открытке, если это не
 // непереименованный «Общий» (§2.2, §4.7): «Вишлист Даны», а не «Вишлист
 // Даны — Общий».
+// Прежнее «Общий» у «Общего», который не переименовать (у человека уже был
+// свой «Мои желания»), — тоже без названия.
 export const showListName = (list: Pick<Wishlist, "isDefault" | "name">) =>
-  !(list.isDefault && list.name === DEFAULT_WISHLIST_NAME);
+  !(
+    list.isDefault &&
+    (list.name === DEFAULT_WISHLIST_NAME ||
+      list.name === LEGACY_DEFAULT_WISHLIST_NAME)
+  );
 
 // Название для гостя или undefined (ExternalWishlist.meta.listName, «l»
 // ссылки-снимка).

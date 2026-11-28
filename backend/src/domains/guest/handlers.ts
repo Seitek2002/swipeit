@@ -162,6 +162,10 @@ const guestView = async (
       name: owner.name ?? "",
       avatarColor: owner.avatarColor as GuestWishlist["owner"]["avatarColor"],
       userId: owner.id,
+      // «Вишлист Эрлана» (NG02): пол — по «Показывать подарки».
+      ...(owner.audience === "female" || owner.audience === "male"
+        ? { gender: owner.audience }
+        : {}),
     },
     meta: {
       ...(occasion ? { occasion } : {}),

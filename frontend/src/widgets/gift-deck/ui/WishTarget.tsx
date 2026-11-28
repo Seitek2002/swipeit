@@ -22,9 +22,10 @@ const WISHES = ["желание", "желания", "желаний"] as const;
 // Шторка уезжает 220 мс (DESIGN.md §6 sheet) — следующая после неё.
 const SHEET_EXIT_MS = 230;
 
-// Плашка «куда летят „Хочу“» над колодой (spec-multi-wishlists §4.3): только
-// при двух и больше вишлистах, первым элементом ряда активных фильтров.
-// pill — в ряд, sheets — рядом с колодой (шторки в портале).
+// Плашка «куда летят «Хочу»» над колодой (spec-multi-wishlists §4.3): только
+// при двух и больше вишлистах. pill — первым чипом ряда фильтров,
+// compactPill — в ряд ленты прогресса или на её место (UX-аудит WL07),
+// sheets — рядом с колодой (шторки в портале).
 export const useWishTargetBanner = () => {
   const state = useActiveWishlist();
   const activate = useActivateWishlist();
@@ -51,41 +52,58 @@ export const useWishTargetBanner = () => {
     timer.current = setTimeout(() => setCreateOpen(true), SHEET_EXIT_MS);
   };
 
-  const pill = active ? (
-    <button
-      type="button"
-      aria-label={targetPillLabel(active.name)}
-      aria-haspopup="dialog"
-      onClick={() => setOpen(true)}
-      className="bg-velvet-2 border-line text-paper rounded-chip relative inline-flex h-9 flex-none items-center gap-1.5 border pr-2.5 pl-3 text-[14px] leading-none font-medium whitespace-nowrap before:absolute before:inset-x-0 before:-inset-y-1 before:content-['']"
-    >
-      <Heart
-        aria-hidden
-        size={14}
-        strokeWidth={1.75}
-        fill="currentColor"
-        className="text-mandarin flex-none"
-      />
-      <span className="max-w-[140px] truncate">{active.name}</span>
-      <ChevronDown
-        aria-hidden
-        size={16}
-        strokeWidth={1.75}
-        className="text-rose flex-none"
-      />
-    </button>
-  ) : null;
+  // compact — в ряду ленты прогресса (30 px, UX-аудит WL07); зона нажатия
+  // всё равно 44 px — за счёт before.
+  const renderPill = (compact: boolean) =>
+    active ? (
+      <button
+        type="button"
+        aria-label={targetPillLabel(active.name)}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+        className={cn(
+          "bg-velvet-2 border-line text-paper rounded-chip relative inline-flex flex-none items-center gap-1.5 border pr-2.5 pl-3 text-[14px] leading-none font-medium whitespace-nowrap before:absolute before:inset-x-0 before:content-['']",
+          compact
+            ? "h-[30px] text-[13px] before:-inset-y-[7px]"
+            : "h-9 before:-inset-y-1",
+        )}
+      >
+        <Heart
+          aria-hidden
+          size={14}
+          strokeWidth={1.75}
+          fill="currentColor"
+          className="text-mandarin flex-none"
+        />
+        <span
+          className={cn(
+            "truncate",
+            compact ? "max-w-[120px]" : "max-w-[140px]",
+          )}
+        >
+          {active.name}
+        </span>
+        <ChevronDown
+          aria-hidden
+          size={16}
+          strokeWidth={1.75}
+          className="text-rose flex-none"
+        />
+      </button>
+    ) : null;
+  const pill = renderPill(false);
+  const compactPill = renderPill(true);
 
   const sheets = state.enabled ? (
     <>
       <BottomSheet
         open={open && state.hasMany}
         onClose={() => setOpen(false)}
-        title="Куда попадают „Хочу“"
+        title="Куда попадают «Хочу»"
       >
         <div
           role="radiogroup"
-          aria-label="Куда попадают „Хочу“"
+          aria-label="Куда попадают «Хочу»"
           className="flex flex-col"
         >
           {state.lists.map((list) => {
@@ -147,5 +165,5 @@ export const useWishTargetBanner = () => {
     </>
   ) : null;
 
-  return { pill, sheets };
+  return { compactPill, pill, sheets };
 };

@@ -1,3 +1,4 @@
+import { DEFAULT_WISHLIST_NAME } from "@swipeit/core/logic/wishlists";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -124,7 +125,7 @@ describe("LAN-сервер", () => {
     const listsOn = async () =>
       (await api("GET", "/wishlists", { userId })).data as Lists;
     const { lists: before } = await listsOn();
-    const general = before.find((list) => list.name === "Общий");
+    const general = before.find((list) => list.name === DEFAULT_WISHLIST_NAME);
 
     // Вишлист, созданный на одном телефоне, — на другом.
     const created = await api("POST", "/wishlists", {

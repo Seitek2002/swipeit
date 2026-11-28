@@ -38,9 +38,10 @@ import { clock, useClockOffset } from "@/shared/lib/clock";
 import { absoluteUrl } from "@/shared/lib/dom";
 import {
   formatBirthday,
-  genitive,
   isPastDate,
   occasionLabel,
+  occasionUnderName,
+  wishlistTitle,
 } from "@/shared/lib/format";
 import { aheadOfMonthDay } from "@/shared/lib/occasion-dates";
 import { cn } from "@/shared/lib/utils";
@@ -61,10 +62,11 @@ import {
   type ShareStep,
   type WhenIcon,
   displayOccasion,
-  initialShareStep,
   knownOccasionFor,
   shareListLabel,
   shareListName,
+  shareMessageText,
+  shareStepOf,
   stepAfterCalendar,
   whenOptions,
 } from "./model";
@@ -207,13 +209,16 @@ export const WishlistShareSheet = ({
   });
   const myDates = dates.data ?? [];
 
-  const [step, setStep] = useState<ShareStep>("when");
   // Прошедший повод шторка не предлагает (W03): выбрать заново.
   const fresh = (value: Occasion | undefined) =>
     value?.date && isPastDate(value.date, now) ? undefined : value;
-  const [occasion, setOccasion] = useState<Occasion | undefined>(() =>
-    fresh(meta?.occasion),
-  );
+  // Шаг, повод и сообщение, пока человек их не трогал, — из данных
+  // вишлиста, а не снимок на момент открытия (UX-аудит WL06): повод мог
+  // прийти позже, а после шага имени шторка снова спрашивала «К какому
+  // дню…». null — не трогал.
+  const [step, setStep] = useState<null | ShareStep>(null);
+  const [chosenOccasion, setOccasion] = useState<Occasion | undefined>();
+  const occasion = chosenOccasion ?? initialOccasion ?? fresh(meta?.occasion);
   // "MM-DD" из календаря; null — день ещё не выбран.
   const [picked, setPicked] = useState<null | string>(null);
   // Дата, сохранённая на шаге «Что за повод?», — для «Сохранили как …».
@@ -221,24 +226,18 @@ export const WishlistShareSheet = ({
   const [renaming, setRenaming] = useState<null | string>(null);
   const [customOpen, setCustomOpen] = useState(false);
   const [customLabel, setCustomLabel] = useState("");
-  const [message, setMessage] = useState(meta?.message ?? "");
+  const [editedMessage, setMessage] = useState<null | string>(null);
+  const message = editedMessage ?? meta?.message ?? "";
   const [pending, setPending] = useState<null | string>(null);
   const [error, setError] = useState<null | string>(null);
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      const known = fresh(meta?.occasion);
-      setStep(
-        initialShareStep({
-          fromReminder: Boolean(initialOccasion),
-          hasOccasion: Boolean(known),
-          hasManyLists,
-        }),
-      );
+      setStep(null);
       setPicked(null);
-      setOccasion(initialOccasion ?? known);
-      setMessage(meta?.message ?? "");
+      setOccasion(undefined);
+      setMessage(null);
       setSaved(null);
       setRenaming(null);
       setCustomOpen(false);
@@ -342,6 +341,15 @@ export const WishlistShareSheet = ({
   const shown = occasion && displayOccasion(occasion, me, myDates, now);
   const occasionLine =
     shown && shown.kind !== "just_because" ? occasionLabel(shown, now) : "";
+  // Открытка: «Вишлист Даны» или «Вишлист» над «Эрлан» (NG02); повод без
+  // повтора названия — «Новый год» / «31 декабря» (NG05). Текст для чата —
+  // с полным поводом.
+  const postcardTitle = me?.name
+    ? wishlistTitle(me.name, me.audience === "all" ? undefined : me.audience)
+    : null;
+  const postcardOccasion = occasionLine
+    ? occasionUnderName(listName, shown, now)
+    : "";
 
   // Повод сохраняется вместе с сообщением: у повода из напоминания
   // отдельного шага не было (DESIGN.md §7 ReminderBanner).
@@ -354,14 +362,18 @@ export const WishlistShareSheet = ({
     if (wishlist) rememberSent(wishlist);
     return {
       title: "Мой вишлист",
-      text: occasionLine
-        ? `Мой вишлист ${occasionLine}. Выбери, что подарить, — я не узнаю, кто что выбрал`
-        : "Мой вишлист. Выбери, что подарить, — я не узнаю, кто что выбрал",
+      text: shareMessageText(listName, occasionLine),
       url: absoluteUrl(url),
     };
   };
 
-  const current: ShareStep = nameStep ? "name" : step;
+  const current = shareStepOf({
+    chosen: step,
+    fromReminder: Boolean(initialOccasion),
+    hasManyLists,
+    hasOccasion: Boolean(fresh(meta?.occasion)),
+    needsName: Boolean(nameStep),
+  });
   // Кнопка, по которой перешли на шаг, исчезает вместе с ним — фокус падал
   // на <body>, и Escape больше не закрывал шторку. Переводим его в шаг —
   // а на шаге имени — в поле («поле с автофокусом», DESIGN §7 NameSheet).
@@ -588,7 +600,9 @@ export const WishlistShareSheet = ({
               )}
               <div className="flex items-center justify-between gap-3">
                 <p className="text-body text-paper min-w-0">
-                  {occasionLine || "Без даты"}
+                  {occasionLine
+                    ? occasionUnderName(listName, shown, now) || occasionLine
+                    : "Без даты"}
                 </p>
                 <button
                   type="button"
@@ -648,20 +662,29 @@ export const WishlistShareSheet = ({
                     decorative
                   />
                 )}
-                <p className="text-title-2">
-                  {me?.name
-                    ? `Вишлист ${genitive(me.name, me.audience === "all" ? undefined : me.audience)}`
-                    : "Мой вишлист"}
-                </p>
+                {postcardTitle ? (
+                  <p className="flex min-w-0 flex-col">
+                    {postcardTitle.caption && (
+                      <span className="text-caption text-ink-soft">
+                        {postcardTitle.caption}
+                      </span>
+                    )}
+                    <span className="text-title-2 break-words">
+                      {postcardTitle.title}
+                    </span>
+                  </p>
+                ) : (
+                  <p className="text-title-2">Мой вишлист</p>
+                )}
               </div>
               {listName && (
                 <p className="text-label text-ink -mt-2 line-clamp-2 text-center break-words">
                   {listName}
                 </p>
               )}
-              {occasionLine && (
+              {postcardOccasion && (
                 <p className="text-caption text-ink-soft -mt-2">
-                  {occasionLine}
+                  {postcardOccasion}
                 </p>
               )}
             </div>

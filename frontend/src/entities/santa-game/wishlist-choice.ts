@@ -34,6 +34,32 @@ export const chosenSantaWishlistId = (
     ? picked
     : defaultSantaWishlistId(lists);
 
+// Строки выбора при многих вишлистах (auto-tasks-ux-7 WL10): непустые,
+// выбранный (даже пустой) и вишлист по умолчанию — строками, остальные
+// пустые — одной строкой «Ещё 7 пустых вишлистов». Одну пустую сворачивать
+// незачем: строка «Ещё 1…» той же высоты.
+export const santaChoiceRows = <
+  T extends Pick<WishlistSummary, "activeCount" | "id" | "isDefault">,
+>(
+  lists: readonly T[],
+  value: string | undefined,
+): { hidden: T[]; shown: T[] } => {
+  const keep = (list: T) =>
+    list.activeCount > 0 || list.isDefault || list.id === value;
+  const hidden = lists.filter((list) => !keep(list));
+  if (hidden.length < 2) return { shown: [...lists], hidden: [] };
+  return { shown: lists.filter(keep), hidden };
+};
+
+const EMPTY_LISTS = [
+  "пустой вишлист",
+  "пустых вишлиста",
+  "пустых вишлистов",
+] as const;
+
+export const moreEmptyListsLabel = (count: number) =>
+  `Ещё ${pluralize(count, EMPTY_LISTS)}`;
+
 const WISHES = ["желание", "желания", "желаний"] as const;
 
 // Подпись строки: «5 желаний, 3 в бюджете 2 000 сом». inBudget ещё не

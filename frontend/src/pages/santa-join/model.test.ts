@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   closedInvite,
+  inviteHeading,
   joinInput,
   lostProfileHint,
   lostProfileMessage,
@@ -69,5 +70,17 @@ describe("какой вишлист увидит Санта — над «Вст�
     });
     expect(joinInput({ choice: false, chosenId: "wl_ny" })).toEqual({});
     expect(joinInput({ choice: true, chosenId: undefined })).toEqual({});
+  });
+});
+
+describe("заголовок приглашения (OR08)", () => {
+  it("позванному — «зовёт», убранному и опоздавшему — «Тайный Санта»", () => {
+    expect(inviteHeading({ closed: false, owner: "Айгерим" })).toBe(
+      "Айгерим зовёт в Тайного Санту",
+    );
+    expect(inviteHeading({ closed: false })).toBe("Тебя зовут в Тайного Санту");
+    expect(inviteHeading({ closed: true, owner: "Айгерим" })).toBe(
+      "Тайный Санта",
+    );
   });
 });

@@ -161,6 +161,18 @@ describe("ссылка на вишлист", () => {
     );
   });
 
+  it("пол владельца едет в ссылке, только если выбран (NG02)", async () => {
+    const userId = await demo();
+    await call("PATCH", "/me", userId, { audience: "all" });
+    const neutral = decodeWishlist(dParam((await share(userId)).url));
+    expect(neutral?.owner.gender).toBeUndefined();
+    await call("PATCH", "/me", userId, { audience: "female" });
+    const code = dParam((await share(userId)).url) ?? "";
+    expect(decodeWishlist(code)?.owner.gender).toBe("female");
+    // И в снимке у гостя — для заголовка «Вишлист …».
+    expect((await importCode(code)).owner.gender).toBe("female");
+  });
+
   it("«Очень хочу» идут первыми", async () => {
     const userId = await demo();
     const shared = decodeWishlist(dParam((await share(userId)).url));

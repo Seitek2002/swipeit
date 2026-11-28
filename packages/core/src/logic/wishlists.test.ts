@@ -307,6 +307,51 @@ describe("удаление вишлиста (spec §2.7)", () => {
   });
 });
 
+describe("удаление вишлиста: подаренные копии (UX-аудит WL05)", () => {
+  const mark = { at: "2026-11-28T12:00:00.000Z", fromName: "Нурай" };
+
+  it("подаренная копия с той же отметкой сливается с подаренной в «Общем»", () => {
+    const defaultItems = [
+      product("wi_10", "p_1", { status: "given", given: mark }),
+    ];
+    const deleted = [product("wi_1", "p_1", { status: "given", given: mark })];
+    expect(planListDeletion(deleted, defaultItems)).toEqual({
+      merges: [{ movingId: "wi_1", targetId: "wi_10" }],
+      moves: [],
+    });
+  });
+
+  it("другая отметка (подарили ещё раз) — две строки", () => {
+    const defaultItems = [
+      product("wi_10", "p_1", { status: "given", given: mark }),
+    ];
+    const deleted = [
+      product("wi_1", "p_1", {
+        status: "given",
+        given: { ...mark, at: "2027-03-08T12:00:00.000Z" },
+      }),
+    ];
+    expect(planListDeletion(deleted, defaultItems).moves).toEqual(["wi_1"]);
+  });
+
+  it("повтор среди самих переезжающих — тоже одна строка", () => {
+    const deleted = [
+      product("wi_1", "p_1", { status: "given", given: mark, order: 0 }),
+      product("wi_2", "p_1", { status: "given", given: mark, order: 1 }),
+    ];
+    expect(planListDeletion(deleted, [])).toEqual({
+      merges: [{ movingId: "wi_2", targetId: "wi_1" }],
+      moves: ["wi_1"],
+    });
+  });
+
+  it("подаренная не сливается с активной, и наоборот", () => {
+    const defaultItems = [product("wi_10", "p_1")];
+    const deleted = [product("wi_1", "p_1", { status: "given", given: mark })];
+    expect(planListDeletion(deleted, defaultItems).moves).toEqual(["wi_1"]);
+  });
+});
+
 describe("подсчёты (spec §2.8)", () => {
   const items = [
     product("wi_1", "p_1"),
@@ -535,13 +580,13 @@ describe("вишлисты человека: названия, лимит, гл�
     expect(sameWishlistName("День рождения", "  день РОЖДЕНИЯ ")).toBe(true);
     expect(sameWishlistName("Новый год", "Новый год 2027")).toBe(false);
     const lists = [general, list("wl_a", "День рождения")];
-    expect(findNameClash(lists, "общий")?.id).toBe("wl_general");
+    expect(findNameClash(lists, "мои ЖЕЛАНИЯ")?.id).toBe("wl_general");
     expect(findNameClash(lists, "день рождения", "wl_a")).toBeUndefined();
   });
 
   it("создание: повтор названия → VALIDATION", () => {
     const error = errorOf(() =>
-      assertCanCreateWishlist([general], "ОБЩИЙ", { enabled: true }),
+      assertCanCreateWishlist([general], " МОИ желания ", { enabled: true }),
     );
     expect(isApiError(error) && error.code).toBe("VALIDATION");
     expect((error as Error).message).toBe(WISHLIST_ERRORS.nameTaken);
@@ -584,15 +629,17 @@ describe("вишлисты человека: названия, лимит, гл�
     expect(() =>
       assertCanRenameWishlist(lists, "wl_a", "ДЕНЬ РОЖДЕНИЯ"),
     ).not.toThrow();
-    expect(() => assertCanRenameWishlist(lists, "wl_a", "Общий")).toThrow(
-      WISHLIST_ERRORS.nameTaken,
-    );
+    expect(() =>
+      assertCanRenameWishlist(lists, "wl_a", DEFAULT_WISHLIST_NAME),
+    ).toThrow(WISHLIST_ERRORS.nameTaken);
   });
 
   it("«Общий» не удаляется (FORBIDDEN), свой — можно", () => {
     const error = errorOf(() => assertCanDeleteWishlist(general));
     expect(isApiError(error) && error.code).toBe("FORBIDDEN");
-    expect((error as Error).message).toBe("„Общий“ удалить нельзя");
+    expect((error as Error).message).toBe(
+      `«${DEFAULT_WISHLIST_NAME}» удалить нельзя`,
+    );
     expect(() => assertCanDeleteWishlist(list("wl_a", "ДР"))).not.toThrow();
   });
 

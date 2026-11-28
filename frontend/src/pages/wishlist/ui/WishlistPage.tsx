@@ -5,14 +5,7 @@ import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import {
-  ChevronRight,
-  Gift,
-  Heart,
-  MoreVertical,
-  Plus,
-  Share2,
-} from "lucide-react";
+import { ChevronRight, Gift, MoreVertical, Plus, Share2 } from "lucide-react";
 import { Reorder, motion, useReducedMotion } from "motion/react";
 
 import { AppHeader } from "@/widgets/app-header";
@@ -43,11 +36,13 @@ import {
 import { WishlistShareSheet, useSentReminder } from "@/features/wishlist-share";
 
 import type { Product } from "@/entities/product";
-import { useFriends } from "@/entities/user";
+import { useSantaGames } from "@/entities/santa-game";
+import { useFriends, useMe } from "@/entities/user";
 import {
   type Wishlist,
   type WishlistItem,
   type WishlistSummary,
+  markWishTargetChanged,
   useActivateWishlist,
   useDeleteWishlist,
   useGivingCount,
@@ -63,6 +58,7 @@ import {
   isApiError,
 } from "@/shared/api";
 import { ROUTES } from "@/shared/config";
+import { useAppMode } from "@/shared/lib/app-status";
 import { clock, useClockOffset } from "@/shared/lib/clock";
 import { isPastDate, occasionLabel, pluralize } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
@@ -83,14 +79,20 @@ import {
   activatedToast,
   deleteListDialog,
   emptyListText,
+  listDeletedToast,
   listHref,
+  santaChangeAction,
   wishlistRowOf,
 } from "../model";
-import { GivenHintBanner, ReservationNote } from "./OwnerNotices";
+import {
+  GivenHintBanner,
+  ReservationNote,
+  useHideReservationCount,
+} from "./OwnerNotices";
 import { ThanksSheet } from "./ThanksSheet";
 import { WishRow, useItemDisplay } from "./WishRow";
 import { WishlistSettingsSheet } from "./WishlistSettingsSheet";
-import { WishlistTabs } from "./WishlistTabs";
+import { NewListChip, WishlistTabs } from "./WishlistTabs";
 
 // Порог отправки: 5 желаний в «Хочу», свои тоже (TECH_SPEC §6).
 const UNLOCK_WISHES = 5;
@@ -133,6 +135,12 @@ export const WishlistPage = () => {
   const prefetch = usePrefetchWishlist();
   const activate = useActivateWishlist();
   const deleteList = useDeleteWishlist();
+  // Ссылка в демо — снимок: после удаления у друзей она откроется (WL12).
+  const mode = useAppMode();
+  const snapshotLinks = mode !== null && mode !== "remote";
+  // Игры, где Санта видит удаляемый вишлист (SantaMe.wishlist), — для
+  // ConfirmDialog (WL02).
+  const santaGames = useSantaGames().data ?? [];
   const reduceMotion = useReducedMotion();
   const baseId = useId();
   const panelId = `${baseId}-panel`;
@@ -178,7 +186,11 @@ export const WishlistPage = () => {
   const reminderShown = Boolean(reminder) && sent !== "hidden";
   // Имя увидят друзья (DESIGN.md §8.4 шаг 1): нет его — NameSheet первым
   // шагом шторки отправки; NAME_REQUIRED от сервера — поверх и повтор.
-  const requireName = useRequireName(NAME_CAPTIONS.wishlist);
+  // Пол — для падежа имени в подсказке (NG02): «всем» — пол неизвестен.
+  const audience = useMe().data?.audience;
+  const gender = audience === "all" ? undefined : audience;
+  const nameCaption = (name: string) => NAME_CAPTIONS.wishlist(name, gender);
+  const requireName = useRequireName(nameCaption);
   // «Да, подарили» из подсказки после повода — та же шторка, что в меню.
   const [hintItem, setHintItem] = useState<null | WishlistItem>(null);
   // Порядок во время перетаскивания — локально; с «сервера» — когда не тащим.
@@ -201,9 +213,11 @@ export const WishlistPage = () => {
   // «Отправить вишлист» из «Вишлист готов» ведёт сюда с ?share=1 — шторка
   // отправки открывается сразу (PRD §7, сценарий 2). Параметр снимаем, чтобы
   // «Назад» и перезагрузка не открывали её снова. ?list= оставляем.
+  // Ждём и ряд вишлистов: с какого шага открыть шторку, зависит от него
+  // (UX-аудит WL06).
   const shareRequested = searchParams?.get("share") === "1";
   const [shareHandled, setShareHandled] = useState(false);
-  if (shareRequested && data && !shareHandled) {
+  if (shareRequested && ready && !shareHandled) {
     setShareHandled(true);
     if (unlocked) {
       setShareOccasion(undefined);
@@ -244,17 +258,33 @@ export const WishlistPage = () => {
     });
 
   // Удаление (spec §2.7): желания переехали в «Общий» — его и открываем.
+  // Тост один: что поменялось для «Хочу» и Санты (WL02).
   const handleDelete = () => {
     if (!deleting || deleteList.isPending) return;
     const target = deleting;
+    const wasMain = open.activeId === target.id;
     setRemovedId(target.id);
     deleteList.mutate(target.id, {
-      onSuccess: () => {
+      onSuccess: (response) => {
         setDeleting(null);
-        toast(`Вишлист „${target.name}“ удалён`);
+        // Первый «Хочу» скажет, куда они теперь летят (§4.3).
+        if (wasMain) markWishTargetChanged();
+        toast(
+          listDeletedToast({
+            defaultName: defaultList?.name ?? DEFAULT_WISHLIST_NAME,
+            isMain: wasMain,
+            name: target.name,
+            santaGames: (response.santaGames ?? []).map((game) => game.title),
+          }),
+          {
+            // «Поменять» — сразу выбрать, что увидит Санта (OR02).
+            action: santaChangeAction(response.santaGames ?? [], (href) =>
+              router.push(href),
+            ),
+          },
+        );
         if (defaultList) {
-          const nextActive =
-            open.activeId === target.id ? defaultList.id : open.activeId;
+          const nextActive = wasMain ? defaultList.id : open.activeId;
           router.replace(listHref(defaultList.id, nextActive), {
             scroll: false,
           });
@@ -280,14 +310,21 @@ export const WishlistPage = () => {
 
   const emptyText = emptyListText(open.isMain);
   const deleteText = deleting
-    ? deleteListDialog(
-        deleting.name,
-        deleting.id === openId
-          ? items.length
-          : deleting.activeCount + deleting.givenCount,
-        defaultList?.name ?? DEFAULT_WISHLIST_NAME,
-      )
+    ? deleteListDialog({
+        defaultName: defaultList?.name ?? DEFAULT_WISHLIST_NAME,
+        isMain: deleting.id === open.activeId,
+        name: deleting.name,
+        santaGames: santaGames
+          .filter((game) => game.me?.wishlist?.id === deleting.id)
+          .map((game) => game.game.title),
+        snapshotLinks,
+        wishes:
+          deleting.id === openId
+            ? items.length
+            : deleting.activeCount + deleting.givenCount,
+      })
     : null;
+  const hideCount = useHideReservationCount(open.enabled ? openId : undefined);
   const likesLeft = Math.max(0, UNLOCK_WISHES - (data?.wishCount ?? 0));
   // «Без даты» — строки повода нет (DESIGN.md §8.3, §8.4). Повод прошёл —
   // так и пишем, а не «на Новый год, 31 декабря» в феврале (W03).
@@ -450,28 +487,12 @@ export const WishlistPage = () => {
             onCreate={() => setCreateOpen(true)}
           />
         )}
-        {row.showTarget &&
-          (open.isMain ? (
-            <p className="text-caption text-rose mx-5 flex min-h-11 items-center gap-1.5">
-              <Heart
-                aria-hidden
-                size={14}
-                strokeWidth={1.75}
-                fill="currentColor"
-              />
-              Сюда попадают „Хочу“ из ленты
-            </p>
-          ) : (
-            <button
-              type="button"
-              disabled={!openSummary}
-              onClick={() => openSummary && makeMain(openSummary)}
-              className="text-caption text-rose mx-5 flex min-h-11 items-center gap-1.5 font-semibold"
-            >
-              <Heart aria-hidden size={14} strokeWidth={1.75} />
-              Пусть „Хочу“ попадают сюда
-            </button>
-          ))}
+        {row.createOnly && (
+          // Вишлист один — ни чипа, ни ⋮: только путь ко второму (В1, NG03).
+          <div className="flex px-5 py-1">
+            <NewListChip onCreate={() => setCreateOpen(true)} />
+          </div>
+        )}
         <motion.div
           // Другой вишлист — список плавно появляется (150 мс), экран не
           // переезжает: как переключение табов (DESIGN.md §7 TabBar).
@@ -541,7 +562,12 @@ export const WishlistPage = () => {
           )}
 
           {ready && data && tab === "want" && active.length > 0 && (
-            <ReservationNote data={data} />
+            <ReservationNote
+              data={data}
+              wishlistId={open.enabled ? openId : undefined}
+              // При двух вишлистах и больше переключатель — в ⋮ (NG03).
+              withToggle={!row.shown}
+            />
           )}
           {/* «Отправить вишлист» в баннере — только когда отправка открыта
             (5 «Хочу»), иначе он вёл бы в ошибку FORBIDDEN. */}
@@ -720,8 +746,12 @@ export const WishlistPage = () => {
         open={customOpen}
         onClose={() => setCustomOpen(false)}
         wishlistId={open.enabled ? openId : undefined}
+        // Вишлистов несколько — куда добавляем, называем (WL11).
+        listName={open.hasMany ? openSummary?.name : undefined}
       />
       <WishlistSettingsSheet
+        hideCount={Boolean(data?.meta.hideReservationCount)}
+        onHideCountChange={hideCount}
         list={settingsOpen ? (openSummary ?? null) : null}
         lists={open.lists}
         isMain={open.isMain}
@@ -769,9 +799,7 @@ export const WishlistPage = () => {
         wishlistId={open.enabled ? openId : undefined}
         initialOccasion={shareOccasion}
         nameStep={
-          requireName.needsName ? (
-            <NameForm caption={NAME_CAPTIONS.wishlist} />
-          ) : undefined
+          requireName.needsName ? <NameForm caption={nameCaption} /> : undefined
         }
         onShareError={requireName.handleError}
       />

@@ -27,7 +27,7 @@ import {
 } from "@/shared/api";
 import { withBasePath } from "@/shared/lib/base-path";
 import { clock } from "@/shared/lib/clock";
-import { occasionLabel } from "@/shared/lib/format";
+import { occasionUnderName } from "@/shared/lib/format";
 import { Button, toast } from "@/shared/ui";
 
 import { reservationCaption, reservationWishlistHref } from "./model";
@@ -58,7 +58,12 @@ const ReservationRow = ({
   const { data: product } = useProduct(reservation.item.productId);
   const image = product ? imageForChoice(product) : undefined;
   const title = product?.title ?? reservation.item.custom?.title ?? "…";
-  const occasion = occasionLabel(reservation.occasion, clock.now());
+  // Вишлист «Новый год» на Новый год — повод не повторяем (WL16).
+  const occasion = occasionUnderName(
+    reservation.listName,
+    reservation.occasion,
+    clock.now(),
+  );
   const buy = reservation.closed ? null : buyLinkOf(reservation, product);
   // Фото и название — обратно к вишлисту друга (UX-аудит X03): выбрать
   // второй подарок или сверить цвет, не ища ссылку в чате.
@@ -98,7 +103,7 @@ const ReservationRow = ({
         {href ? (
           <Link
             href={href}
-            aria-label={`${title} — вишлист: ${reservation.owner.name}${reservation.listName ? `, „${reservation.listName}“` : ""}`}
+            aria-label={`${title} — вишлист: ${reservation.owner.name}${reservation.listName ? `, «${reservation.listName}»` : ""}`}
             className="text-body text-paper block font-semibold"
           >
             {title}

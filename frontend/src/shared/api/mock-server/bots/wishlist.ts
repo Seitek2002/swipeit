@@ -8,6 +8,13 @@ import type { BotApi, BotBehavior } from "./engine";
 // забронировал подарок» уходит в ленту демо-панели.
 const DELAY_MS: [number, number] = [30_000, 90_000];
 
+// Не больше двух броней ботов на вишлист (ux-7, «На заметку»): каждое
+// «Скопировать», «Поделиться» и QR — новая отправка и новые боты, и за пять
+// минут у новичка «5 подарков уже кто-то выбрал». На демо в офисе это
+// читается как «всё уже разобрали, зачем звать коллег». Брони людей не
+// в счёт.
+export const BOT_RESERVATIONS_MAX = 2;
+
 // Род — по «Показывать подарки» бота: «для неё» — значит, она.
 // Род неизвестен («всем») — фраза без рода, а не «забронировал(а)» (P11).
 const reservedLine = (bot: User, ownerName: string) =>
@@ -39,6 +46,16 @@ const tryReserve = async (
   if (view.role !== "guest") return null;
   // У бота уже есть бронь у этого друга — второй подарок он не берёт.
   if (view.items.some((item) => item.mine && !item.closed)) return null;
+  const db = await api.db.read();
+  const keys = new Set(wishlist.items.map((item) => item.key));
+  const byBots = db.reservations.filter(
+    (entry) =>
+      entry.ownerId === ownerId &&
+      !entry.closedAt &&
+      keys.has(entry.itemKey) &&
+      Boolean(db.users[entry.reserver.userId ?? ""]?.isBot),
+  ).length;
+  if (byBots >= BOT_RESERVATIONS_MAX) return null;
   const taken = new Set(
     view.items.filter((item) => !item.closed).map((item) => item.itemKey),
   );

@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
+
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Bell, CalendarPlus } from "lucide-react";
+import { Bell, CalendarPlus, Send } from "lucide-react";
 
 import { remindText } from "@/widgets/activity-deck";
 
@@ -12,10 +14,22 @@ import {
 } from "@/entities/plan";
 
 import { extendPlan, isApiError, planKeys } from "@/shared/api";
-import { copyText, inviteUrl, usePrefetchInvite } from "@/shared/lib/dom";
-import { Button, EmptyState, toast } from "@/shared/ui";
+import { ROUTES } from "@/shared/config";
+import {
+  canNativeShare,
+  copyText,
+  inviteUrl,
+  shareNative,
+  usePrefetchInvite,
+} from "@/shared/lib/dom";
+import { Button, EmptyState, buttonClassName, toast } from "@/shared/ui";
 
-import { laggingOf, timedOutTitle } from "../model";
+import {
+  extendRequestCopy,
+  extendRequestText,
+  laggingOf,
+  timedOutTitle,
+} from "../model";
 
 type Props = { meId: string; view: PlanView };
 
@@ -63,7 +77,32 @@ export const TimedOut = ({ view, meId }: Props) => {
   });
 
   // Ссылка — заранее: Safari пускает в буфер только сразу после нажатия.
-  usePrefetchInvite("plan", plan.id, isOwner);
+  // Участнику — для «Попросить продлить» (OR05).
+  usePrefetchInvite("plan", plan.id, true);
+  const ownerName = participants.find(
+    (person) => person.id === plan.ownerId,
+  )?.name;
+  // Участник долистать не успел — просит организатора продлить: системное
+  // «Поделиться», без него — копия в буфер (OR05).
+  const askToExtend = async () => {
+    const url = await inviteUrl("plan", plan.id).catch(() => null);
+    if (!url) {
+      toast("Не получилось собрать ссылку", { tone: "error" });
+      return;
+    }
+    const text = extendRequestText({ ownerName, title: plan.title });
+    if (canNativeShare()) {
+      await shareNative({ title: plan.title, text, url });
+      return;
+    }
+    const ok = await copyText(extendRequestCopy(text, url));
+    toast(
+      ok
+        ? `Текст скопирован — отправь его организатору${ownerName ? ` (${ownerName})` : ""}`
+        : "Не получилось скопировать",
+      ok ? {} : { tone: "error" },
+    );
+  };
   const remind = async () => {
     const url = await inviteUrl("plan", plan.id).catch(() => null);
     if (!url) {
@@ -83,12 +122,7 @@ export const TimedOut = ({ view, meId }: Props) => {
       <h2 className="text-title-1">{plan.title}</h2>
       <EmptyState
         object="ticket"
-        title={timedOutTitle(
-          isOwner,
-          meId,
-          finished,
-          participants.find((person) => person.id === plan.ownerId)?.name,
-        )}
+        title={timedOutTitle(isOwner, meId, finished, ownerName)}
         action={
           isOwner ? (
             <div className="flex flex-col gap-2">
@@ -112,7 +146,22 @@ export const TimedOut = ({ view, meId }: Props) => {
                 </Button>
               )}
             </div>
-          ) : undefined
+          ) : (
+            <div className="flex flex-col gap-2">
+              <Button
+                icon={<Send aria-hidden size={18} strokeWidth={2} />}
+                onClick={() => void askToExtend()}
+              >
+                Попросить продлить
+              </Button>
+              <Link
+                href={ROUTES.PLANS}
+                className={buttonClassName({ variant: "secondary" })}
+              >
+                К планам
+              </Link>
+            </div>
+          )
         }
       />
     </div>

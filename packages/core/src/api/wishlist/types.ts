@@ -163,6 +163,9 @@ export const ExternalWishlistSchema = z.object({
     name: z.string(),
     avatarColor: z.enum(AVATAR_COLORS),
     userId: z.string().optional(),
+    // «для него / для неё» владельца — для «Вишлист Эрлана» (ux-7 NG02).
+    // Нет — пол неизвестен: заголовок без падежа.
+    gender: z.enum(["female", "male"]).optional(),
   }),
   meta: z.object({
     occasion: OccasionSchema.optional(),
@@ -306,7 +309,13 @@ export type GivenItemResponse = WishlistItem & {
 };
 
 // DELETE /wishlists/:id — сколько желаний переехало в «Общий» (§2.7).
-export type DeleteWishlistResponse = { movedCount: number };
+// santaGames — игры, где Санта видел этот вишлист и теперь видит «Общий»
+// (§5.3): клиент говорит это одним тостом с удалением и кнопкой «Поменять»
+// (UX-аудит WL02, OR02). Нет таких игр — поля нет.
+export type DeleteWishlistResponse = {
+  movedCount: number;
+  santaGames?: Array<{ id: string; title: string }>;
+};
 
 // Вишлист глазами гостя: по ссылке (снимок) или друга из списка (T11).
 // list — какой вишлист (несколько вишлистов, §4.7): название показываем,

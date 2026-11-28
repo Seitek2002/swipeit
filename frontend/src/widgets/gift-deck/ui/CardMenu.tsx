@@ -146,7 +146,7 @@ export const CardMenuSheet = ({
             <MenuRow
               key={list.id}
               icon={ListPlus}
-              label={`В „${list.name}“`}
+              label={`В «${list.name}»`}
               onClick={() => onSend(product, list)}
             />
           ))}

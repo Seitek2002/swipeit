@@ -319,6 +319,8 @@ const wardOf = (
         overBudget: price.min !== null && price.min > game.budget,
         ...(reserver === santaId ? { reservedByMe: true } : {}),
         ...(reserver && reserver !== santaId ? { reserved: true } : {}),
+        // Купил не из выбранного сейчас (OR07) — в письме отдельно сверху.
+        ...(shownKeys.has(item.key) ? {} : { outsideList: true }),
       };
     })
     // Уже выбранное друзьями — вниз (X02); порядок остального — прежний.
@@ -334,7 +336,13 @@ const wardOf = (
     ),
     message: list.message,
     wishlist,
-    overBudgetCount: wishlist.filter((item) => item.overBudget).length,
+    overBudgetCount: wishlist.filter(
+      (item) => item.overBudget && !item.outsideList,
+    ).length,
+    // Сменил вишлист после жеребьёвки (OR07) — только дата.
+    ...(game.memberWishlistsChangedAt?.[wardId]
+      ? { listUpdatedAt: game.memberWishlistsChangedAt[wardId] }
+      : {}),
   };
 };
 
@@ -407,6 +415,9 @@ const summaryOf = (
           envelope: view.me.envelope,
           bought: view.me.bought,
           ward: view.me.envelope === "opened" && ward ? profileOf(ward) : null,
+          // Свой выбранный вишлист — как в SantaView, только себе (OR01):
+          // по нему считает подсказка «Собери вишлист» и карточка игры.
+          ...(view.me.wishlist ? { wishlist: view.me.wishlist } : {}),
         }
       : null,
   };
@@ -828,6 +839,14 @@ export const setSantaWishlist: Handler = async (ctx, { params, body }) => {
     const list = findOwnWishlist(listsOf(db, user.id), wishlistId);
     const before = santaListOf(db, game, user.id).id;
     setSantaList(game, user.id, list.id);
+    // После жеребьёвки письмо Санты меняется — в нём «Вишлист обновлён
+    // <дата>» (OR07).
+    if (before !== list.id && game.status === "drawn") {
+      game.memberWishlistsChangedAt = {
+        ...game.memberWishlistsChangedAt,
+        [user.id]: nowIso(ctx.clock),
+      };
+    }
     return {
       changed: before !== list.id,
       view: viewOf(db, game, user.id, products, ctx.clock.now()),

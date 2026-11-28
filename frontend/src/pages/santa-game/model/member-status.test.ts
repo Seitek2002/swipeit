@@ -54,6 +54,21 @@ describe("статус участника Санты (X08, Z03)", () => {
     expect(ownWishesHint(joined(3), 2000)).toBeNull();
   });
 
+  it("с «Санта увидит: …» — короткая подсказка в одну строку (WL01)", () => {
+    const short = { short: true };
+    const overBudget = { ...joined(0), hasWishlist: true };
+    expect(ownWishesHint(overBudget, 2000, short)?.replace(/ /g, " ")).toBe(
+      "Ничего в бюджете 2 000 сом",
+    );
+    expect(ownWishesHint(joined(2), 2000, short)).toBe(
+      "Мало желаний в бюджете",
+    );
+    expect(ownWishesHint(joined(0), 2000, short)).toBe(
+      "Мало желаний в бюджете",
+    );
+    expect(ownWishesHint(joined(3), 2000, short)).toBeNull();
+  });
+
   it("ответ без wishesInBudget — по hasWishlist", () => {
     const old = { joined: true, hasWishlist: true, opened: false };
     expect(memberStatus(old, other)).toBe("wishlist-ready");

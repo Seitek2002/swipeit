@@ -8,11 +8,17 @@ import { listErrorOf, listNameError } from "@/features/wishlist-edit";
 
 import { type WishlistSummary, useRenameWishlist } from "@/entities/wishlist";
 
-import { MAX_WISHLISTS, WISHLIST_NAME_MAX } from "@/shared/api";
+import {
+  MAX_WISHLISTS,
+  WISHLIST_NAME_COUNTER_FROM,
+  WISHLIST_NAME_MAX,
+} from "@/shared/api";
 import { cn } from "@/shared/lib/utils";
 import { BottomSheet, Button, Switch, TextField, toast } from "@/shared/ui";
 
 type Props = {
+  // «Скрыть, сколько уже выбрали» открытого вишлиста (NG03: с экрана — сюда).
+  hideCount: boolean;
   isMain: boolean;
   limitReached: boolean;
   // Открытый вишлист; null — шторка закрыта.
@@ -22,12 +28,14 @@ type Props = {
   onClose: () => void;
   onCreate: () => void;
   onDelete: (list: WishlistSummary) => void;
+  onHideCountChange: (next: boolean) => void;
 };
 
 // Настройки открытого вишлиста — ⋮ в шапке (spec-multi-wishlists §4.1):
-// переименовать прямо в шторке, «сюда попадают „Хочу“», новый вишлист,
-// удалить (у «Общего» строки нет).
+// переименовать прямо в шторке, «сюда попадают «Хочу»», «скрыть, сколько
+// уже выбрали», новый вишлист, удалить (у «Общего» строки нет).
 export const WishlistSettingsSheet = ({
+  hideCount,
   list,
   lists,
   isMain,
@@ -36,6 +44,7 @@ export const WishlistSettingsSheet = ({
   onClose,
   onCreate,
   onDelete,
+  onHideCountChange,
 }: Props) => {
   const rename = useRenameWishlist();
   const [editing, setEditing] = useState(false);
@@ -102,6 +111,7 @@ export const WishlistSettingsSheet = ({
             <TextField
               label="Название"
               maxLength={WISHLIST_NAME_MAX}
+              counterFrom={WISHLIST_NAME_COUNTER_FROM}
               enterKeyHint="done"
               autoComplete="off"
               autoFocus
@@ -126,12 +136,17 @@ export const WishlistSettingsSheet = ({
         <div className="border-line border-b py-1">
           {/* Выключить главный нельзя — только выбрать другой (spec §4.1). */}
           <Switch
-            label="Сюда попадают „Хочу“ из ленты"
+            label="Сюда попадают «Хочу» из ленты"
             checked={isMain}
             disabled={isMain}
             onChange={() => {
               if (list && !isMain) onActivate(list);
             }}
+          />
+          <Switch
+            label="Скрыть, сколько уже выбрали"
+            checked={hideCount}
+            onChange={onHideCountChange}
           />
         </div>
         {limitReached ? (

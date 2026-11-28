@@ -1,3 +1,4 @@
+import { DEFAULT_WISHLIST_NAME } from "@swipeit/core/logic/wishlists";
 import type { MeResponse } from "@swipeit/core/api/users/types";
 import { createSeededRandom } from "@swipeit/core/logic/random";
 import { eq } from "drizzle-orm";
@@ -360,7 +361,7 @@ describe("вход через Telegram: привязка и второй тел�
       .select({ name: wishlists.name, isDefault: wishlists.isDefault })
       .from(wishlists)
       .where(eq(wishlists.ownerId, body.me.id));
-    expect(lists).toEqual([{ name: "Общий", isDefault: true }]);
+    expect(lists).toEqual([{ name: DEFAULT_WISHLIST_NAME, isDefault: true }]);
     // Откуда пришёл — «через вход Telegram», не «не указано» (metrics-2 M19).
     const [row] = await database.db
       .select({ via: users.createdVia })

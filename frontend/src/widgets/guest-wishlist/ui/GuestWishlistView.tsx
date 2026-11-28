@@ -353,7 +353,8 @@ export const GuestWishlistView = ({
         listName={showListName ? guestListTitle(wishlist) : undefined}
         occasion={wishlist.meta.occasion}
         message={wishlist.meta.message}
-        ownerGender={ownerGender}
+        // Пол — с экрана друга или из ссылки (NG02).
+        ownerGender={ownerGender ?? wishlist.owner.gender}
         titleAs={Title}
         action={headerAction}
       />
