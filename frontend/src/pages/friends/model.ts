@@ -5,30 +5,49 @@ import { ROUTES } from "@/shared/config";
 
 // Куда ведут фото и название строки «Я дарю» (UX-аудит X03): бронь по
 // ссылке — обратно на эту ссылку (путь даёт сервер: «/w/?d=…» в демо,
-// короткая ссылка потом), у друга из списка — его профиль. У старой ссылки
-// без пути вести некуда — строка без ссылки, как раньше.
+// короткая ссылка потом), у друга из списка — его профиль на вишлисте с
+// этим подарком (spec-multi-wishlists §3.5; без wishlistId — открытый по
+// умолчанию). У старой ссылки без пути вести некуда — строка без ссылки.
 export const reservationWishlistHref = ({
   byLink,
   owner,
+  wishlistId,
   wishlistUrl,
-}: Pick<MyReservation, "byLink" | "owner" | "wishlistUrl">): null | string =>
-  wishlistUrl ?? (byLink ? null : ROUTES.FRIEND_PROFILE(owner.id));
+}: Pick<MyReservation, "byLink" | "owner" | "wishlistId" | "wishlistUrl">):
+  null | string => {
+  if (wishlistUrl) return wishlistUrl;
+  if (byLink) return null;
+  const profile = ROUTES.FRIEND_PROFILE(owner.id);
+  return wishlistId
+    ? `${profile}&list=${encodeURIComponent(wishlistId)}`
+    : profile;
+};
 
-// Подпись под названием подарка: «Тимур · по ссылке · на Новый год». «По
-// ссылке» — чтобы человек по ссылке не сливался с демо-другом того же имени.
+// Подпись под названием подарка: «Тимур · по ссылке · из вишлиста „День
+// рождения“ · на Новый год». «По ссылке» — чтобы человек по ссылке не
+// сливался с демо-другом того же имени. Название вишлиста — только если его
+// показываем (у «Общего» его нет, spec-multi-wishlists §3.5); не склоняем.
 export const reservationCaption = ({
   byLink,
   closed,
+  listName,
   occasion,
   ownerName,
 }: {
   byLink?: boolean;
   closed: boolean;
+  listName?: string;
   // Готовая строка повода (occasionLabel); пустая — повода нет.
   occasion: string;
   ownerName: string;
 }): string =>
-  [ownerName, byLink && "по ссылке", occasion, closed && "уже подарено"]
+  [
+    ownerName,
+    byLink && "по ссылке",
+    listName && `из вишлиста „${listName}“`,
+    occasion,
+    closed && "уже подарено",
+  ]
     .filter(Boolean)
     .join(" · ");
 

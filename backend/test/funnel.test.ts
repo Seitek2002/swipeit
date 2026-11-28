@@ -493,6 +493,79 @@ describe("воронка P09", () => {
     expect((await counts()).santa_member_wishlist).toBe(1);
   });
 
+  it("L15: несколько вишлистов — создал, «Хочу» из меню, перенёс и скопировал, отправил не «Общий» — по одному на человека", async () => {
+    const { products } = await testCatalog();
+    const productId = (index: number) => products[index]?.id ?? "";
+    const menuSwipe = (user: TestUser, index: number, wishlistId: string) =>
+      server.request(user, "POST", "/swipes", {
+        productId: productId(index),
+        decision: "like",
+        context: { kind: "self" },
+        wishlistId,
+      });
+    const owner = await server.newUser({ name: "Айгерим" });
+    for (let index = 0; index < 5; index += 1) {
+      await swipe(owner, productId(index));
+    }
+    const createList = (name: string) =>
+      server.request(owner, "POST", "/wishlists", { name });
+    const created = await createList("День рождения");
+    expect(created.statusCode).toBe(200);
+    const birthday = created.json() as { id: string };
+    expect((await createList("Новый год")).statusCode).toBe(200);
+
+    // «Хочу» из меню карточки в «День рождения» — дважды, шаг один.
+    expect((await menuSwipe(owner, 5, birthday.id)).statusCode).toBe(200);
+    await menuSwipe(owner, 6, birthday.id);
+
+    const { items } = (
+      await server.request(owner, "GET", "/wishlist")
+    ).json() as {
+      items: { id: string }[];
+    };
+    const move = await server.request(
+      owner,
+      "POST",
+      `/wishlist/items/${items[0]?.id ?? ""}/move`,
+      { wishlistId: birthday.id },
+    );
+    expect(move.statusCode).toBe(200);
+    const copy = await server.request(
+      owner,
+      "POST",
+      `/wishlist/items/${items[1]?.id ?? ""}/copy`,
+      { wishlistId: birthday.id },
+    );
+    expect(copy.statusCode).toBe(200);
+
+    // «Общий» — отправил вишлист, но не «не „Общий“».
+    expect(
+      (await server.request(owner, "POST", "/wishlist/share")).statusCode,
+    ).toBe(200);
+    expect((await counts()).wishlist_list_shared).toBeUndefined();
+    for (let round = 0; round < 2; round += 1) {
+      const shared = await server.request(owner, "POST", "/wishlist/share", {
+        wishlistId: birthday.id,
+      });
+      expect(shared.statusCode).toBe(200);
+    }
+
+    // «Хочу» из меню в свой главный — не шаг: летит туда же, куда из ленты.
+    const other = await server.newUser({ name: "Бакыт" });
+    const { activeId } = (
+      await server.request(other, "GET", "/wishlists")
+    ).json() as { activeId: string };
+    expect((await menuSwipe(other, 0, activeId)).statusCode).toBe(200);
+
+    expect(await counts()).toMatchObject({
+      wishlist_shared: 1,
+      wishlist_list_created: 1,
+      wishlist_list_shared: 1,
+      deck_menu_to_list: 1,
+      wishlist_item_moved: 1,
+    });
+  });
+
   it("R04: жеребьёвка с тёзками — santa_drawn_with_namesakes 1, без тёзок — 0", async () => {
     const game = async (names: string[]) => {
       const owner = await server.newUser({ name: "Айгерим" });
@@ -966,6 +1039,15 @@ describe("отчёт воронки M07", () => {
         отправили вишлист → через «Поделиться»: — (0 из 0)
         отправили вишлист → скопировали ссылку: — (0 из 0)
         отправили вишлист → показали QR-код: — (0 из 0)
+
+      Несколько вишлистов
+                                     27.11  28.11  всего
+        создали свой вишлист             0      0      0  (wishlist_list_created)
+        отправили не «Общий»             0      0      0  (wishlist_list_shared)
+        из меню карточки в другой        0      0      0  (deck_menu_to_list)
+        перенесли или скопировали        0      0      0  (wishlist_item_moved)
+        создали свой вишлист → отправили не «Общий»: — (0 из 0)
+        отправили вишлист → отправили не «Общий»: — (0 из 0)
 
       Гость и петля
                                      27.11  28.11  всего

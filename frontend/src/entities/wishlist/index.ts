@@ -37,6 +37,7 @@ export type {
   WishlistSummary,
   WishlistsResponse,
 } from "./model";
+export { ListCover } from "./ui/ListCover";
 export { WishMiniTag } from "./ui/WishMiniTag";
 export {
   OccasionFields,

@@ -342,4 +342,59 @@ describe("ссылка одного вишлиста не выдаёт друг�
     guestWs.close();
     ownerWs.close();
   }, 60_000);
+
+  it("«Я дарю»: гость ссылки «День рождения» видит у брони только её вишлист — копия и перенос в «Тайный список» его не выдают", async () => {
+    const { owner, code, secret, secrets } = await setup();
+    const { lists } = (
+      await server.request(owner, "GET", "/wishlists")
+    ).json() as {
+      lists: Array<{ id: string; name: string }>;
+    };
+    const birthday = lists.find((list) => list.name === "День рождения");
+    const { items } = (
+      await server.request(owner, "GET", `/wishlist?list=${birthday?.id}`)
+    ).json() as {
+      items: Array<{ id: string; source: { productId?: string } }>;
+    };
+    const gift = items[0];
+    const itemKey = gift?.source.productId ?? "";
+    // Гость без имени — не друг: имя вписывает в форме брони.
+    const guest = await server.newUser();
+    await server.request(guest, "GET", `/share/${code}`);
+    await server.request(guest, "POST", "/reservations", {
+      ownerId: owner.id,
+      itemKey,
+      name: "Гость",
+      share: code,
+    });
+    const mine = async () => {
+      const answer = await server.request(guest, "GET", "/me/reservations");
+      for (const value of secrets) expect(answer.body).not.toContain(value);
+      return answer.json() as Array<Record<string, unknown>>;
+    };
+
+    // Копия того же подарка в «Тайном списке» — строка всё равно из «Дня
+    // рождения».
+    await server.request(owner, "POST", `/wishlist/items/${gift?.id}/copy`, {
+      wishlistId: secret.id,
+    });
+    expect(await mine()).toEqual([
+      expect.objectContaining({
+        itemKey,
+        byLink: true,
+        wishlistId: birthday?.id,
+        listName: "День рождения",
+      }),
+    ]);
+
+    // Подарок ушёл из «Дня рождения» совсем — вишлиста у строки нет.
+    await server.request(owner, "POST", `/wishlist/items/${gift?.id}/move`, {
+      wishlistId: secret.id,
+    });
+    const [row] = await mine();
+    expect(row).toMatchObject({ itemKey, byLink: true });
+    for (const field of ["wishlistId", "listName", "wishlistUrl"]) {
+      expect(row).not.toHaveProperty(field);
+    }
+  }, 60_000);
 });

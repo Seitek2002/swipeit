@@ -437,6 +437,46 @@ export const withListName = (
   list: Pick<Wishlist, "isDefault" | "name">,
 ): string => (showListName(list) ? `${title} — ${list.name}` : title);
 
+type ReservationList = Pick<Wishlist, "id" | "isDefault" | "name">;
+
+// «Я дарю»: из какого вишлиста подарок (spec §3.5) — wishlistId и
+// listName строки MyReservation. Называем только вишлист, который человек
+// может открыть сам:
+// - back — вишлист живой ссылки, которую он открывал и в которой это желание;
+// - иначе у друга (friendLists) — его непустой вишлист с этим желанием:
+//   сначала где оно в «Хочу», потом где уже подарено. Порядок — как в ряду.
+// Не-другу без такой ссылки (friendLists = null) — ничего: имя и id других
+// вишлистов владельца по брони не узнать. Название — по guestListName.
+export const reservationListOf = <L extends ReservationList>({
+  back,
+  friendLists,
+  itemKey,
+}: {
+  back?: L | null;
+  friendLists: null | ReadonlyArray<{
+    items: readonly KeyedActiveItem[];
+    list: L;
+  }>;
+  itemKey: string;
+}): { listName?: string; wishlistId: string } | undefined => {
+  const found =
+    back ??
+    (friendLists &&
+      (
+        friendLists.find(({ items }) =>
+          items.some(
+            (item) => item.status === "active" && itemKeyOf(item) === itemKey,
+          ),
+        ) ??
+        friendLists.find(({ items }) =>
+          items.some((item) => itemKeyOf(item) === itemKey),
+        )
+      )?.list);
+  if (!found) return undefined;
+  const listName = guestListName(found);
+  return { wishlistId: found.id, ...(listName ? { listName } : {}) };
+};
+
 // ── Ряд вишлистов ───────────────────────────────────────────────────────
 
 type CoverItem = Pick<WishlistItem, "order" | "source" | "status">;

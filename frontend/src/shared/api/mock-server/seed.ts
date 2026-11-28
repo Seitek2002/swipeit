@@ -8,7 +8,9 @@ import { birthdayInDays, nextBirthdayDate } from "@/shared/lib/format";
 import type { Product } from "../catalog/types";
 import type { User } from "../users/types";
 import type {
+  Occasion,
   ProductSwipe,
+  Wishlist,
   WishlistItem,
   WishlistMeta,
 } from "../wishlist/types";
@@ -25,6 +27,11 @@ import { normalizeWishlists } from "./wishlists";
 export const DEMO_USER_ID = "u_aigerim";
 // Значимая дата Айгерим в сиде — «Годовщина, 2 июня».
 export const DEMO_ANNIVERSARY_ID = "d_seed_anniversary";
+// Вторые вишлисты сида (spec-multi-wishlists §5.6): у Айгерим — «День
+// рождения» (/auth/demo), у Нурай — «Новый год» (ряд в профиле друга).
+export const DEMO_BIRTHDAY_LIST_ID = "wl_seed_aigerim_birthday";
+export const NURAI_ID = "u_nurai";
+export const NURAI_NEW_YEAR_LIST_ID = "wl_seed_nurai_new_year";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -184,6 +191,127 @@ const firstOptions = (product: Product) =>
     return choice;
   }, {});
 
+type ExtraListSeed = {
+  count: number;
+  id: string;
+  // Подарки дороже не берём (к Новому году — в рамках бюджета Санты).
+  maxPrice?: number;
+  message?: string;
+  name: string;
+  occasion: (now: number, birthday: string | undefined) => Occasion;
+  ownerId: string;
+};
+
+const newYearOccasion = (now: number): Occasion => ({
+  kind: "new_year",
+  date: `${new Date(now).getFullYear()}-12-31`,
+});
+
+const EXTRA_LISTS: ExtraListSeed[] = [
+  {
+    id: DEMO_BIRTHDAY_LIST_ID,
+    ownerId: DEMO_USER_ID,
+    name: "День рождения",
+    occasion: (now, birthday) => ({
+      kind: "birthday",
+      ...(birthday ? { date: nextBirthdayDate(birthday, now) } : {}),
+    }),
+    count: 3,
+  },
+  {
+    id: NURAI_NEW_YEAR_LIST_ID,
+    ownerId: NURAI_ID,
+    name: "Новый год",
+    occasion: newYearOccasion,
+    message: "С наступающим! Любая мелочь из списка порадует",
+    maxPrice: 2000,
+    count: 4,
+  },
+];
+
+// Второй вишлист человека: подарки по интересам и популярности, без
+// случая — так он не сдвигает случайность сида. Сначала то, чего ещё нет в
+// «Общем»; не хватит — копии из «Общего» (тот же товар в двух вишлистах,
+// бронь одна на оба — spec §2.4).
+const addExtraList = (
+  db: Db,
+  seed: ExtraListSeed,
+  products: Product[],
+  now: number,
+) => {
+  const owner = db.users[seed.ownerId];
+  if (!owner) return;
+  const items = db.wishlistItems[seed.ownerId] ?? [];
+  const taken = new Set(
+    items.flatMap((item) =>
+      item.source.kind === "product" ? [item.source.productId] : [],
+    ),
+  );
+  const picked = products
+    .filter(
+      (product) =>
+        matchesAudience(product, owner.audience) &&
+        (seed.maxPrice === undefined || product.priceMin <= seed.maxPrice),
+    )
+    .map((product) => ({
+      product,
+      copy: taken.has(product.id),
+      score:
+        2 *
+          product.interests.filter((id) => owner.interests.includes(id))
+            .length +
+        product.popularity,
+    }))
+    .sort((a, b) => Number(a.copy) - Number(b.copy) || b.score - a.score)
+    .slice(0, seed.count)
+    .map(({ product }) => product);
+  if (picked.length === 0) return;
+
+  const list: Wishlist = {
+    id: seed.id,
+    ownerId: seed.ownerId,
+    name: seed.name,
+    isDefault: false,
+    occasion: seed.occasion(now, owner.birthday),
+    ...(seed.message ? { message: seed.message } : {}),
+    createdAt: new Date(now - 20 * DAY).toISOString(),
+  };
+  db.wishlists[seed.ownerId] = [...(db.wishlists[seed.ownerId] ?? []), list];
+
+  const added: WishlistItem[] = picked.map((product, index) => ({
+    id: `wi_seed_${seed.id}_${index}`,
+    ownerId: seed.ownerId,
+    source: { kind: "product", productId: product.id },
+    priority: index === 0 ? "top" : "normal",
+    order: index,
+    status: "active",
+    addedAt: new Date(now - (9 - index) * DAY).toISOString(),
+    wishlistId: list.id,
+  }));
+  db.wishlistItems[seed.ownerId] = [...items, ...added];
+  // «Хочу» под каждое новое желание; у копии он уже есть с «Общего».
+  for (const [index, item] of added.entries()) {
+    if (item.source.kind !== "product") continue;
+    if (taken.has(item.source.productId)) continue;
+    db.productSwipes.push({
+      id: `sw_seed_${seed.id}_${index}`,
+      userId: seed.ownerId,
+      productId: item.source.productId,
+      decision: item.priority === "top" ? "superlike" : "like",
+      context: { kind: "self" },
+      wishlistId: list.id,
+      at: item.addedAt,
+    });
+  }
+  // Вкус — по всем «Хочу», как у человека. Главный остаётся «Общим»:
+  // «Хочу» из ленты летят туда.
+  const taste = computeTaste(
+    db.productSwipes.filter((swipe) => swipe.userId === seed.ownerId),
+    products,
+  );
+  if (taste) owner.taste = taste;
+};
+
 // Демо-данные: 8 ботов-друзей с днями рождения, вкусами и вишлистами из
 // каталога. Сид фиксированный — после сброса данные те же, только дни
 // рождения «в ближайшие дни» считаются от текущих часов демо.
@@ -291,7 +419,9 @@ export const createSeedDb = ({
   }
 
   // «Общий» каждому — с поводом и сообщением из meta (spec §3.6).
-  return normalizeWishlists(db);
+  normalizeWishlists(db);
+  for (const list of EXTRA_LISTS) addExtraList(db, list, products, now);
+  return db;
 };
 
 // Начальная база для адаптеров: сид из текущего каталога и часов.

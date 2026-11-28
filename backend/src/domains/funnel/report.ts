@@ -74,6 +74,10 @@ export const STEP_LABELS: Record<
   telegram_linked: { label: "привязали Telegram", unit: "чел." },
   telegram_restored: { label: "вернули профиль (Telegram)", unit: "чел." },
   profile_merged: { label: "пустой дубль при входе", unit: "чел." },
+  wishlist_list_created: { label: "создали свой вишлист", unit: "чел." },
+  wishlist_list_shared: { label: "отправили не «Общий»", unit: "чел." },
+  deck_menu_to_list: { label: "из меню карточки в другой", unit: "чел." },
+  wishlist_item_moved: { label: "перенесли или скопировали", unit: "чел." },
   first_swipe_feed: { label: "первый свайп из ленты", unit: "чел." },
   first_swipe_10s: { label: "из них за 10 секунд", unit: "чел." },
   swipes_20: { label: "прошли 20 карточек", unit: "чел." },
@@ -103,6 +107,15 @@ export const FUNNEL_SECTIONS: ReadonlyArray<{
       "share_reached",
       "reservation_received",
       "gift_given_reserved",
+    ],
+  },
+  {
+    title: "Несколько вишлистов",
+    steps: [
+      "wishlist_list_created",
+      "wishlist_list_shared",
+      "deck_menu_to_list",
+      "wishlist_item_moved",
     ],
   },
   {
@@ -181,6 +194,10 @@ export const FUNNEL_CONVERSIONS: [from: FunnelStep, to: FunnelStep][] = [
   ["wishlist_shared", "share_channel_system"],
   ["wishlist_shared", "share_channel_copy"],
   ["wishlist_shared", "share_channel_qr"],
+  // spec-multi-wishlists §5.4: создал свой вишлист → отправил его; из
+  // отправивших — сколько отправили не «Общий».
+  ["wishlist_list_created", "wishlist_list_shared"],
+  ["wishlist_shared", "wishlist_list_shared"],
   // Гость: открыл → забронировал; открыл → свайпнул → отправил свой (петля).
   ["guest_opened", "reservation_created"],
   ["guest_opened", "guest_first_swipe"],

@@ -1,5 +1,7 @@
 import type { FeedResponse } from "../../catalog/types";
 import type { User } from "../../users/types";
+import type { Db } from "../db";
+import { defaultListOf, listIdIn, listsOf } from "../wishlists";
 import type { BotApi, BotBehavior } from "./engine";
 
 // Боты в Тайном Санте (TECH_SPEC §7). Всё — через те же маршруты, что у
@@ -29,17 +31,31 @@ const byGender = (bot: User, male: string, female: string, any: string) =>
 
 const gamePath = (gameId: string) => `/santa/${encodeURIComponent(gameId)}`;
 
-const hasWishlist = async (api: BotApi, botId: string) =>
-  ((await api.db.read()).wishlistItems[botId] ?? []).some(
-    (item) => item.status === "active",
+// Вишлист бота, который видит его Санта в этой игре (spec-multi-wishlists
+// §2.9): выбранный при вступлении, иначе «Общий».
+const santaListIdOf = (db: Db, gameId: string, botId: string) => {
+  const lists = listsOf(db, botId);
+  const chosen = db.santaGames[gameId]?.memberWishlists?.[botId];
+  return (lists.find((list) => list.id === chosen) ?? defaultListOf(lists)).id;
+};
+
+const hasWishlist = async (api: BotApi, botId: string, gameId: string) => {
+  const db = await api.db.read();
+  const lists = listsOf(db, botId);
+  const listId = santaListIdOf(db, gameId, botId);
+  return (db.wishlistItems[botId] ?? []).some(
+    (item) => item.status === "active" && listIdIn(lists, item) === listId,
   );
+};
 
 // Собрать вишлист: лента бота (она уже учитывает его интересы и «Показывать
-// подарки») и несколько «Хочу» подряд — первое «Очень хочу».
-const collectWishlist = (api: BotApi, bot: User) =>
+// подарки») и несколько «Хочу» подряд — первое «Очень хочу». «Хочу» — в
+// вишлист этой игры: Санта увидит именно его.
+const collectWishlist = (api: BotApi, bot: User, gameId: string) =>
   api.schedule(bot, COLLECT_DELAY_MS, async () => {
     // Мог собрать для другой игры, пока «думал».
-    if (await hasWishlist(api, bot.id)) return;
+    if (await hasWishlist(api, bot.id, gameId)) return;
+    const wishlistId = santaListIdOf(await api.db.read(), gameId, bot.id);
     const [min, max] = COLLECT_LIKES;
     const count = min + api.random.int(max - min + 1);
     const feed = await api.as<FeedResponse>(bot.id, {
@@ -56,6 +72,7 @@ const collectWishlist = (api: BotApi, bot: User) =>
           productId: product.id,
           decision: liked === 0 ? "superlike" : "like",
           context: { kind: "self" },
+          wishlistId,
         },
       });
       liked += 1;
@@ -103,7 +120,9 @@ const joinInvited = async (api: BotApi, gameId: string) => {
           path: `${gamePath(game.id)}/join`,
         });
         api.report(bot.id, `${bot.name} теперь в игре «${game.title}»`);
-        if (!(await hasWishlist(api, bot.id))) collectWishlist(api, bot);
+        if (!(await hasWishlist(api, bot.id, game.id))) {
+          collectWishlist(api, bot, game.id);
+        }
       },
       `santa:join:${gameId}:${bot.id}`,
     );

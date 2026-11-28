@@ -34,6 +34,7 @@ import {
   assertCanShareWishlist,
   guestListName,
   pickFriendWishlist,
+  reservationListOf,
   showListName,
   wishlistDeleted,
   wishlistNotFound,
@@ -312,6 +313,10 @@ export const shareWishlist: ServerHandler = async (ctx, { body }) => {
   const occasion = (await metaOf(ctx.tx, me.id, list)).occasion;
   if (firstShare && (me.birthday || occasion?.date)) {
     await reachStep(ctx.tx, me.id, "share_with_birthday", ctx.clock.now());
+  }
+  // Отправил не «Общий» (spec-multi-wishlists §5.5).
+  if (!list.isDefault) {
+    await reachStep(ctx.tx, me.id, "wishlist_list_shared", ctx.clock.now());
   }
   // Коэффициент петли (Q01): гость отправил уже свой вишлист.
   if (await hasStep(ctx.tx, me.id, "guest_opened")) {
@@ -883,20 +888,48 @@ export const getMyReservations: ServerHandler = async (ctx) => {
       )
         ? viewed
         : null;
-    // Повод — того вишлиста, куда ведёт строка, иначе того, где лежит
-    // желание (у старых строк без вишлиста — «Общий»).
+    // «из вишлиста „День рождения“» (§3.5): вишлист открытой ссылки, иначе
+    // у друга — его непустой вишлист с этим желанием. Не-другу других
+    // вишлистов не называем.
+    let friendLists: null | Array<{
+      items: Awaited<ReturnType<typeof listItemsOf>>;
+      list: WishlistRow;
+    }> = null;
+    if (!byLink) {
+      friendLists = [];
+      for (const { list: shown } of await friendListsOf(ctx, owner.id)) {
+        friendLists.push({
+          list: shown,
+          items: await listItemsOf(ctx.tx, owner.id, shown),
+        });
+      }
+    }
+    const from = reservationListOf({
+      back: backTo,
+      friendLists,
+      itemKey: row.itemKey,
+    });
+    // Повод — того вишлиста, который строка называет; у друга без него —
+    // того, где лежит желание (у старых строк без вишлиста — «Общий»).
+    // Не-другу без ссылки с этим желанием повода нет: повод чужого ему
+    // вишлиста — тоже его содержимое.
     const occasionList =
       backTo ??
-      (await ownListsOf(ctx.tx, owner.id)).find(
-        (entry) => entry.id === item.wishlistId,
-      ) ??
-      (await ensureDefaultList(ctx.tx, owner.id));
-    const occasion = await occasionOfList(ctx, owner.id, occasionList);
+      friendLists?.find((entry) => entry.list.id === from?.wishlistId)?.list ??
+      (byLink
+        ? null
+        : ((await ownListsOf(ctx.tx, owner.id)).find(
+            (entry) => entry.id === item.wishlistId,
+          ) ?? (await ensureDefaultList(ctx.tx, owner.id))));
+    const occasion = occasionList
+      ? await occasionOfList(ctx, owner.id, occasionList)
+      : null;
     list.push({
       id: row.id,
       itemKey: row.itemKey,
       ...(byLink ? { byLink: true } : {}),
       ...(backTo && view ? { wishlistUrl: `/s/${view.code}` } : {}),
+      ...from,
       closed: Boolean(row.closedAt),
       ...(row.closedAt ? { closedAt: row.closedAt.toISOString() } : {}),
       at: row.at.toISOString(),

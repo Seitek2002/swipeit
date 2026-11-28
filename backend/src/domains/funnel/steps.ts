@@ -69,6 +69,13 @@ export const FUNNEL_STEPS = [
   "telegram_linked",
   "telegram_restored",
   "profile_merged",
+  // spec-multi-wishlists §5.5: создал первый свой вишлист; отправил не
+  // «Общий»; «Хочу» из меню карточки в не-главный; первое перемещение или
+  // копия желания. Нужны ли людям несколько вишлистов (§5.4).
+  "wishlist_list_created",
+  "wishlist_list_shared",
+  "deck_menu_to_list",
+  "wishlist_item_moved",
   // R09: шаги клиента — POST /me/funnel.
   ...CLIENT_FUNNEL_STEPS,
 ] as const;

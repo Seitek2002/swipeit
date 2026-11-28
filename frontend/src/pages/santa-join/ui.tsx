@@ -23,7 +23,7 @@ import {
   useSantaGame,
 } from "@/entities/santa-game";
 import { type User, useCreateUser, useMe } from "@/entities/user";
-import { useActiveWishlist } from "@/entities/wishlist";
+import { ListCover, useActiveWishlist } from "@/entities/wishlist";
 
 import {
   getSantaGame,
@@ -438,6 +438,7 @@ const JoinContent = () => {
               budget={view.game.budget}
               disabled={join.isPending}
               onChange={setPickedList}
+              renderCover={(list) => <ListCover cover={list.cover[0]} />}
             />
           </div>
         )}

@@ -29,6 +29,7 @@ import {
   planCopy,
   planListDeletion,
   planMove,
+  reservationListOf,
   reservedCountIn,
   resolveActiveWishlistId,
   resolveWishlist,
@@ -469,6 +470,63 @@ describe("название для гостя (spec §2.2, §4.7)", () => {
     expect(showListName(list("wl_b", DEFAULT_WISHLIST_NAME))).toBe(true);
     expect(guestListName(general)).toBeUndefined();
     expect(guestListName(list("wl_a", "ДР"))).toBe("ДР");
+  });
+});
+
+describe("«Я дарю»: из какого вишлиста подарок (spec §3.5)", () => {
+  const birthday = list("wl_bd", "День рождения");
+  const secret = list("wl_secret", "Сюрприз себе");
+  const friendLists = [
+    { list: general, items: [product("w1", "p_1")] },
+    {
+      list: birthday,
+      items: [
+        product("w2", "p_2"),
+        product("w3", "p_3", { status: "given" }),
+        custom("w4", "Плед", { originId: "w0" }),
+      ],
+    },
+    { list: secret, items: [product("w5", "p_3")] },
+  ];
+
+  it("открытая ссылка — её вишлист, даже если желание есть и в других", () => {
+    expect(
+      reservationListOf({ back: birthday, friendLists, itemKey: "p_3" }),
+    ).toEqual({ wishlistId: "wl_bd", listName: "День рождения" });
+    expect(
+      reservationListOf({ back: birthday, friendLists: null, itemKey: "p_3" }),
+    ).toEqual({ wishlistId: "wl_bd", listName: "День рождения" });
+  });
+
+  it("друг без ссылки — вишлист, где желание в «Хочу», потом где подарено", () => {
+    expect(reservationListOf({ friendLists, itemKey: "p_3" })).toEqual({
+      wishlistId: "wl_secret",
+      listName: "Сюрприз себе",
+    });
+    expect(
+      reservationListOf({
+        friendLists: friendLists.slice(0, 2),
+        itemKey: "p_3",
+      }),
+    ).toEqual({ wishlistId: "wl_bd", listName: "День рождения" });
+    // Копия своего желания — по ключу исходного.
+    expect(reservationListOf({ friendLists, itemKey: "custom:w0" })).toEqual({
+      wishlistId: "wl_bd",
+      listName: "День рождения",
+    });
+  });
+
+  it("«Общий» — id без названия", () => {
+    expect(reservationListOf({ friendLists, itemKey: "p_1" })).toEqual({
+      wishlistId: "wl_general",
+    });
+  });
+
+  it("не друг без ссылки и чужой ключ — ничего", () => {
+    expect(
+      reservationListOf({ back: null, friendLists: null, itemKey: "p_3" }),
+    ).toBeUndefined();
+    expect(reservationListOf({ friendLists, itemKey: "p_9" })).toBeUndefined();
   });
 });
 

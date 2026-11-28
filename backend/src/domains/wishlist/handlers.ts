@@ -401,6 +401,9 @@ export const moveItem: ServerHandler = async (ctx, { params, body }) => {
     };
   }
   if (plan.kind !== "stay") {
+    // Первое перемещение или копия (§5.5); «Отменить» — тоже перемещение,
+    // но шаг у человека уже есть.
+    await reachStep(ctx.tx, me.id, "wishlist_item_moved", ctx.clock.now());
     // Желание могло переехать в вишлист, выбранный в Санте.
     await checkSantaMemberWishlist(ctx.tx, me.id, ctx.clock.now());
     changed(ctx, ["wishlist"]);
@@ -459,6 +462,7 @@ export const copyItem: ServerHandler = async (ctx, { params, body }) => {
   if (!inserted) throw new Error("Копия не записалась");
   // Копия подаренного снова в «Хочу» — разных желаний стало больше.
   await checkShareUnlock(ctx.tx, me.id, at);
+  await reachStep(ctx.tx, me.id, "wishlist_item_moved", at.getTime());
   // Копия могла лечь в вишлист, выбранный в Санте.
   await checkSantaMemberWishlist(ctx.tx, me.id, at.getTime());
   changed(ctx, ["wishlist"]);

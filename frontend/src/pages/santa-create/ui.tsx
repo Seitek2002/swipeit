@@ -27,7 +27,7 @@ import {
   withoutPair,
 } from "@/entities/santa-game";
 import { useFriends, useMe } from "@/entities/user";
-import { useActiveWishlist } from "@/entities/wishlist";
+import { ListCover, useActiveWishlist } from "@/entities/wishlist";
 
 import { createSantaGame, isApiError } from "@/shared/api";
 import { ROUTES } from "@/shared/config";
@@ -154,6 +154,7 @@ const SantaCreate = () => {
               budget={parseBudget(form.budget) || null}
               disabled={create.isPending}
               onChange={setPickedList}
+              renderCover={(list) => <ListCover cover={list.cover[0]} />}
             />
           )}
 

@@ -98,7 +98,7 @@ const ReservationRow = ({
         {href ? (
           <Link
             href={href}
-            aria-label={`${title} — вишлист: ${reservation.owner.name}`}
+            aria-label={`${title} — вишлист: ${reservation.owner.name}${reservation.listName ? `, „${reservation.listName}“` : ""}`}
             className="text-body text-paper block font-semibold"
           >
             {title}
@@ -112,6 +112,7 @@ const ReservationRow = ({
           {reservationCaption({
             ownerName: reservation.owner.name,
             byLink: reservation.byLink,
+            listName: reservation.listName,
             occasion,
             closed: reservation.closed,
           })}

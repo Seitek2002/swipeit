@@ -2,9 +2,19 @@ import { describe, expect, it } from "vitest";
 
 import type { SantaSummary } from "@/shared/api";
 
-import { memberWishlistStatus, santaWishlistNudge } from "./nudge";
+import {
+  memberWishlistStatus,
+  santaNudgeHref,
+  santaNudgeListId,
+  santaWishlistNudge,
+} from "./nudge";
 
-const game = (id: string, budget: number, exchangeDate: string) =>
+const game = (
+  id: string,
+  budget: number,
+  exchangeDate: string,
+  wishlist?: { id: string; name: string } | null,
+) =>
   ({
     game: {
       id,
@@ -13,35 +23,45 @@ const game = (id: string, budget: number, exchangeDate: string) =>
       exchangeDate,
       participantIds: ["me", "a", "b"],
     },
+    me: wishlist === undefined ? null : { wishlist },
   }) as unknown as SantaSummary;
+
+// Один вишлист: цены главного для всех игр.
+const main = (prices: ReadonlyArray<null | number>) => ({
+  pricesOf: () => prices,
+});
 
 describe("santaWishlistNudge (R06)", () => {
   it("нет игр — null", () => {
-    expect(santaWishlistNudge([], "me", [])).toBeNull();
+    expect(santaWishlistNudge([], "me", main([]))).toBeNull();
   });
 
   it("два желания в бюджете — подсказка; три — нет", () => {
     const office = game("Офис", 2000, "2026-12-25");
-    expect(santaWishlistNudge([office], "me", [500, 1500])).toEqual({
+    expect(santaWishlistNudge([office], "me", main([500, 1500]))).toEqual({
       gameId: "Офис",
       title: "Офис",
       budget: 2000,
     });
-    expect(santaWishlistNudge([office], "me", [500, 1500, 2000])).toBeNull();
+    expect(
+      santaWishlistNudge([office], "me", main([500, 1500, 2000])),
+    ).toBeNull();
   });
 
   it("дороже бюджета и без цены не считаются", () => {
     const office = game("Офис", 2000, "2026-12-25");
     expect(
-      santaWishlistNudge([office], "me", [500, 1500, 2001, null]),
+      santaWishlistNudge([office], "me", main([500, 1500, 2001, null])),
     ).not.toBeNull();
   });
 
   it("из двух игр — с ранней датой обмена; чужая игра не в счёт", () => {
     const later = game("Семья", 5000, "2026-12-31");
     const sooner = game("Офис", 2000, "2026-12-20");
-    expect(santaWishlistNudge([later, sooner], "me", [])?.gameId).toBe("Офис");
-    expect(santaWishlistNudge([later], "stranger", [])).toBeNull();
+    expect(santaWishlistNudge([later, sooner], "me", main([]))?.gameId).toBe(
+      "Офис",
+    );
+    expect(santaWishlistNudge([later], "stranger", main([]))).toBeNull();
   });
 });
 
@@ -65,8 +85,87 @@ describe("memberWishlistStatus (Z03, T28)", () => {
   it("все желания дороже бюджета — подсказка Санты всё равно есть", () => {
     const office = game("Офис", 2000, "2026-12-25");
     expect(
-      santaWishlistNudge([office], "me", [2500, 3000, 4000, 5000, 9000])
+      santaWishlistNudge([office], "me", main([2500, 3000, 4000, 5000, 9000]))
         ?.gameId,
+    ).toBe("Офис");
+  });
+});
+
+describe("подсказка Санты — по выбранному вишлисту (spec-multi-wishlists §2.9)", () => {
+  const general = { id: "wl_general", isDefault: true, name: "Общий" };
+  const newYear = { id: "wl_ny", isDefault: false, name: "Новый год" };
+  const lists = [general, newYear];
+  const prices: Record<string, number[]> = {
+    wl_general: [500, 1000, 1500, 1800, 1900],
+    wl_ny: [700],
+  };
+  const pricesOf = (id: string | undefined) => prices[id ?? ""] ?? [];
+
+  it("какой вишлист считать: выбранный, удалённый или не выбранный — «Общий», один — главный", () => {
+    expect(
+      santaNudgeListId(game("Офис", 2000, "2026-12-25", newYear), lists),
+    ).toBe("wl_ny");
+    expect(
+      santaNudgeListId(
+        game("Офис", 2000, "2026-12-25", { id: "wl_gone", name: "Старый" }),
+        lists,
+      ),
+    ).toBe("wl_general");
+    expect(
+      santaNudgeListId(game("Офис", 2000, "2026-12-25", null), lists),
+    ).toBe("wl_general");
+    expect(
+      santaNudgeListId(game("Офис", 2000, "2026-12-25", newYear), [general]),
+    ).toBeUndefined();
+  });
+
+  it("в «Общем» пять, в выбранном «Новом годе» одно — подсказка есть и зовёт в «Новый год»", () => {
+    const office = game("Офис", 2000, "2026-12-25", newYear);
+    const nudge = santaWishlistNudge([office], "me", {
+      activeId: "wl_general",
+      lists,
+      pricesOf,
+    });
+    expect(nudge).toEqual({
+      gameId: "Офис",
+      title: "Офис",
+      budget: 2000,
+      list: { id: "wl_ny", name: "Новый год" },
+    });
+    expect(nudge && santaNudgeHref(nudge)).toBe("/wishlist/?list=wl_ny");
+  });
+
+  it("выбранный — главный: «Хочу» летят в него, ссылки на вишлист нет", () => {
+    const office = game("Офис", 2000, "2026-12-25", newYear);
+    const nudge = santaWishlistNudge([office], "me", {
+      activeId: "wl_ny",
+      lists,
+      pricesOf,
+    });
+    expect(nudge).not.toHaveProperty("list");
+    expect(nudge && santaNudgeHref(nudge)).toBe("/wishlist/");
+  });
+
+  it("выбран «Общий» с пятью в бюджете — подсказки нет, хотя в главном одно", () => {
+    const office = game("Офис", 2000, "2026-12-25", general);
+    expect(
+      santaWishlistNudge([office], "me", {
+        activeId: "wl_ny",
+        lists,
+        pricesOf,
+      }),
+    ).toBeNull();
+  });
+
+  it("у каждой игры свой вишлист: первой — ранняя из тех, где мало", () => {
+    const family = game("Семья", 5000, "2026-12-20", general);
+    const office = game("Офис", 2000, "2026-12-27", newYear);
+    expect(
+      santaWishlistNudge([family, office], "me", {
+        activeId: "wl_general",
+        lists,
+        pricesOf,
+      })?.gameId,
     ).toBe("Офис");
   });
 });

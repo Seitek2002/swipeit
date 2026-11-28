@@ -14,12 +14,14 @@ export type PrivacyText =
       note: string;
       title: string;
     }
-  | { kind: "demo"; text: string };
+  | { items?: string[]; kind: "demo"; text: string };
+
+const WISHLIST_ITEM = "Вишлист, заметки и фото своих желаний.";
 
 const REMOTE_ITEMS = [
   "Твоё имя и цвет кружка.",
   "День рождения без года и твои даты.",
-  "Вишлист, заметки и фото своих желаний.",
+  WISHLIST_ITEM,
   "Твои «Хочу» и «Мимо» — так лента подстраивается.",
   "Брони. Кто забронировал подарок, владелец вишлиста не видит.",
   "Планы и игры, в которых ты участвуешь. Кому ты даришь в Тайном Санте, знаешь только ты — даже организатор этого не видит.",
@@ -32,17 +34,32 @@ const REMOTE_ITEMS = [
 const LINK_NOTE =
   "Отправленный вишлист лежит в самой ссылке — его увидит любой, у кого она есть.";
 
+// Несколько вишлистов (spec-multi-wishlists §5.6) — только с включённым
+// флагом. Тексты спеки переписаны без рода: «который ты отправил» и «ты
+// выбрал» — иначе.
+const WISHLISTS_ITEMS = [
+  "Вишлистов может быть несколько. По ссылке друг видит только тот, на который она ведёт.",
+  // Решение владельца по §7 В1: друзья видят все непустые.
+  "Друзья видят в твоём профиле вишлисты, где есть желания.",
+  "Тайный Санта видит вишлист, выбранный тобой в игре.",
+];
+
 const TELEGRAM_ITEM =
   "Если войдёшь через Telegram — только номер аккаунта, без телефона и переписки.";
 
 export const privacyText = (
   mode: ApiMode,
-  { telegram }: { telegram: boolean },
+  {
+    multiWishlists = false,
+    telegram,
+  }: { multiWishlists?: boolean; telegram: boolean },
 ): PrivacyText => {
+  const lists = multiWishlists ? { items: WISHLISTS_ITEMS } : {};
   if (mode === "local") {
     return {
       kind: "demo",
       text: `Это демо: всё хранится в этом браузере. ${LINK_NOTE}`,
+      ...lists,
     };
   }
   // Локальная сеть — тоже демо, но данные на ноутбуке, а не в браузере
@@ -51,12 +68,19 @@ export const privacyText = (
     return {
       kind: "demo",
       text: `Это демо в локальной сети: всё хранится на ноутбуке, где запущен SwipeIt. ${LINK_NOTE}`,
+      ...lists,
     };
   }
+  // Про вишлисты — сразу после строки о вишлисте.
+  const items = REMOTE_ITEMS.flatMap((item) =>
+    item === WISHLIST_ITEM && multiWishlists
+      ? [item, ...WISHLISTS_ITEMS]
+      : [item],
+  );
   return {
     kind: "remote",
     title: "Что SwipeIt знает о тебе",
-    items: telegram ? [...REMOTE_ITEMS, TELEGRAM_ITEM] : REMOTE_ITEMS,
+    items: telegram ? [...items, TELEGRAM_ITEM] : items,
     note: "Телефон и почту не спрашиваем. Адрес устройства хранится в журнале сервера 14 дней.",
     deleteNote: "Удалить всё можно в профиле: «Удалить профиль».",
   };

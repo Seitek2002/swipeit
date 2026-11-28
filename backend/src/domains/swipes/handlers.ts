@@ -276,6 +276,15 @@ export const createSwipe: ServerHandler = async (ctx, { body }) => {
       )
     : undefined;
 
+  // «Хочу» из меню карточки в не-главный вишлист (§5.5): явный вишлист
+  // — не тот, куда летят «Хочу» из ленты.
+  if (target && input.wishlistId) {
+    const main = await resolveList(ctx.tx, row);
+    if (main.id !== target.id) {
+      await reachStep(ctx.tx, user.id, "deck_menu_to_list", at.getTime());
+    }
+  }
+
   const share = await checkShareUnlock(ctx.tx, user.id, at);
   if (wishlistItemId) {
     await checkSantaMemberWishlist(ctx.tx, user.id, at.getTime());

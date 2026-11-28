@@ -4,23 +4,34 @@ import type { Activity, Product } from "../../catalog/types";
 import type { PlanFilters, PlanSession } from "../../plans/types";
 import type { SantaGame } from "../../santa/types";
 import type { User } from "../../users/types";
-import type { ProductSwipe, WishlistItem } from "../../wishlist/types";
+import type {
+  ProductSwipe,
+  Wishlist,
+  WishlistItem,
+} from "../../wishlist/types";
 import { likeChance } from "../bots/plans";
 import type { Db } from "../db";
 import { ApiError, notFound } from "../errors";
 import { matchesAudience } from "../feed";
 import { matchesPlanFilters } from "../handlers/activities";
 import { type Random, createSeededRandom } from "../random";
-import { DEMO_USER_ID } from "../seed";
+import {
+  DEMO_BIRTHDAY_LIST_ID,
+  DEMO_USER_ID,
+  NURAI_ID,
+  NURAI_NEW_YEAR_LIST_ID,
+} from "../seed";
 import { computeTaste } from "../taste";
-import { defaultListOf, ensureLists } from "../wishlists";
+import { defaultListOf, ensureLists, listIdIn } from "../wishlists";
 
 // Сценарий «Новый год» (TASKS T19, кнопка в демо-панели — DESIGN.md §8.10):
-// поверх свежего сида — всё, что нужно для показа за 7 минут. Айгерим с
-// вишлистом из 7 желаний к Новому году, у Нурай ДР через 5 дней (это уже
-// делает сид — от часов демо), план «Новогодние каникулы» «До даты», где
-// двое ботов уже досвайпали, и Тайный Санта «Офис, Новый год» на 6
-// человек, готовый к жеребьёвке.
+// поверх свежего сида — всё, что нужно для показа за 7 минут. У Айгерим
+// три вишлиста (spec-multi-wishlists §5.6): главный «Новый год» из 5
+// желаний, «Общий» с двумя и «День рождения» из сида. У Нурай ДР через 5
+// дней и тоже два вишлиста — «Общий» и «Новый год» (это уже делает сид —
+// от часов демо). План «Новогодние каникулы» «До даты», где двое ботов уже
+// досвайпали, и Тайный Санта «Офис, Новый год» на 6 человек, готовый к
+// жеребьёвке: Айгерим и Нурай играют со своим «Новым годом».
 //
 // Случайность — своя, с фиксированным сидом: сценарий одинаковый при каждой
 // загрузке, и по DEMO.md можно говорить заранее, что увидят на экране.
@@ -29,8 +40,11 @@ const DAY = 24 * 60 * 60 * 1000;
 
 export const NEW_YEAR_PLAN_ID = "pl_new_year";
 export const NEW_YEAR_SANTA_ID = "sg_new_year";
+export const NEW_YEAR_LIST_ID = "wl_new_year_aigerim";
 
 const WISH_COUNT = 7;
+// Сколько из них — в «Новом годе» (spec §5.6: 4–6), остальное — в «Общем».
+const NEW_YEAR_WISH_COUNT = 5;
 const TOP_COUNT = 2;
 const WISH_NOTE = "Давно хочу такое";
 const WISH_MESSAGE = "С наступающим! Буду рада любому подарку из списка";
@@ -86,16 +100,34 @@ const requireUserIn = (db: Db, id: string): User => {
   return user;
 };
 
-// Вишлист Айгерим: 7 желаний из сида (не хватит — добираем популярным из
-// каталога), два «Очень хочу», одно с заметкой, одно с выбранным вариантом.
+// Вишлисты Айгерим: 7 желаний из «Общего» сида (не хватит — добираем
+// популярным из каталога). Первые 5 — в «Новом годе»: два «Очень хочу»,
+// одно с заметкой, одно с выбранным вариантом; ещё 2 — в «Общем».
+// «День рождения» из сида остаётся как есть. Возвращает id «Нового года».
 const buildWishlist = (db: Db, { now, products }: ScenarioInput) => {
   const owner = requireUserIn(db, DEMO_USER_ID);
   const byId = new Map(products.map((product) => [product.id, product]));
+  const lists = ensureLists(db, DEMO_USER_ID);
+  const birthdayItems = (db.wishlistItems[DEMO_USER_ID] ?? []).filter(
+    (item) => listIdIn(lists, item) === DEMO_BIRTHDAY_LIST_ID,
+  );
+  const birthdayProducts = new Set(
+    birthdayItems.flatMap((item) =>
+      item.source.kind === "product" ? [item.source.productId] : [],
+    ),
+  );
   const seeded = (db.wishlistItems[DEMO_USER_ID] ?? []).flatMap((item) =>
-    item.source.kind === "product" ? [item.source.productId] : [],
+    item.source.kind === "product" &&
+    !birthdayProducts.has(item.source.productId)
+      ? [item.source.productId]
+      : [],
   );
   const suitable = products
-    .filter((product) => matchesAudience(product, owner.audience))
+    .filter(
+      (product) =>
+        matchesAudience(product, owner.audience) &&
+        !birthdayProducts.has(product.id),
+    )
     .sort((a, b) => b.popularity - a.popularity);
   const ids = [...new Set(seeded)].filter((id) => byId.has(id));
   for (const product of suitable) {
@@ -103,20 +135,61 @@ const buildWishlist = (db: Db, { now, products }: ScenarioInput) => {
     if (!ids.includes(product.id)) ids.push(product.id);
   }
   ids.splice(WISH_COUNT);
-  // Желание с вариантом — показать «Цвет: …» в карточке. В сиде такого
-  // может не оказаться — тогда последнее меняем на товар с вариантами.
-  if (!ids.some((id) => hasVariants(byId.get(id)))) {
-    const withVariants = suitable.find(
-      (product) => hasVariants(product) && !ids.includes(product.id),
+  const newYearCount = Math.min(NEW_YEAR_WISH_COUNT, ids.length);
+  // Желание с вариантом — показать «Цвет: …» в карточке «Нового года». Есть
+  // среди остальных — меняем местами с последним в «Новом годе», нет —
+  // последнее в «Новом годе» меняем на товар с вариантами.
+  const lastNewYear = newYearCount - 1;
+  const swapped = ids[lastNewYear];
+  if (
+    swapped &&
+    !ids.slice(0, newYearCount).some((id) => hasVariants(byId.get(id)))
+  ) {
+    const later = ids.findIndex(
+      (id, index) => index >= newYearCount && hasVariants(byId.get(id)),
     );
-    if (withVariants && ids.length > 0) ids[ids.length - 1] = withVariants.id;
+    const laterId = ids[later];
+    if (laterId) {
+      ids[lastNewYear] = laterId;
+      ids[later] = swapped;
+    } else {
+      const withVariants = suitable.find(
+        (product) => hasVariants(product) && !ids.includes(product.id),
+      );
+      if (withVariants) ids[lastNewYear] = withVariants.id;
+    }
   }
-  const variantIndex = ids.findIndex((id) => hasVariants(byId.get(id)));
+  const variantIndex = ids
+    .slice(0, newYearCount)
+    .findIndex((id) => hasVariants(byId.get(id)));
   // Заметка — не на «Очень хочу» и не на желании с вариантом.
   const noteIndex = [2, 3, 4].find((index) => index !== variantIndex) ?? 2;
 
+  const general = defaultListOf(lists);
+  const year = new Date(now).getFullYear();
+  const newYear: Wishlist = {
+    id: NEW_YEAR_LIST_ID,
+    ownerId: DEMO_USER_ID,
+    name: "Новый год",
+    isDefault: false,
+    occasion: { kind: "new_year", date: `${year}-12-31` },
+    message: WISH_MESSAGE,
+    createdAt: new Date(now - 15 * DAY).toISOString(),
+  };
+  // Повод и сообщение живут в вишлисте (spec §2.1): к Новому году собран
+  // отдельный, «Общий» — без повода.
+  delete general.occasion;
+  delete general.message;
+  db.wishlists[DEMO_USER_ID] = [
+    ...lists.filter((list) => list.id !== NEW_YEAR_LIST_ID),
+    newYear,
+  ];
+  // Главный — «Новый год»: «Хочу» из ленты летят туда (плашка над колодой).
+  db.activeWishlist[DEMO_USER_ID] = NEW_YEAR_LIST_ID;
+
   const items: WishlistItem[] = ids.map((productId, index) => {
     const product = byId.get(productId);
+    const inNewYear = index < newYearCount;
     const variantChoice =
       index === variantIndex && product ? firstOptions(product) : undefined;
     return {
@@ -124,17 +197,22 @@ const buildWishlist = (db: Db, { now, products }: ScenarioInput) => {
       ownerId: DEMO_USER_ID,
       source: { kind: "product", productId },
       priority: index < TOP_COUNT ? "top" : "normal",
-      order: index,
+      order: inNewYear ? index : index - newYearCount,
       ...(variantChoice ? { variantChoice } : {}),
       ...(index === noteIndex ? { note: WISH_NOTE } : {}),
       status: "active",
       addedAt: new Date(now - (14 - index) * DAY).toISOString(),
+      wishlistId: inNewYear ? newYear.id : general.id,
     };
   });
-  db.wishlistItems[DEMO_USER_ID] = items;
+  db.wishlistItems[DEMO_USER_ID] = [...items, ...birthdayItems];
 
-  // Свайпы — ровно под вишлист: желание, убранное из сида, не должно
-  // оставлять «Хочу» без карточки.
+  // Свайпы — ровно под вишлисты: желание, убранное из сида, не должно
+  // оставлять «Хочу» без карточки. «Хочу» «Дня рождения» — из сида.
+  const birthdaySwipes = db.productSwipes.filter(
+    (swipe) =>
+      swipe.userId === DEMO_USER_ID && birthdayProducts.has(swipe.productId),
+  );
   const swipes: ProductSwipe[] = items.map((item, index) => ({
     id: `sw_ny_${index}`,
     userId: DEMO_USER_ID,
@@ -142,31 +220,27 @@ const buildWishlist = (db: Db, { now, products }: ScenarioInput) => {
     decision: item.priority === "top" ? "superlike" : "like",
     context: { kind: "self" },
     ...(item.variantChoice ? { variantChoice: item.variantChoice } : {}),
+    ...(item.wishlistId ? { wishlistId: item.wishlistId } : {}),
     at: item.addedAt,
   }));
   db.productSwipes = [
     ...db.productSwipes.filter((swipe) => swipe.userId !== DEMO_USER_ID),
     ...swipes,
+    ...birthdaySwipes,
   ];
   // Вкус — по новым свайпам: «Похоже, тебе нравится» в профиле Айгерим
-  // должно совпадать с её вишлистом.
-  const taste = computeTaste(swipes, byId);
+  // должно совпадать с её вишлистами.
+  const taste = computeTaste([...swipes, ...birthdaySwipes], byId);
   if (taste) owner.taste = taste;
   else delete owner.taste;
 
-  const year = new Date(now).getFullYear();
   db.wishlistMeta[DEMO_USER_ID] = {
     ownerId: DEMO_USER_ID,
     hideReservationCount: false,
     // Отправить вишлист можно сразу — 7 «Хочу» уже есть.
     shareUnlockedAt: items[0]?.addedAt ?? new Date(now).toISOString(),
-    occasion: { kind: "new_year", date: `${year}-12-31` },
-    message: WISH_MESSAGE,
   };
-  // Повод и сообщение живут в вишлисте (spec-multi-wishlists §2.1).
-  const list = defaultListOf(ensureLists(db, DEMO_USER_ID));
-  list.occasion = { kind: "new_year", date: `${year}-12-31` };
-  list.message = WISH_MESSAGE;
+  return newYear.id;
 };
 
 // Зимние занятия: без сезона (круглый год) или с зимой.
@@ -284,11 +358,30 @@ const buildPlan = (
   };
 };
 
-// Вишлисты участников Санты: в сиде у кого-то почти всё дороже бюджета
-// (у Азамата — техника). Добираем желаниями в бюджете на место последних
-// обычных «дороже бюджета» — по интересам и популярности, без случая.
-// «Очень хочу» не трогаем. id желаний и свайпов остаются прежними.
-const fitSantaWishlists = (db: Db, { products }: ScenarioInput) => {
+// Вишлисты в игре (spec §2.9): Айгерим — её «Новый год», Нурай — свой
+// «Новый год» из сида (если он есть). Остальные — «Общий».
+const santaChoicesOf = (db: Db, newYearListId: string) => {
+  const choices: Record<string, string> = { [DEMO_USER_ID]: newYearListId };
+  if (
+    (db.wishlists[NURAI_ID] ?? []).some(
+      (list) => list.id === NURAI_NEW_YEAR_LIST_ID,
+    )
+  ) {
+    choices[NURAI_ID] = NURAI_NEW_YEAR_LIST_ID;
+  }
+  return choices;
+};
+
+// Вишлисты участников Санты — тот, что выбран в игре: в сиде у кого-то
+// почти всё дороже бюджета (у Азамата — техника). Добираем желаниями в
+// бюджете на место последних обычных «дороже бюджета» — по интересам и
+// популярности, без случая; не хватит мест — новыми желаниями в конец.
+// «Очень хочу» не трогаем. «Хочу» — ровно под желания бота.
+const fitSantaWishlists = (
+  db: Db,
+  { products }: ScenarioInput,
+  choices: Record<string, string>,
+) => {
   const byId = new Map(products.map((product) => [product.id, product]));
   const priceOf = (item: WishlistItem) =>
     item.source.kind === "product"
@@ -298,28 +391,35 @@ const fitSantaWishlists = (db: Db, { products }: ScenarioInput) => {
     const price = priceOf(item);
     return price !== undefined && price <= SANTA_BUDGET;
   };
+  const productOf = (item: WishlistItem) =>
+    item.source.kind === "product" ? [item.source.productId] : [];
 
   for (const id of SANTA_BOTS) {
     const bot = requireUserIn(db, id);
-    const items = db.wishlistItems[id] ?? [];
+    const lists = ensureLists(db, id);
+    const list =
+      lists.find((entry) => entry.id === choices[id]) ?? defaultListOf(lists);
+    const inList = (item: WishlistItem) => listIdIn(lists, item) === list.id;
+    const items = [...(db.wishlistItems[id] ?? [])];
     let missing =
       SANTA_MIN_IN_BUDGET -
-      items.filter((item) => item.status === "active" && inBudget(item)).length;
+      items.filter(
+        (item) => inList(item) && item.status === "active" && inBudget(item),
+      ).length;
     if (missing <= 0) continue;
-    const taken = new Set(
-      items.flatMap((item) =>
-        item.source.kind === "product" ? [item.source.productId] : [],
-      ),
-    );
+    const inThisList = new Set(items.filter(inList).flatMap(productOf));
+    const owned = new Set(items.flatMap(productOf));
+    // Сначала то, чего у бота ещё нет ни в одном вишлисте.
     const candidates = products
       .filter(
         (product) =>
           product.priceMin <= SANTA_BUDGET &&
-          !taken.has(product.id) &&
+          !inThisList.has(product.id) &&
           matchesAudience(product, bot.audience),
       )
       .map((product) => ({
         product,
+        copy: owned.has(product.id),
         score:
           2 *
             product.interests.filter((interest) =>
@@ -327,13 +427,12 @@ const fitSantaWishlists = (db: Db, { products }: ScenarioInput) => {
             ).length +
           product.popularity,
       }))
-      .sort((a, b) => b.score - a.score)
+      .sort((a, b) => Number(a.copy) - Number(b.copy) || b.score - a.score)
       .map(({ product }) => product);
     for (let index = items.length - 1; index >= 0 && missing > 0; index -= 1) {
       const item = items[index];
-      if (!item || item.status !== "active" || item.priority === "top") {
-        continue;
-      }
+      if (!item || !inList(item) || item.status !== "active") continue;
+      if (item.priority === "top") continue;
       if (inBudget(item) || item.source.kind !== "product") continue;
       const product = candidates.shift();
       if (!product) break;
@@ -349,16 +448,76 @@ const fitSantaWishlists = (db: Db, { products }: ScenarioInput) => {
             ? variantChoice
             : undefined,
       };
-      const previous = item.source.productId;
-      db.productSwipes = db.productSwipes.map((swipe) =>
-        swipe.userId === id && swipe.productId === previous
-          ? { ...swipe, productId: product.id }
-          : swipe,
-      );
+      missing -= 1;
+    }
+    const orders = items.filter(inList).map((item) => item.order);
+    let order = orders.length > 0 ? Math.max(...orders) + 1 : 0;
+    while (missing > 0) {
+      const product = candidates.shift();
+      if (!product) break;
+      items.push({
+        id: `wi_ny_${id}_${order}`,
+        ownerId: id,
+        source: { kind: "product", productId: product.id },
+        priority: "normal",
+        order,
+        status: "active",
+        addedAt: list.createdAt,
+        wishlistId: list.id,
+      });
+      order += 1;
       missing -= 1;
     }
     db.wishlistItems[id] = items;
+    syncSwipes(db, id, items, lists);
   }
+};
+
+// «Хочу» бота — ровно под его желания: у заменённого товара «Хочу» уходит
+// (если его нет в другом вишлисте), у нового — появляется. id прежних
+// свайпов остаются.
+const syncSwipes = (
+  db: Db,
+  botId: string,
+  items: WishlistItem[],
+  lists: readonly Wishlist[],
+) => {
+  const wanted = new Map<string, WishlistItem>();
+  for (const item of items) {
+    if (item.source.kind !== "product") continue;
+    if (!wanted.has(item.source.productId)) {
+      wanted.set(item.source.productId, item);
+    }
+  }
+  const kept = db.productSwipes.filter(
+    (swipe) =>
+      swipe.userId !== botId ||
+      swipe.context.kind !== "self" ||
+      wanted.has(swipe.productId),
+  );
+  const swiped = new Set(
+    kept
+      .filter(
+        (swipe) => swipe.userId === botId && swipe.context.kind === "self",
+      )
+      .map((swipe) => swipe.productId),
+  );
+  const general = defaultListOf(lists).id;
+  for (const [productId, item] of wanted) {
+    if (swiped.has(productId)) continue;
+    const listId = listIdIn(lists, item);
+    kept.push({
+      id: `sw_ny_${botId}_${productId}`,
+      userId: botId,
+      productId,
+      decision: item.priority === "top" ? "superlike" : "like",
+      context: { kind: "self" },
+      ...(item.variantChoice ? { variantChoice: item.variantChoice } : {}),
+      ...(listId === general ? {} : { wishlistId: listId }),
+      at: item.addedAt,
+    });
+  }
+  db.productSwipes = kept;
 };
 
 // Обмен — 27 декабря этого года, а если он уже прошёл — следующего.
@@ -379,7 +538,11 @@ const eveningIn = (now: number, days: number) => {
   return date.toISOString();
 };
 
-const buildSanta = (db: Db, { now }: ScenarioInput): SantaGame => {
+const buildSanta = (
+  db: Db,
+  { now }: ScenarioInput,
+  memberWishlists: Record<string, string>,
+): SantaGame => {
   for (const id of SANTA_BOTS) requireUserIn(db, id);
   return {
     id: NEW_YEAR_SANTA_ID,
@@ -395,6 +558,7 @@ const buildSanta = (db: Db, { now }: ScenarioInput): SantaGame => {
     openedIds: [],
     boughtIds: [],
     removedIds: [],
+    memberWishlists,
     createdAt: new Date(now - 2 * DAY).toISOString(),
   };
 };
@@ -407,11 +571,12 @@ export const applyNewYearScenario = (
 ): NewYearScenarioIds => {
   const random = createSeededRandom("swipeit-new-year");
   requireUserIn(db, DEMO_USER_ID).isBot = false;
-  buildWishlist(db, input);
+  const newYearListId = buildWishlist(db, input);
   const plan = buildPlan(db, input, random);
   db.plans[plan.id] = plan;
-  fitSantaWishlists(db, input);
-  const game = buildSanta(db, input);
+  const memberWishlists = santaChoicesOf(db, newYearListId);
+  fitSantaWishlists(db, input, memberWishlists);
+  const game = buildSanta(db, input, memberWishlists);
   db.santaGames[game.id] = game;
   return { planId: plan.id, santaId: game.id };
 };

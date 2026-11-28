@@ -382,4 +382,66 @@ describe.each(CLIENTS)("вишлист по ссылке — %s", (_name, create
     expect(still).toMatchObject({ byLink: true, itemKey: productId(5) });
     expect(still).not.toHaveProperty("wishlistUrl");
   });
+
+  it("«Я дарю»: вишлист строки — только тот, что можно открыть; не-друг по ссылке «Дня рождения» не узнаёт другие", async () => {
+    const { owner, birthday, common } = await dana();
+    const secret = await api.call<Wishlist>(owner, "POST", "/wishlists", {
+      name: "Сюрприз себе",
+      occasion: { kind: "march_8" },
+    });
+    await like(owner, 7, secret.id);
+    const movingId = await like(owner, 8, birthday.id);
+    const shared = await share(owner, birthday.id);
+    const { guest, opened } = await guestOpens(shared);
+    await reserve(guest, owner.id, productId(5), opened.share);
+    await reserve(guest, owner.id, productId(8), opened.share);
+    const mineOf = (who: Caller) =>
+      api.call<MyReservation[]>(who, "GET", "/me/reservations");
+    const rowOf = (rows: MyReservation[], index: number) =>
+      rows.find((row) => row.itemKey === productId(index));
+
+    const before = await mineOf(guest);
+    for (const index of [5, 8]) {
+      expect(rowOf(before, index)).toMatchObject({
+        byLink: true,
+        wishlistId: birthday.id,
+        listName: "День рождения",
+      });
+    }
+
+    // Подарок переехал в «Сюрприз себе»: его название и id гостю не уходят.
+    // Сервер смотрит живой вишлист — строки без вишлиста; мок — снимок
+    // ссылки, где подарок ещё есть: тот же «День рождения».
+    await api.call(owner, "POST", `/wishlist/items/${movingId}/move`, {
+      wishlistId: secret.id,
+    });
+    const after = await mineOf(guest);
+    expect(JSON.stringify(after)).not.toContain("Сюрприз себе");
+    expect(JSON.stringify(after)).not.toContain(secret.id);
+    expect(JSON.stringify(after)).not.toContain(common);
+    // И повода «Сюрприза себе» тоже: он — содержимое чужого гостю вишлиста.
+    expect(JSON.stringify(after)).not.toContain("march_8");
+    expect([undefined, birthday.id]).toContain(rowOf(after, 8)?.wishlistId);
+
+    // Друг без ссылки — непустой вишлист с этим подарком; у «Общего» —
+    // id без названия.
+    const friend = await person({ name: "Нурай" });
+    await api.befriend(friend, owner);
+    for (const index of [0, 6, 7]) {
+      await reserve(friend, owner.id, productId(index));
+    }
+    const rows = await mineOf(friend);
+    expect(rowOf(rows, 6)).toMatchObject({
+      wishlistId: birthday.id,
+      listName: "День рождения",
+    });
+    expect(rowOf(rows, 7)).toMatchObject({
+      wishlistId: secret.id,
+      listName: "Сюрприз себе",
+      occasion: { kind: "march_8" },
+    });
+    expect(rowOf(rows, 0)).toMatchObject({ wishlistId: common });
+    expect(rowOf(rows, 0)).not.toHaveProperty("listName");
+    for (const row of rows) expect(row).not.toHaveProperty("wishlistUrl");
+  });
 });

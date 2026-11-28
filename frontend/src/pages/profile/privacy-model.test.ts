@@ -37,12 +37,43 @@ describe("privacyText", () => {
     );
   });
 
-  it("тексты без рода: ни «ввёл», ни «отметил», ни «отправил»", () => {
-    const texts = [
-      privacyText("remote", { telegram: true }),
-      privacyText("local", { telegram: false }),
-      privacyText("lan", { telegram: false }),
+  it("несколько вишлистов (spec §5.6): строки про ссылку на один вишлист, профиль и Санту — только с флагом", () => {
+    const lists = [
+      "Вишлистов может быть несколько. По ссылке друг видит только тот, на который она ведёт.",
+      "Друзья видят в твоём профиле вишлисты, где есть желания.",
+      "Тайный Санта видит вишлист, выбранный тобой в игре.",
     ];
-    expect(JSON.stringify(texts)).not.toMatch(/ввёл|отметил|отправил/);
+    const remote = privacyText("remote", {
+      multiWishlists: true,
+      telegram: false,
+    });
+    if (remote.kind !== "remote") throw new Error("ждали remote");
+    // Сразу после строки о вишлисте.
+    expect(remote.items.slice(2, 6)).toEqual([
+      "Вишлист, заметки и фото своих желаний.",
+      ...lists,
+    ]);
+    expect(remote.items).toHaveLength(9);
+    for (const mode of ["local", "lan"] as const) {
+      const demo = privacyText(mode, { multiWishlists: true, telegram: false });
+      if (demo.kind !== "demo") throw new Error("ждали demo");
+      expect(demo.items).toEqual(lists);
+      expect(demo.text).toContain("лежит в самой ссылке");
+    }
+    // Флаг выключен — как раньше.
+    const off = privacyText("local", {
+      multiWishlists: false,
+      telegram: false,
+    });
+    expect(off).not.toHaveProperty("items");
+  });
+
+  it("тексты без рода: ни «ввёл», ни «отметил», ни «отправил», ни «выбрал»", () => {
+    const texts = [true, false].flatMap((multiWishlists) => [
+      privacyText("remote", { multiWishlists, telegram: true }),
+      privacyText("local", { multiWishlists, telegram: false }),
+      privacyText("lan", { multiWishlists, telegram: false }),
+    ]);
+    expect(JSON.stringify(texts)).not.toMatch(/ввёл|отметил|отправил|выбрал/);
   });
 });

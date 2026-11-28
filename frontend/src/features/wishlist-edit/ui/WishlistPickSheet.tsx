@@ -2,19 +2,16 @@
 
 import { useState } from "react";
 
-import { Plus, Tag } from "lucide-react";
+import { Plus } from "lucide-react";
 
-import { imageForChoice, useProduct } from "@/entities/product";
 import {
+  ListCover,
   type Wishlist,
-  type WishlistCover,
   type WishlistItem,
   useActiveWishlist,
   useWishlistsItems,
 } from "@/entities/wishlist";
 
-import { withBasePath } from "@/shared/lib/base-path";
-import { useCustomImageUrl } from "@/shared/lib/dom";
 import { cn } from "@/shared/lib/utils";
 import { BottomSheet } from "@/shared/ui";
 
@@ -32,32 +29,6 @@ export type WishlistPick = {
 
 // Шторка уезжает 220 мс (DESIGN.md §6 sheet) — следующая после неё.
 const SHEET_EXIT_MS = 230;
-
-// Обложка строки 40 px: первое фото вишлиста, иначе пустая бирка.
-const ListCover = ({ cover }: { cover?: WishlistCover }) => {
-  const { data: product } = useProduct(cover?.productId);
-  const customImage = useCustomImageUrl(cover?.imageKey);
-  const image = product ? imageForChoice(product) : undefined;
-  const src = cover?.productId
-    ? image
-      ? withBasePath(image.src)
-      : null
-    : customImage;
-  return (
-    <span className="bg-paper-2 grid size-10 flex-none place-items-center overflow-hidden rounded-[10px]">
-      {src ? (
-        <img src={src} alt="" className="size-full object-cover" />
-      ) : (
-        <Tag
-          aria-hidden
-          size={18}
-          strokeWidth={1.75}
-          className="text-ink-soft"
-        />
-      )}
-    </span>
-  );
-};
 
 // «Переместить в…» / «Скопировать в…» (spec-multi-wishlists §4.2): другие
 // вишлисты с обложкой и числом, где подарок уже есть — «Уже есть»; последней

@@ -9,37 +9,91 @@ import { Gift, X } from "lucide-react";
 import { useProducts } from "@/entities/product";
 import {
   type SantaNudge,
+  santaNudgeHref,
+  santaNudgeListId,
   santaWishlistNudge,
   useSantaGames,
 } from "@/entities/santa-game";
-import { useMyWishlist } from "@/entities/wishlist";
+import {
+  type WishlistItem,
+  useActiveWishlist,
+  useMyWishlist,
+  useWishlistsItems,
+} from "@/entities/wishlist";
 
 import { ROUTES } from "@/shared/config";
 import { formatPrice } from "@/shared/lib/format";
 import { useSessionStore } from "@/shared/store";
 import { Chip, IconButton, toast } from "@/shared/ui";
 
-// Моя игра Санты, где мне мало желаний в бюджете (auto-tasks-pm-3 R06).
-export const useSantaNudge = (): null | SantaNudge => {
+type NudgeState = {
+  // Данные ещё не пришли (игры, ряд, желания выбранных вишлистов): плашку не
+  // показываем, а тост «увидит эти желания» не путает загрузку с «хватает».
+  loading: boolean;
+  nudge: null | SantaNudge;
+};
+
+const activeOf = (items: readonly WishlistItem[] | undefined) =>
+  (items ?? []).filter((item) => item.status === "active");
+
+// Моя игра Санты, где мне мало желаний в бюджете (auto-tasks-pm-3 R06), —
+// по вишлисту, выбранному для этой игры (spec-multi-wishlists §2.9): так же
+// считает сервер. Один вишлист — главный, как раньше. Желания — те же
+// запросы, что у чипов «Моего вишлиста» (кэш общий, свайп его обновляет).
+const useSantaNudgeState = (): NudgeState => {
   const meId = useSessionStore((state) => state.activeUserId);
   const games = useSantaGames();
+  const lists = useActiveWishlist();
   const wishlist = useMyWishlist();
-  const active = (wishlist.data?.items ?? []).filter(
-    (item) => item.status === "active",
+  const chosenIds = lists.hasMany
+    ? [
+        ...new Set(
+          (games.data ?? []).flatMap((summary) => {
+            if (!meId || !summary.game.participantIds.includes(meId)) return [];
+            const id = santaNudgeListId(summary, lists.lists);
+            return id ? [id] : [];
+          }),
+        ),
+      ]
+    : [];
+  const chosenItems = useWishlistsItems(chosenIds, chosenIds.length > 0);
+  const itemsOf = (listId: string | undefined) =>
+    listId ? chosenItems.get(listId) : wishlist.data?.items;
+  const active = [undefined, ...chosenIds].flatMap((id) =>
+    activeOf(itemsOf(id)),
   );
-  const products = useProducts(
-    active.flatMap((item) =>
-      item.source.kind === "product" ? [item.source.productId] : [],
+  const products = useProducts([
+    ...new Set(
+      active.flatMap((item) =>
+        item.source.kind === "product" ? [item.source.productId] : [],
+      ),
     ),
-  );
-  if (!games.data || !wishlist.data) return null;
-  const prices = active.map((item) =>
-    item.source.kind === "product"
-      ? (products.get(item.source.productId)?.priceMin ?? null)
-      : (item.source.custom.priceMin ?? item.source.custom.priceMax ?? null),
-  );
-  return santaWishlistNudge(games.data, meId, prices);
+  ]);
+  if (
+    !games.data ||
+    !wishlist.data ||
+    !lists.isLoaded ||
+    chosenIds.some((id) => !chosenItems.get(id))
+  ) {
+    return { loading: true, nudge: null };
+  }
+  const nudge = santaWishlistNudge(games.data, meId, {
+    activeId: lists.activeId,
+    lists: lists.lists,
+    pricesOf: (listId) =>
+      activeOf(itemsOf(listId)).map((item) =>
+        item.source.kind === "product"
+          ? (products.get(item.source.productId)?.priceMin ?? null)
+          : (item.source.custom.priceMin ??
+            item.source.custom.priceMax ??
+            null),
+      ),
+  });
+  return { loading: false, nudge };
 };
+
+export const useSantaNudge = (): null | SantaNudge =>
+  useSantaNudgeState().nudge;
 
 const HIDDEN_KEY = "swipeit:santa-nudge-hidden";
 // Игры, где полный текст плашки уже показали сам (первый показ, Y03).
@@ -98,7 +152,7 @@ export const useSantaNudgeBanner = ({
   onBudget,
 }: Options): SantaNudgeBannerApi => {
   const router = useRouter();
-  const nudge = useSantaNudge();
+  const { loading, nudge } = useSantaNudgeState();
   const fullId = useId();
   const [hidden, setHidden] = useState<null | string>(() =>
     typeof window === "undefined" ? null : readHidden(),
@@ -144,6 +198,7 @@ export const useSantaNudgeBanner = ({
   // на 360 px «Вернуться к игре» съедала строку, и он обрезался (Y03).
   const last = useRef<null | SantaNudge>(null);
   useEffect(() => {
+    if (loading) return;
     const was = last.current;
     last.current = nudge;
     if (was && !nudge) {
@@ -154,7 +209,7 @@ export const useSantaNudgeBanner = ({
         },
       });
     }
-  }, [nudge, router]);
+  }, [loading, nudge, router]);
 
   const collapse = () => {
     if (collapsed) return;
@@ -167,6 +222,10 @@ export const useSantaNudgeBanner = ({
   }
 
   const budget = formatPrice(nudge.budget);
+  // Санта видит не главный вишлист (spec-multi-wishlists §2.9): «Хочу» из
+  // ленты туда не попадут — вместо чипа бюджета «Собрать вишлист» ведёт в
+  // выбранный.
+  const chosen = nudge.list;
   // Фильтр уже не дороже бюджета игры — чип продублировал бы пилюлю
   // «до 2 000 сом ×» под плашкой.
   const budgetOn = budgetMax !== null && budgetMax <= nudge.budget;
@@ -221,16 +280,28 @@ export const useSantaNudgeBanner = ({
             <span className="truncate">{nudge.title}</span>
             <span className="flex-none">»:</span>
           </span>
-          {budgetOn && <span className="flex-none">до {budget}</span>}
+          {budgetOn && !chosen && (
+            <span className="flex-none">до {budget}</span>
+          )}
         </button>
-        {!budgetOn && (
+        {chosen ? (
           <Chip
             className="h-8"
-            aria-label={`Показать подарки до ${budget}`}
-            onClick={() => onBudget(nudge.budget)}
+            aria-label={`Собрать вишлист „${chosen.name}“ для Санты`}
+            onClick={() => router.push(santaNudgeHref(nudge))}
           >
-            до {budget}
+            Собрать вишлист
           </Chip>
+        ) : (
+          !budgetOn && (
+            <Chip
+              className="h-8"
+              aria-label={`Показать подарки до ${budget}`}
+              onClick={() => onBudget(nudge.budget)}
+            >
+              до {budget}
+            </Chip>
+          )
         )}
         <button
           type="button"
@@ -247,8 +318,10 @@ export const useSantaNudgeBanner = ({
         hidden={!fullShown}
         className="paper rounded-paper shadow-paper text-caption text-ink absolute inset-x-0 top-full mt-1.5 px-4 py-3"
       >
-        Для Тайного Санты «{nudge.title}»: бюджет до {budget}. Твой Санта увидит
-        то, что ты отметишь «Хочу»
+        Для Тайного Санты «{nudge.title}»: бюджет до {budget}.{" "}
+        {chosen
+          ? `Твой Санта увидит вишлист „${chosen.name}“`
+          : "Твой Санта увидит то, что ты отметишь «Хочу»"}
       </p>
     </div>
   );

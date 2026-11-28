@@ -12,14 +12,13 @@ import {
 } from "lucide-react";
 
 import { type Product, imageForChoice } from "@/entities/product";
-import type { WishlistSummary } from "@/entities/wishlist";
+import { ListCover, type WishlistSummary } from "@/entities/wishlist";
 
 import { withBasePath } from "@/shared/lib/base-path";
 import { pluralize } from "@/shared/lib/format";
 import { BottomSheet } from "@/shared/ui";
 
 import type { CardMenu } from "../model";
-import { ListCover } from "./ListCover";
 
 const WISHES = ["желание", "желания", "желаний"] as const;
 

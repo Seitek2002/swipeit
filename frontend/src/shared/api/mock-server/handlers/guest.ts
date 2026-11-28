@@ -21,6 +21,7 @@ import {
   findOwnWishlist,
   guestListName,
   pickFriendWishlist,
+  reservationListOf,
   showListName,
   wishlistDeleted,
   wishlistNotFound,
@@ -673,19 +674,43 @@ export const getMyReservations: Handler = async (ctx, { query }) => {
         { ownerId: owner.id, itemKey: reservation.itemKey, openedAt },
       );
       const wishlistUrl = back?.link;
-      // Повод — того вишлиста, куда ведёт строка, иначе того, где лежит
-      // желание.
-      // Снимок без id — «Общий».
       const lists = listsOf(db, owner.id);
       const fallback = defaultListFrom(db, owner.id);
-      const occasionList = back
+      // Снимок без id — «Общий».
+      const backList = back
         ? (lists.find((entry) => entry.id === back.meta.listId) ?? fallback)
-        : (lists.find((entry) => entry.id === item.wishlistId) ?? fallback);
-      const occasion = occasionOfList(db, owner.id, occasionList, now);
+        : null;
+      // «из вишлиста „День рождения“» (§3.5): открытая ссылка или у друга —
+      // его непустой вишлист с этим желанием; не-другу других не называем.
+      const friendLists = byLink
+        ? null
+        : friendListsOf(db, owner.id).map((entry) => ({
+            list: entry.list,
+            items: listItemsOf(db, lists, owner.id, entry.list),
+          }));
+      const from = reservationListOf({
+        back: backList,
+        friendLists,
+        itemKey: reservation.itemKey,
+      });
+      // Повод — того вишлиста, который строка называет; у друга без него —
+      // того, где лежит желание. Не-другу без ссылки с этим желанием повода
+      // нет: повод чужого ему вишлиста — тоже его содержимое.
+      const occasionList =
+        backList ??
+        friendLists?.find((entry) => entry.list.id === from?.wishlistId)
+          ?.list ??
+        (byLink
+          ? null
+          : (lists.find((entry) => entry.id === item.wishlistId) ?? fallback));
+      const occasion = occasionList
+        ? occasionOfList(db, owner.id, occasionList, now)
+        : undefined;
       list.push({
         ...base,
         ...(byLink ? { byLink } : {}),
         ...(wishlistUrl ? { wishlistUrl } : {}),
+        ...from,
         owner: {
           id: owner.id,
           name: owner.name ?? "",
@@ -715,6 +740,9 @@ export const getMyReservations: Handler = async (ctx, { query }) => {
       ...base,
       byLink: true,
       ...(external.link ? { wishlistUrl: external.link } : {}),
+      // Вишлист этой ссылки — его человек и открывал.
+      ...(external.meta.listId ? { wishlistId: external.meta.listId } : {}),
+      ...(external.meta.listName ? { listName: external.meta.listName } : {}),
       owner: {
         id: reservation.ownerId,
         name: external.owner.name,

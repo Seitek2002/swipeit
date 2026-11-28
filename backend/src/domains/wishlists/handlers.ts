@@ -37,7 +37,7 @@ import {
   wishlists,
 } from "../../db/schema";
 import { datesOf } from "../dates/handlers";
-import { checkSantaMemberWishlist } from "../funnel/steps";
+import { checkSantaMemberWishlist, reachStep } from "../funnel/steps";
 import { liveWishlistLinksOf, revokeWishlistLinks } from "../share/links";
 import { lockMe, readMe, rowToUser, type UserRow } from "../users/queries";
 import { itemsOf, listItemsOf } from "../wishlist/queries";
@@ -164,6 +164,8 @@ export const createWishlist: ServerHandler = async (ctx, { body }) => {
   );
   if (!created) throw new Error("Вишлист не записался");
   if (input.makeActive) await setActive(ctx.tx, row, created.id);
+  // Первый свой вишлист, кроме «Общего» (§5.5).
+  await reachStep(ctx.tx, me.id, "wishlist_list_created", now);
   changed(ctx);
   return rowToWishlist(created);
 };

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { type SantaView, SantaWishlistChoice } from "@/entities/santa-game";
-import { useActiveWishlist } from "@/entities/wishlist";
+import { ListCover, useActiveWishlist } from "@/entities/wishlist";
 
 import { isApiError, santaKeys, setSantaWishlist } from "@/shared/api";
 import { BottomSheet, toast } from "@/shared/ui";
@@ -82,6 +82,7 @@ export const OwnWishlist = ({ view, wishlist }: Props) => {
             budget={view.game.budget}
             disabled={change.isPending}
             onChange={(id) => change.mutate(id)}
+            renderCover={(list) => <ListCover cover={list.cover[0]} />}
           />
         </div>
       </BottomSheet>

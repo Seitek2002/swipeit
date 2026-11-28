@@ -178,7 +178,14 @@ describe("создание игры", () => {
     expect(view.game.drawAt).toBeUndefined();
     expect(view.game.id.startsWith("sg_")).toBe(true);
     expect(view.role).toBe("owner");
-    expect(view.me).toEqual({ envelope: "sealed", bought: false, ward: null });
+    // У Айгерим в сиде два вишлиста (spec-multi-wishlists §5.6): какой
+    // видит её Санта, знает только она — «Общий», в нём повод «Новый год».
+    expect(view.me).toEqual({
+      envelope: "sealed",
+      bought: false,
+      ward: null,
+      wishlist: { id: "wl_main_aigerim", name: "Общий" },
+    });
     expect(view.members.map((m) => [m.name, m.joined, m.hasWishlist])).toEqual([
       ["Айгерим", true, true],
       ["Азамат", false, true],
@@ -1029,6 +1036,30 @@ describe("боты в Санте", () => {
       expect(snapshot?.wishlistMeta[id]?.shareUnlockedAt).toBeTruthy();
     }
     expect(manual.tasks).toHaveLength(0);
+    engine.stop();
+  });
+
+  it("бот собирает вишлист в тот, что выбран в игре (spec-multi-wishlists §2.9)", async () => {
+    const [botId = ""] = WITHOUT_WISHLIST;
+    // Пустой «Новый год» у бота: при вступлении игра выберет его по
+    // названию — туда же лягут и собранные «Хочу».
+    const list = await call<{ id: string }>("POST", "/wishlists", botId, {
+      name: "Новый год",
+    });
+    const { engine, manual } = startBots();
+    const { game } = await createGame();
+    await tick();
+    await manual.runAll();
+    await manual.runAll();
+    const snapshot = db.snapshot();
+    expect(snapshot?.santaGames[game.id]?.memberWishlists?.[botId]).toBe(
+      list.id,
+    );
+    const items = snapshot?.wishlistItems[botId] ?? [];
+    expect(items.length).toBeGreaterThanOrEqual(5);
+    expect(items.every((item) => item.wishlistId === list.id)).toBe(true);
+    const ready = await call<SantaView>("GET", gamePath(game.id), DEMO_USER_ID);
+    expect(ready.members.find((m) => m.id === botId)?.hasWishlist).toBe(true);
     engine.stop();
   });
 

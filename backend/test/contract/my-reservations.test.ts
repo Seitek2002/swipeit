@@ -153,11 +153,16 @@ describe.each(CLIENTS)("«Я дарю» — %s", (_name, create) => {
     const fromCommon = rows.find((row) => row.itemKey === "p_0001");
     expect(fromBirthday).toMatchObject({
       wishlistUrl: back,
+      wishlistId: birthday.id,
+      listName: "День рождения",
       occasion: { kind: "birthday", date: "2026-12-05" },
     });
     expect(fromBirthday).not.toHaveProperty("byLink");
     // Подарок из «Общего» в отправленном вишлисте не лежит — к профилю.
     expect(fromCommon).not.toHaveProperty("wishlistUrl");
     expect(fromCommon).not.toHaveProperty("occasion");
+    // «Общий» другу открыть можно, но названия у него нет.
+    expect(fromCommon).toHaveProperty("wishlistId");
+    expect(fromCommon).not.toHaveProperty("listName");
   });
 });

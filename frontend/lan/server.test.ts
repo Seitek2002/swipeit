@@ -115,6 +115,78 @@ describe("LAN-сервер", () => {
     ).toBeGreaterThan(0);
   });
 
+  it("несколько вишлистов (spec-multi-wishlists L15): два телефона одного человека, главный общий, гость по ссылке — только свой вишлист", async () => {
+    const login = await api("POST", "/auth/demo");
+    const userId = (login.data as { id: string }).id;
+    // Второй телефон того же человека — тот же x-user-id и свой сокет.
+    const second = await connect();
+    type Lists = { activeId: string; lists: { id: string; name: string }[] };
+    const listsOn = async () =>
+      (await api("GET", "/wishlists", { userId })).data as Lists;
+    const { lists: before } = await listsOn();
+    const general = before.find((list) => list.name === "Общий");
+
+    // Вишлист, созданный на одном телефоне, — на другом.
+    const created = await api("POST", "/wishlists", {
+      userId,
+      body: { name: "Для дома" },
+    });
+    expect(created.status).toBe(200);
+    const listId = (created.data as { id: string }).id;
+    await waitFor(() =>
+      second.events.some(
+        (event) =>
+          event.type === "db:changed" && event.scope.includes("wishlist"),
+      ),
+    );
+    expect((await listsOn()).lists.map((list) => list.name)).toContain(
+      "Для дома",
+    );
+
+    // Главный общий: выбран на одном — «Хочу» с другого летят туда.
+    const activated = await api("POST", `/wishlists/${listId}/activate`, {
+      userId,
+    });
+    expect(activated.status).toBe(200);
+    expect((await listsOn()).activeId).toBe(listId);
+    const feed = await api("GET", "/catalog/feed?limit=3", { userId });
+    const [product] = (feed.data as { items: { id: string }[] }).items;
+    const swiped = await api("POST", "/swipes", {
+      userId,
+      body: {
+        productId: product?.id,
+        decision: "like",
+        context: { kind: "self" },
+      },
+    });
+    expect((swiped.data as { wishlistId?: string }).wishlistId).toBe(listId);
+
+    // Гость по ссылке «Для дома» видит только его, а не «Общий».
+    const shared = await api("POST", "/wishlist/share", {
+      userId,
+      body: { wishlistId: listId },
+    });
+    expect(shared.status).toBe(200);
+    const { url } = shared.data as { url: string };
+    const guest = await api("POST", "/users", { body: {} });
+    const opened = await api("POST", "/external-wishlists", {
+      userId: (guest.data as { id: string }).id,
+      body: { encoded: url.slice(url.indexOf("?d=") + 3) },
+    });
+    expect(opened.status).toBe(200);
+    const external = opened.data as {
+      items: { productId?: string }[];
+      meta: { listName?: string };
+    };
+    expect(external.items.map((item) => item.productId)).toEqual([product?.id]);
+    expect(external.meta.listName).toBe("Для дома");
+    const { items: generalItems } = (
+      await api("GET", `/wishlist?list=${general?.id ?? ""}`, { userId })
+    ).data as { items: { source: { productId?: string } }[] };
+    expect(generalItems.length).toBeGreaterThan(0);
+    second.socket.close();
+  });
+
   it("ошибки — HTTP-статус и { code, message }", async () => {
     const unknown = await api("GET", "/nope");
     expect(unknown.status).toBe(404);

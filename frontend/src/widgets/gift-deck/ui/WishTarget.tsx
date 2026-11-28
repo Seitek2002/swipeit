@@ -6,14 +6,17 @@ import { Check, ChevronDown, Heart, Plus } from "lucide-react";
 
 import { WishlistCreateSheet } from "@/features/wishlist-edit";
 
-import { useActivateWishlist, useActiveWishlist } from "@/entities/wishlist";
+import {
+  ListCover,
+  useActivateWishlist,
+  useActiveWishlist,
+} from "@/entities/wishlist";
 
 import { pluralize } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 import { BottomSheet, toast } from "@/shared/ui";
 
 import { activatedToast, targetPillLabel } from "../model";
-import { ListCover } from "./ListCover";
 
 const WISHES = ["желание", "желания", "желаний"] as const;
 // Шторка уезжает 220 мс (DESIGN.md §6 sheet) — следующая после неё.

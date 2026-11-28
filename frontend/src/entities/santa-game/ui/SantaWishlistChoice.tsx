@@ -1,53 +1,12 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { Tag } from "lucide-react";
+import type { ReactNode } from "react";
 
-import {
-  type WishlistCover,
-  type WishlistSummary,
-  catalogKeys,
-  getProduct,
-} from "@/shared/api";
-import { withBasePath } from "@/shared/lib/base-path";
-import { useCustomImageUrl } from "@/shared/lib/dom";
+import type { WishlistSummary } from "@/shared/api";
 import { cn } from "@/shared/lib/utils";
 
 import { useWishesInBudget } from "../api";
 import { santaListCaption } from "../wishlist-choice";
-
-// Обложка строки 40 px — первое фото вишлиста, иначе пустая бирка (как в
-// шторке «Переместить в…», spec §4.2). Товар — тот же кэш, что у мини-бирок.
-const ListCover = ({ cover }: { cover?: WishlistCover }) => {
-  const productId = cover?.productId;
-  const { data: product } = useQuery({
-    queryKey: catalogKeys.product(productId ?? ""),
-    queryFn: () => getProduct(productId ?? ""),
-    enabled: Boolean(productId),
-    staleTime: Infinity,
-  });
-  const customImage = useCustomImageUrl(cover?.imageKey);
-  const image = product?.images[0];
-  const src = productId
-    ? image
-      ? withBasePath(image.src)
-      : null
-    : customImage;
-  return (
-    <span className="bg-paper-2 grid size-10 flex-none place-items-center overflow-hidden rounded-[10px]">
-      {src ? (
-        <img src={src} alt="" className="size-full object-cover" />
-      ) : (
-        <Tag
-          aria-hidden
-          size={18}
-          strokeWidth={1.75}
-          className="text-ink-soft"
-        />
-      )}
-    </span>
-  );
-};
 
 type Props = {
   // Бюджет игры для подписи «3 в бюджете 2 000 сом»; null — не задан.
@@ -56,6 +15,9 @@ type Props = {
   label: string;
   lists: readonly WishlistSummary[];
   onChange: (id: string) => void;
+  // Обложка строки 40 px — ListCover из entities/wishlist: сущность Санты
+  // другую сущность не импортирует, обложку ей передаёт страница.
+  renderCover: (list: WishlistSummary) => ReactNode;
   value: string | undefined;
 };
 
@@ -68,6 +30,7 @@ export const SantaWishlistChoice = ({
   label,
   lists,
   onChange,
+  renderCover,
   value,
 }: Props) => {
   const inBudget = useWishesInBudget(lists, budget, true);
@@ -87,7 +50,7 @@ export const SantaWishlistChoice = ({
             }}
             className="border-line flex h-14 w-full items-center gap-3 border-b text-left last:border-b-0 disabled:opacity-60"
           >
-            <ListCover cover={list.cover[0]} />
+            {renderCover(list)}
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="text-paper truncate text-[16px] leading-[22px] font-medium">
                 {list.name}

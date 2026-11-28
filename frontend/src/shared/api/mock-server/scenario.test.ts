@@ -14,7 +14,11 @@ import type {
   MeResponse,
   User,
 } from "../users/types";
-import type { WishlistResponse } from "../wishlist/types";
+import type {
+  FriendWishlistsResponse,
+  WishlistResponse,
+  WishlistsResponse,
+} from "../wishlist/types";
 import {
   createFixedClock,
   createMemoryCatalog,
@@ -26,7 +30,14 @@ import { parseActivities, parseProducts } from "./catalog-parse";
 import type { SettingsAccess } from "./context";
 import type { Db } from "./db";
 import { createSeededRandom } from "./random";
-import { DEMO_USER_ID, createSeedDb } from "./seed";
+import { NEW_YEAR_LIST_ID } from "./scenarios/new-year";
+import {
+  DEMO_BIRTHDAY_LIST_ID,
+  DEMO_USER_ID,
+  NURAI_ID,
+  NURAI_NEW_YEAR_LIST_ID,
+  createSeedDb,
+} from "./seed";
 import { type MockServer, createMockServer } from "./server";
 
 // Сценарий «Новый год» (TASKS T19): POST /demo/scenario/new-year собирает
@@ -98,10 +109,23 @@ const call = <T>(
   path: string,
   userId: null | string,
   body?: unknown,
-) => server.handle({ method, path, userId, body }) as Promise<T>;
+  query?: Record<string, string>,
+) =>
+  server.handle({
+    method,
+    path,
+    userId,
+    body,
+    ...(query ? { query } : {}),
+  }) as Promise<T>;
 
 const loadScenario = (userId: null | string = null) =>
   call<ScenarioResult>("POST", SCENARIO, userId);
+
+const listsOf = (userId: string) =>
+  call<WishlistsResponse>("GET", "/wishlists", userId);
+
+const GENERAL_ID = "wl_main_aigerim";
 
 beforeEach(() => {
   const clock = createFixedClock(NOW);
@@ -122,6 +146,51 @@ beforeEach(() => {
     realtime: bus,
     random: createSeededRandom("scenario"),
     settings,
+  });
+});
+
+describe("сид: вишлисты (spec-multi-wishlists §5.6)", () => {
+  it("/auth/demo — у Айгерим «Общий» и «День рождения», главный — «Общий»", async () => {
+    await call("POST", "/auth/demo", null);
+    const { activeId, lists } = await listsOf(DEMO_USER_ID);
+    expect(activeId).toBe(GENERAL_ID);
+    expect(lists.map((list) => [list.name, list.isDefault])).toEqual([
+      ["Общий", true],
+      ["День рождения", false],
+    ]);
+    expect(lists.every((list) => list.activeCount > 0)).toBe(true);
+    const birthday = await call<WishlistResponse>(
+      "GET",
+      "/wishlist",
+      DEMO_USER_ID,
+      undefined,
+      { list: DEMO_BIRTHDAY_LIST_ID },
+    );
+    expect(birthday.meta.occasion).toMatchObject({
+      kind: "birthday",
+      date: "2027-03-14",
+    });
+  });
+
+  it("у каждого желания второго вишлиста есть «Хочу» — колода его не покажет снова", async () => {
+    await call("POST", "/auth/demo", null);
+    const db = memoryDb.snapshot() as Db;
+    for (const ownerId of [DEMO_USER_ID, NURAI_ID]) {
+      const extra = (db.wishlistItems[ownerId] ?? []).filter(
+        (item) => item.wishlistId && !item.wishlistId.startsWith("wl_main_"),
+      );
+      expect(extra.length).toBeGreaterThan(0);
+      for (const item of extra) {
+        if (item.source.kind !== "product") continue;
+        const { productId } = item.source;
+        expect(
+          db.productSwipes.some(
+            (swipe) =>
+              swipe.userId === ownerId && swipe.productId === productId,
+          ),
+        ).toBe(true);
+      }
+    }
   });
 });
 
@@ -149,7 +218,7 @@ describe("POST /demo/scenario/new-year", () => {
     );
   });
 
-  it("вишлист: 7 желаний, «Очень хочу», заметка, вариант, повод «Новый год»", async () => {
+  it("вишлисты (spec-multi-wishlists §5.6): главный «Новый год» — 5 желаний, «Очень хочу», заметка, вариант; «Общий» — 2, без повода; «День рождения» из сида", async () => {
     await loadScenario();
     const wishlist = await call<WishlistResponse>(
       "GET",
@@ -157,16 +226,54 @@ describe("POST /demo/scenario/new-year", () => {
       DEMO_USER_ID,
     );
     const active = wishlist.items.filter((item) => item.status === "active");
-    expect(active).toHaveLength(7);
+    expect(active).toHaveLength(5);
+    expect(active.every((item) => item.wishlistId === NEW_YEAR_LIST_ID)).toBe(
+      true,
+    );
     expect(active.filter((item) => item.priority === "top")).toHaveLength(2);
     expect(active.filter((item) => item.note)).toHaveLength(1);
     expect(active.some((item) => item.variantChoice)).toBe(true);
-    expect(wishlist.wishCount).toBe(7);
     expect(wishlist.meta).toMatchObject({
       occasion: { kind: "new_year", date: "2026-12-31" },
       message: expect.any(String),
       shareUnlockedAt: expect.any(String),
     });
+
+    const { activeId, lists } = await listsOf(DEMO_USER_ID);
+    expect(activeId).toBe(NEW_YEAR_LIST_ID);
+    expect(lists.map((list) => [list.id, list.name])).toEqual([
+      [GENERAL_ID, "Общий"],
+      [DEMO_BIRTHDAY_LIST_ID, "День рождения"],
+      [NEW_YEAR_LIST_ID, "Новый год"],
+    ]);
+    const count = (id: string) =>
+      lists.find((list) => list.id === id)?.activeCount ?? 0;
+    expect(count(NEW_YEAR_LIST_ID)).toBe(5);
+    expect(count(GENERAL_ID)).toBe(2);
+    expect(count(DEMO_BIRTHDAY_LIST_ID)).toBeGreaterThan(0);
+
+    const general = await call<WishlistResponse>(
+      "GET",
+      "/wishlist",
+      DEMO_USER_ID,
+      undefined,
+      { list: GENERAL_ID },
+    );
+    expect(general.items).toHaveLength(2);
+    expect(general.meta.occasion).toBeUndefined();
+    const birthday = await call<WishlistResponse>(
+      "GET",
+      "/wishlist",
+      DEMO_USER_ID,
+      undefined,
+      { list: DEMO_BIRTHDAY_LIST_ID },
+    );
+    expect(birthday.meta.occasion).toMatchObject({
+      kind: "birthday",
+      date: "2027-03-14",
+    });
+    // Подарки трёх вишлистов разные: всего 7 + «День рождения».
+    expect(wishlist.wishCount).toBe(7 + count(DEMO_BIRTHDAY_LIST_ID));
   });
 
   it("этап 7: у Айгерим вкус по вишлисту, день рождения и «Годовщина»; ссылку можно отправить", async () => {
@@ -174,7 +281,10 @@ describe("POST /demo/scenario/new-year", () => {
     const me = await call<MeResponse>("GET", "/me", DEMO_USER_ID);
     expect(me.name).toBe("Айгерим");
     expect(me.birthday).toBe("03-14");
-    expect(me.taste?.likes).toBe(7);
+    // «Хочу» — ровно под желания трёх вишлистов.
+    const { lists } = await listsOf(DEMO_USER_ID);
+    const wishes = lists.reduce((sum, list) => sum + list.activeCount, 0);
+    expect(me.taste?.likes).toBe(wishes);
     expect(me.inferredInterests.length).toBeGreaterThan(0);
     const dates = await call<ImportantDateView[]>(
       "GET",
@@ -192,15 +302,28 @@ describe("POST /demo/scenario/new-year", () => {
     expect(url).toMatch(/^\/w\/\?d=/);
   });
 
-  it("у Нурай день рождения через 5 дней", async () => {
+  it("у Нурай день рождения через 5 дней и два вишлиста: открывается «Общий» с ДР", async () => {
     await loadScenario();
     const friends = await call<FriendSummary[]>(
       "GET",
       "/friends",
       DEMO_USER_ID,
     );
-    const nurai = friends.find((friend) => friend.user.id === "u_nurai");
+    const nurai = friends.find((friend) => friend.user.id === NURAI_ID);
     expect(nurai?.daysToBirthday).toBe(5);
+    const row = await call<FriendWishlistsResponse>(
+      "GET",
+      `/users/${NURAI_ID}/wishlists`,
+      DEMO_USER_ID,
+    );
+    expect(row.lists.map((list) => list.name)).toEqual(["Общий", "Новый год"]);
+    expect(row.lists.map((list) => list.occasion?.kind)).toEqual([
+      "birthday",
+      "new_year",
+    ]);
+    // Ближайшая дата — день рождения через 5 дней (§2.10).
+    expect(row.openId).toBe(row.lists[0]?.id);
+    expect(row.lists[1]?.id).toBe(NURAI_NEW_YEAR_LIST_ID);
   });
 
   it("план «Новогодние каникулы»: «До даты», двое ботов досвайпали, Айгерим — нет", async () => {
@@ -332,6 +455,49 @@ describe("POST /demo/scenario/new-year", () => {
     expect(inBudget.length).toBeGreaterThanOrEqual(4);
   });
 
+  it("Санта: участие Айгерим привязано к «Новый год», Нурай играет со своим «Новым годом»", async () => {
+    const { santaId } = await loadScenario();
+    const view = await call<SantaView>(
+      "GET",
+      `/santa/${santaId}`,
+      DEMO_USER_ID,
+    );
+    // Название выбранного — только самой Айгерим (spec §2.9).
+    expect(view.me?.wishlist).toEqual({
+      id: NEW_YEAR_LIST_ID,
+      name: "Новый год",
+    });
+    const db = memoryDb.snapshot() as Db;
+    expect(db.santaGames[santaId]?.memberWishlists).toEqual({
+      [DEMO_USER_ID]: NEW_YEAR_LIST_ID,
+      [NURAI_ID]: NURAI_NEW_YEAR_LIST_ID,
+    });
+
+    // Санта Нурай видит только её «Новый год».
+    await call("POST", `/santa/${santaId}/draw`, DEMO_USER_ID);
+    const nuraiNewYear = new Set(
+      (db.wishlistItems[NURAI_ID] ?? []).flatMap((item) =>
+        item.wishlistId === NURAI_NEW_YEAR_LIST_ID &&
+        item.source.kind === "product"
+          ? [item.source.productId]
+          : [],
+      ),
+    );
+    const participants = db.santaGames[santaId]?.participantIds ?? [];
+    let seen = false;
+    for (const id of participants) {
+      const mine = await call<SantaView>("GET", `/santa/${santaId}`, id);
+      if (mine.me?.ward?.id !== NURAI_ID) continue;
+      const wardItems = mine.me.ward.wishlist;
+      expect(wardItems.length).toBeGreaterThan(0);
+      expect(
+        wardItems.every((item) => nuraiNewYear.has(item.productId ?? "")),
+      ).toBe(true);
+      seen = true;
+    }
+    expect(seen).toBe(true);
+  });
+
   it("Тайный Санта «Офис, Новый год»: 6 вступивших с вишлистами, можно жеребьёвку", async () => {
     const { santaId } = await loadScenario();
     const view = await call<SantaView>(
@@ -353,6 +519,14 @@ describe("POST /demo/scenario/new-year", () => {
     expect(view.members.every((member) => member.joined)).toBe(true);
     expect(view.members.every((member) => member.hasWishlist)).toBe(true);
     expect(view.drawIssue).toBeNull();
+  });
+
+  it("«Сбросить демо-данные» после сценария — вишлисты тоже из сида", async () => {
+    await loadScenario(DEMO_USER_ID);
+    await call("POST", "/demo/reset", DEMO_USER_ID);
+    const { activeId, lists } = await listsOf(DEMO_USER_ID);
+    expect(activeId).toBe(GENERAL_ID);
+    expect(lists.map((list) => list.name)).toEqual(["Общий", "День рождения"]);
   });
 
   it("повторный вызов — снова свежий сценарий", async () => {

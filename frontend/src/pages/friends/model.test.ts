@@ -32,6 +32,24 @@ describe("строка «Я дарю» ведёт к вишлисту (X03)", ()
   it("старая ссылка без пути — никуда", () => {
     expect(reservationWishlistHref({ owner, byLink: true })).toBeNull();
   });
+
+  it("друг — профиль на вишлисте с подарком (spec-multi-wishlists §3.5)", () => {
+    expect(reservationWishlistHref({ owner, wishlistId: "wl a&b" })).toBe(
+      `${ROUTES.FRIEND_PROFILE("u_timur")}&list=wl%20a%26b`,
+    );
+    // Ссылка, которую человек открывал, — важнее профиля.
+    expect(
+      reservationWishlistHref({
+        owner,
+        wishlistId: "wl_bd",
+        wishlistUrl: "/s/abc",
+      }),
+    ).toBe("/s/abc");
+    // Не друг без пути — никуда, даже с id вишлиста ссылки.
+    expect(
+      reservationWishlistHref({ owner, byLink: true, wishlistId: "wl_bd" }),
+    ).toBeNull();
+  });
 });
 
 describe("подписи (X03)", () => {
@@ -44,6 +62,20 @@ describe("подписи (X03)", () => {
         closed: false,
       }),
     ).toBe("Тимур · по ссылке · на Новый год, 31 декабря");
+  });
+
+  it("из какого вишлиста — с названием без склонения; у «Общего» названия нет", () => {
+    expect(
+      reservationCaption({
+        ownerName: "Дана",
+        listName: "День рождения",
+        occasion: "на день рождения, 5 декабря",
+        closed: false,
+      }),
+    ).toBe("Дана · из вишлиста „День рождения“ · на день рождения, 5 декабря");
+    expect(
+      reservationCaption({ ownerName: "Дана", occasion: "", closed: false }),
+    ).toBe("Дана");
   });
 
   it("друг без повода, уже подарено", () => {
