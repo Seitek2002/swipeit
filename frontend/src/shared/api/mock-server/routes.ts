@@ -32,6 +32,7 @@ import {
   getOpenedWishlists,
   getReservations,
   getUserWishlist,
+  getUserWishlists,
   importExternalWishlist,
   shareWishlist,
   updateMeta,
@@ -73,6 +74,7 @@ import {
   openSantaEnvelope,
   removeSantaMember,
   setSantaBought,
+  setSantaWishlist,
   tickSanta,
   updateSantaGame,
 } from "./handlers/santa";
@@ -88,10 +90,12 @@ import {
   updateMe,
 } from "./handlers/users";
 import {
+  copyItem,
   createCustomWish,
   deleteItem,
   getMyWishlist,
   markGiven,
+  moveItem,
   reorderItems,
   restoreItem,
   undeleteItem,
@@ -165,12 +169,19 @@ export const ROUTE_TABLE: Route[] = [
     pattern: "/wishlists/:id/activate",
     handler: activateWishlist,
   },
+  { method: "POST", pattern: "/wishlist/items/:id/move", handler: moveItem },
+  { method: "POST", pattern: "/wishlist/items/:id/copy", handler: copyItem },
   {
     method: "POST",
     pattern: "/wishlist/given-hint/dismiss",
     handler: dismissGivenHint,
   },
   { method: "GET", pattern: "/users/:id/wishlist", handler: getUserWishlist },
+  {
+    method: "GET",
+    pattern: "/users/:id/wishlists",
+    handler: getUserWishlists,
+  },
   {
     method: "POST",
     pattern: "/external-wishlists",
@@ -245,6 +256,7 @@ export const ROUTE_TABLE: Route[] = [
     handler: removeSantaMember,
   },
   { method: "POST", pattern: "/santa/:id/owner", handler: handOverSantaGame },
+  { method: "POST", pattern: "/santa/:id/wishlist", handler: setSantaWishlist },
   { method: "GET", pattern: "/activities", handler: listActivities },
   { method: "POST", pattern: "/activities", handler: createCustomActivity },
   { method: "POST", pattern: "/demo/reset", handler: resetDemo },

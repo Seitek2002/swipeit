@@ -1,7 +1,9 @@
 import { getTransport } from "../transport";
 import type {
   CustomWish,
+  DeleteItemResponse,
   ExternalWishlist,
+  GivenItemResponse,
   GuestWishlist,
   Occasion,
   OpenedWishlist,
@@ -18,6 +20,9 @@ export const createSwipe = (input: {
   decision: SwipeDecision;
   productId: string;
   variantChoice?: Record<string, string>;
+  // «Хочу» в этот вишлист из меню карточки (spec §2.3, §4.4): главный не
+  // меняется. Без него — в главный. Только в своей ленте.
+  wishlistId?: string;
 }): Promise<SwipeResponse> =>
   getTransport().request<SwipeResponse>("POST", "/swipes", input);
 
@@ -31,8 +36,16 @@ export const restartSwipes = (
 ): Promise<{ removed: number }> =>
   getTransport().request("POST", "/swipes/restart", { context });
 
-export const getMyWishlist = (): Promise<WishlistResponse> =>
-  getTransport().request<WishlistResponse>("GET", "/wishlist");
+// GET /wishlist?list= — открытый вишлист; без listId — главный (spec §3.2).
+// typeof — на случай, если функцию отдадут в queryFn напрямую: React Query
+// передаёт первым аргументом свой контекст.
+export const getMyWishlist = (listId?: string): Promise<WishlistResponse> =>
+  getTransport().request<WishlistResponse>(
+    "GET",
+    "/wishlist",
+    undefined,
+    typeof listId === "string" && listId ? { list: listId } : undefined,
+  );
 
 const itemPath = (id: string) => `/wishlist/items/${encodeURIComponent(id)}`;
 
@@ -43,8 +56,11 @@ export type CreateCustomWishResponse = WishlistItem & {
   wishCount: number;
 };
 
+// wishlistId — открытый на экране вишлист (spec §2.3), без него — главный.
+// Одним объектом: функцию отдают в mutationFn, а второй аргумент там —
+// контекст React Query.
 export const createCustomWish = (
-  custom: CustomWish,
+  custom: CustomWish & { wishlistId?: string },
 ): Promise<CreateCustomWishResponse> =>
   getTransport().request<CreateCustomWishResponse>(
     "POST",
@@ -62,8 +78,16 @@ export const updateWishlistItem = (
 ): Promise<WishlistItem> =>
   getTransport().request<WishlistItem>("PATCH", itemPath(id), patch);
 
-export const deleteWishlistItem = (id: string): Promise<WishlistItem> =>
-  getTransport().request<WishlistItem>("DELETE", itemPath(id));
+// DeleteItemResponse контракта: imageOrphaned — на фото своего желания
+// больше не ссылается ни одна строка (spec §2.6), только тогда клиент
+// удаляет фото. Нет поля — сервер до нескольких вишлистов, копий там нет.
+export type DeleteWishlistItemResponse = WishlistItem &
+  Partial<Pick<DeleteItemResponse, "imageOrphaned">>;
+
+export const deleteWishlistItem = (
+  id: string,
+): Promise<DeleteWishlistItemResponse> =>
+  getTransport().request<DeleteWishlistItemResponse>("DELETE", itemPath(id));
 
 export const undeleteWishlistItem = (
   item: WishlistItem,
@@ -74,14 +98,33 @@ export const undeleteWishlistItem = (
     item,
   );
 
-export const reorderWishlist = (ids: string[]): Promise<{ ok: true }> =>
-  getTransport().request("POST", "/wishlist/reorder", { ids });
+// ids — все желания вишлиста в нужном порядке; wishlistId — какого (без
+// него — главного).
+export const reorderWishlist = (
+  ids: string[],
+  { wishlistId }: { wishlistId?: string } = {},
+): Promise<{ ok: true }> =>
+  getTransport().request(
+    "POST",
+    "/wishlist/reorder",
+    wishlistId ? { ids, wishlistId } : { ids },
+  );
+
+// GivenItemResponse контракта: alsoGiven — копии этого подарка в других
+// вишлистах, их тоже отметили (spec §2.5). Нет поля — сервер до нескольких
+// вишлистов.
+export type MarkGivenResponse = WishlistItem &
+  Partial<Pick<GivenItemResponse, "alsoGiven">>;
 
 export const markWishlistItemGiven = (
   id: string,
   given: { at: string; fromName?: string; fromUserId?: string },
-): Promise<WishlistItem> =>
-  getTransport().request<WishlistItem>("POST", `${itemPath(id)}/given`, given);
+): Promise<MarkGivenResponse> =>
+  getTransport().request<MarkGivenResponse>(
+    "POST",
+    `${itemPath(id)}/given`,
+    given,
+  );
 
 export const restoreWishlistItem = (
   id: string,
@@ -93,19 +136,38 @@ export const restoreWishlistItem = (
     options,
   );
 
+// Повод и сообщение — вишлиста wishlistId (без него — главного),
+// hideReservationCount — человека (spec §2.1).
 export const updateWishlistMeta = (patch: {
   hideReservationCount?: boolean;
   message?: string;
   occasion?: null | Occasion;
+  wishlistId?: string;
 }): Promise<WishlistMeta> =>
   getTransport().request<WishlistMeta>("PATCH", "/wishlist/meta", patch);
 
-// Относительный путь /w/?d=… — адрес сайта добавляет клиент.
-export const shareWishlist = (): Promise<{ url: string }> =>
-  getTransport().request<{ url: string }>("POST", "/wishlist/share");
+// Относительный путь /w/?d=… — адрес сайта добавляет клиент. wishlistId —
+// какой вишлист отправляем (spec §4.5): с L06 сервер без него отвечает
+// VALIDATION.
+export const shareWishlist = ({
+  wishlistId,
+}: { wishlistId?: string } = {}): Promise<{ url: string }> =>
+  getTransport().request<{ url: string }>(
+    "POST",
+    "/wishlist/share",
+    wishlistId ? { wishlistId } : undefined,
+  );
 
-export const dismissGivenHint = (): Promise<{ ok: true }> =>
-  getTransport().request("POST", "/wishlist/given-hint/dismiss");
+// «Возможно, тебе подарили это» — по поводу вишлиста wishlistId (без него —
+// главного).
+export const dismissGivenHint = ({
+  wishlistId,
+}: { wishlistId?: string } = {}): Promise<{ ok: true }> =>
+  getTransport().request(
+    "POST",
+    "/wishlist/given-hint/dismiss",
+    wishlistId ? { wishlistId } : undefined,
+  );
 
 // guestId — гость без профиля: кто открыл ссылку (X03, «Открывал по ссылке»).
 export const importExternalWishlist = (
@@ -121,8 +183,15 @@ export const importExternalWishlist = (
 export const getOpenedWishlists = (): Promise<OpenedWishlist[]> =>
   getTransport().request<OpenedWishlist[]>("GET", "/me/opened-wishlists");
 
-export const getUserWishlist = (userId: string): Promise<GuestWishlist> =>
+// listId — какой из вишлистов друга (spec §2.10); без него — тот, что
+// сервер открывает первым (pickFriendWishlist).
+export const getUserWishlist = (
+  userId: string,
+  { listId }: { listId?: string } = {},
+): Promise<GuestWishlist> =>
   getTransport().request<GuestWishlist>(
     "GET",
     `/users/${encodeURIComponent(userId)}/wishlist`,
+    undefined,
+    listId ? { list: listId } : undefined,
   );

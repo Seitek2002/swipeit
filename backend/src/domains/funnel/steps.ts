@@ -171,25 +171,32 @@ export const reachPlanStep = async (
   return true;
 };
 
-// Участник игры Санты дошёл до трёх активных желаний (R06). Зовут после
-// того, как желание добавлено.
+// Участник игры Санты дошёл до трёх активных желаний (R06) — в вишлисте,
+// который видит его Санта в этой игре (spec-multi-wishlists §2.9, §5.5):
+// santa_members.wishlist_id, пусто — «Общий». Строка без wishlist_id — тоже
+// в «Общем». Зовут после того, как желание добавлено, и после смены
+// вишлиста в игре.
 export const checkSantaMemberWishlist = async (
   tx: Tx,
   userId: string,
   now: number,
 ) => {
-  const { rows } = await tx.execute<{ member: boolean; wishes: number }>(sql`
-    select
-      exists (
-        select 1 from santa_members
-        where user_id = ${userId} and state = 'joined'
-      ) as member,
-      (select count(*)::int from wishlist_items
-        where owner_id = ${userId} and status = 'active'
-          and deleted_at is null) as wishes
+  const { rows } = await tx.execute<{ reached: boolean }>(sql`
+    select exists (
+      select 1
+      from santa_members m
+      left join wishlists d on d.owner_id = m.user_id and d.is_default
+      where m.user_id = ${userId} and m.state = 'joined'
+        and (
+          select count(*) from wishlist_items i
+          where i.owner_id = m.user_id and i.status = 'active'
+            and i.deleted_at is null
+            and coalesce(i.wishlist_id, d.id)
+              is not distinct from coalesce(m.wishlist_id, d.id)
+        ) >= 3
+    ) as reached
   `);
-  const row = rows[0];
-  if (row?.member && row.wishes >= 3) {
+  if (rows[0]?.reached) {
     await reachStep(tx, userId, "santa_member_wishlist", now);
   }
 };

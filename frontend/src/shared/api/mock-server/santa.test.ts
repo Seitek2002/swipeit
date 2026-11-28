@@ -7,6 +7,7 @@ import type { RealtimeEvent } from "@/shared/lib/realtime/types";
 import type { CatalogMeta } from "../catalog/types";
 import type { SantaSummary, SantaTickResult, SantaView } from "../santa/types";
 import type { User } from "../users/types";
+import type { Wishlist, WishlistsResponse } from "../wishlist/types";
 import {
   createFixedClock,
   createMemoryCatalog,
@@ -1209,5 +1210,143 @@ describe("исключения и причины — только организ
         ]),
       );
     }
+  });
+});
+
+// Несколько вишлистов (spec-multi-wishlists §2.9, §5.3, L07): Санта видит
+// вишлист, который участник выбрал в игре. Полный набор — в
+// backend/test/contract/santa.test.ts (мок и сервер).
+describe("выбранный вишлист (L07)", () => {
+  const createList = (userId: string, body: Record<string, unknown>) =>
+    call<Wishlist>("POST", "/wishlists", userId, body);
+  const defaultIdOf = async (userId: string) =>
+    (await call<WishlistsResponse>("GET", "/wishlists", userId)).lists.find(
+      (list) => list.isDefault,
+    )?.id ?? "";
+  const wishIn = (
+    userId: string,
+    title: string,
+    wishlistId: string,
+    priceMin = 500,
+  ) => call("POST", "/wishlist/items", userId, { title, priceMin, wishlistId });
+  const titlesOf = (view: SantaView) =>
+    (view.me?.ward?.wishlist ?? [])
+      .map((item) => item.custom?.title ?? "")
+      .sort();
+
+  // Игра на троих по ссылке: организатор, Азамат и Нурай с «Новым годом».
+  const setup = async () => {
+    const owner = await newUser("Айгерим");
+    const azamat = await newUser("Азамат");
+    const nurai = await newUser("Нурай");
+    const newYear = await createList(nurai.id, { name: "Новый год" });
+    await createList(nurai.id, { name: "Для дома" });
+    const created = await call<SantaView>("POST", "/santa", owner.id, {
+      ...GAME,
+      participantIds: [],
+    });
+    const id = created.game.id;
+    await call("POST", gamePath(id, "/join"), azamat.id);
+    const joined = await call<SantaView>(
+      "POST",
+      gamePath(id, "/join"),
+      nurai.id,
+    );
+    return { owner, azamat, nurai, newYear, created, joined, id };
+  };
+  const santaOf = async (id: string, callers: User[], wardId: string) => {
+    for (const caller of callers) {
+      const view = await call<SantaView>("GET", gamePath(id), caller.id);
+      if (view.me?.ward?.id === wardId) return caller;
+    }
+    throw new Error("Санта не найден");
+  };
+
+  it("при вступлении — «Новый год»; Санта видит только его; смена после жеребьёвки и удаление вишлиста", async () => {
+    const { owner, azamat, nurai, newYear, created, joined, id } =
+      await setup();
+    // У организатора один «Общий» — поля нет, ответ прежний.
+    expect(created.me).not.toHaveProperty("wishlist");
+    expect(joined.me?.wishlist).toEqual({ id: newYear.id, name: "Новый год" });
+    const generalId = await defaultIdOf(nurai.id);
+    expect((await db.read()).santaGames[id]?.memberWishlists).toEqual({
+      [owner.id]: await defaultIdOf(owner.id),
+      [azamat.id]: await defaultIdOf(azamat.id),
+      [nurai.id]: newYear.id,
+    });
+    await wishIn(nurai.id, "Свитер", newYear.id);
+    await wishIn(nurai.id, "Книга", generalId);
+    await call("POST", gamePath(id, "/draw"), owner.id);
+    const santa = await santaOf(id, [owner, azamat], nurai.id);
+    const letter = await call<SantaView>(
+      "POST",
+      gamePath(id, "/open"),
+      santa.id,
+    );
+    expect(titlesOf(letter)).toEqual(["Свитер"]);
+    // Выбор — только мне: ни Санте, ни организатору id вишлиста не уходит.
+    for (const caller of [owner, azamat]) {
+      const view = await call<SantaView>("GET", gamePath(id), caller.id);
+      expect(JSON.stringify(view)).not.toContain(newYear.id);
+      expect(view.game).not.toHaveProperty("memberWishlists");
+    }
+
+    const switched = await call<SantaView>(
+      "POST",
+      gamePath(id, "/wishlist"),
+      nurai.id,
+      { wishlistId: generalId },
+    );
+    expect(switched.me?.wishlist).toEqual({ id: generalId, name: "Общий" });
+    expect(
+      titlesOf(await call<SantaView>("GET", gamePath(id), santa.id)),
+    ).toEqual(["Книга"]);
+
+    await call("POST", gamePath(id, "/wishlist"), nurai.id, {
+      wishlistId: newYear.id,
+    });
+    await call("DELETE", `/wishlists/${newYear.id}`, nurai.id);
+    expect(
+      titlesOf(await call<SantaView>("GET", gamePath(id), santa.id)),
+    ).toEqual(["Книга", "Свитер"]);
+    expect(
+      (await call<SantaView>("GET", gamePath(id), nurai.id)).me?.wishlist,
+    ).toEqual({ id: generalId, name: "Общий" });
+
+    // Чужой вишлист — NOT_FOUND, не участник — FORBIDDEN.
+    await expect(
+      call("POST", gamePath(id, "/wishlist"), azamat.id, {
+        wishlistId: generalId,
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const stranger = await newUser("Бермет");
+    await expect(
+      call("POST", gamePath(id, "/wishlist"), stranger.id, {
+        wishlistId: await defaultIdOf(stranger.id),
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("статус — по выбранному: 5 желаний в «Общем», 0 в «Новом годе» — без вишлиста", async () => {
+    const { owner, nurai, id } = await setup();
+    const generalId = await defaultIdOf(nurai.id);
+    for (let index = 1; index <= 5; index += 1) {
+      await wishIn(nurai.id, `Общее ${index}`, generalId);
+    }
+    const member = async () =>
+      (await call<SantaView>("GET", gamePath(id), owner.id)).members.find(
+        (entry) => entry.id === nurai.id,
+      );
+    expect(await member()).toMatchObject({
+      hasWishlist: false,
+      wishesInBudget: 0,
+    });
+    await call("POST", gamePath(id, "/wishlist"), nurai.id, {
+      wishlistId: generalId,
+    });
+    expect(await member()).toMatchObject({
+      hasWishlist: true,
+      wishesInBudget: 5,
+    });
   });
 });

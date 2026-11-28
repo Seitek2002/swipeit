@@ -8,7 +8,8 @@ import {
 } from "@swipeit/core/format";
 import { isApiError } from "@swipeit/core/errors";
 import { occasionForOthersFrom } from "@swipeit/core/logic/occasion";
-import { and, count, eq } from "drizzle-orm";
+import { withListName } from "@swipeit/core/logic/wishlists";
+import { and, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 
 import type { Clock } from "./context";
@@ -19,17 +20,18 @@ import {
   plans,
   santaGames,
   users,
-  wishlistItems,
 } from "./db/schema";
 import { datesOf } from "./domains/dates/handlers";
+import { guestItemsOf } from "./domains/guest/handlers";
 import { resolveShareLink, wishlistOfLink } from "./domains/share/links";
-import { inList, metaOf } from "./domains/wishlists/queries";
+import { metaOf } from "./domains/wishlists/queries";
 
 // Превью коротких ссылок (BACKEND.md §6.3, B16): /s/<код> — маленькая HTML-
 // страница с тегами og для Telegram и WhatsApp (они JavaScript не выполняют)
 // и мгновенным переходом на экран фронта. В превью не попадают сообщение
-// владельца, заметки и своё название значимой даты. Все тексты из базы —
-// ввод людей: экранируем.
+// владельца, заметки и своё название значимой даты. Название вишлиста —
+// можно: его человек сам дал вишлисту, который отправляет (spec §4.7). Все
+// тексты из базы — ввод людей: экранируем.
 
 const escapeHtml = (text: string) =>
   text
@@ -69,22 +71,19 @@ const previewOf = async (db: Db, code: string, now: number): Promise<Preview> =>
           meta.occasion,
           now,
         );
-        const [{ wishes = 0 } = {}] = await tx
-          .select({ wishes: count() })
-          .from(wishlistItems)
-          .where(
-            and(
-              eq(wishlistItems.ownerId, owner.id),
-              inList(list),
-              eq(wishlistItems.status, "active"),
-            ),
-          );
+        // Желаний этого вишлиста — столько, сколько увидит гость: «Хочу»
+        // без удалённых и без повторов.
+        const wishes = (await guestItemsOf(tx, owner.id, list)).length;
         const label =
           occasion && occasion.kind !== "just_because"
             ? occasionLabel(occasion, now)
             : "";
         return {
-          title: `Вишлист ${genitive(owner.name ?? "", genderOf(owner.audience))}`,
+          // «Вишлист Даны — День рождения»; у «Общего» — «Вишлист Даны».
+          title: withListName(
+            `Вишлист ${genitive(owner.name ?? "", genderOf(owner.audience))}`,
+            list,
+          ),
           description: [
             label,
             pluralize(wishes, ["желание", "желания", "желаний"]),

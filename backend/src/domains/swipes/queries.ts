@@ -17,6 +17,7 @@ export const rowToSwipe = (row: SwipeRow): ProductSwipe => ({
   ...(row.variantChoice
     ? { variantChoice: row.variantChoice as Record<string, string> }
     : {}),
+  ...(row.wishlistId ? { wishlistId: row.wishlistId } : {}),
   at: row.at.toISOString(),
 });
 

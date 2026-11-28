@@ -106,6 +106,11 @@ export const getMode = (): ApiMode => current;
 
 // Несколько вишлистов (spec-multi-wishlists): явный переключатель сборки, а
 // без него — в демо (local, lan) включено, в remote выключено.
-export const isMultiWishlistsEnabled = (): boolean =>
+export const multiWishlistsIn = (mode: ApiMode): boolean =>
   // Имя переменной — буквально: Next подставляет NEXT_PUBLIC_* при сборке.
-  multiWishlistsOnClient(getMode(), process.env.NEXT_PUBLIC_MULTI_WISHLISTS);
+  multiWishlistsOnClient(mode, process.env.NEXT_PUBLIC_MULTI_WISHLISTS);
+
+// Вне рендера (колбэки, запросы). В компоненте — хук useMultiWishlists
+// (entities/wishlist): вызов без аргументов React Compiler закэширует.
+export const isMultiWishlistsEnabled = (): boolean =>
+  multiWishlistsIn(getMode());

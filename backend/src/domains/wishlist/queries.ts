@@ -1,4 +1,4 @@
-import { itemKeyOf } from "@swipeit/core/logic/wishlists";
+import { distinctWishCount, itemKeyOf } from "@swipeit/core/logic/wishlists";
 import type {
   CustomWish,
   WishlistItem,
@@ -6,7 +6,7 @@ import type {
 } from "@swipeit/core/api/wishlist/types";
 import { toDateKey } from "@swipeit/core/format";
 import { shouldUnlockShare } from "@swipeit/core/logic/share-threshold";
-import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 
 import type { Tx } from "../../context";
 import { reservations, wishlistItems, wishlistMeta } from "../../db/schema";
@@ -19,10 +19,17 @@ export { type MetaRow, readMeta } from "../wishlists/queries";
 // (B06), своего вишлиста (B07) и гостевого (B08).
 
 // Желания в «Хочу»: активные и не удалённые (удалённое 10 минут ждёт
-// «Вернуть» с deleted_at).
+// «Вернуть» с deleted_at) — разные подарки во всех вишлистах человека, по
+// ключу брони (spec-multi-wishlists §2.8): копия не накручивает порог и
+// бейдж.
 export const countActiveWishes = async (tx: Tx, ownerId: string) => {
-  const [row] = await tx
-    .select({ value: count() })
+  const rows = await tx
+    .select({
+      id: wishlistItems.id,
+      originId: wishlistItems.originId,
+      productId: wishlistItems.productId,
+      sourceKind: wishlistItems.sourceKind,
+    })
     .from(wishlistItems)
     .where(
       and(
@@ -31,7 +38,17 @@ export const countActiveWishes = async (tx: Tx, ownerId: string) => {
         isNull(wishlistItems.deletedAt),
       ),
     );
-  return row?.value ?? 0;
+  return distinctWishCount(
+    rows.map((row) => ({
+      id: row.id,
+      status: "active" as const,
+      ...(row.originId ? { originId: row.originId } : {}),
+      source:
+        row.sourceKind === "product"
+          ? { kind: "product" as const, productId: row.productId ?? "" }
+          : { kind: "custom" as const, custom: { title: "" } },
+    })),
+  );
 };
 
 // Порог отправки — правило из core (как checkShareUnlock мока): пройден
@@ -135,6 +152,16 @@ export const listItemsOf = async (
 // той же записи. Его же берут свайпы и «Вернуть» из «Подарили».
 export const nextOrderFor = (ownerId: string) =>
   sql<number>`(select coalesce(min(sort_order), 1) - 1 from wishlist_items where owner_id = ${ownerId} and deleted_at is null)`;
+
+// То же наверх одного вишлиста: порядок у каждого вишлиста свой
+// (spec-multi-wishlists §2.4). Строки без wishlist_id — в «Общем» (inList).
+export const nextOrderInList = (
+  ownerId: string,
+  list: Pick<WishlistRow, "id" | "isDefault">,
+) =>
+  list.isDefault
+    ? sql<number>`(select coalesce(min(sort_order), 1) - 1 from wishlist_items where owner_id = ${ownerId} and (wishlist_id = ${list.id} or wishlist_id is null) and deleted_at is null)`
+    : sql<number>`(select coalesce(min(sort_order), 1) - 1 from wishlist_items where owner_id = ${ownerId} and wishlist_id = ${list.id} and deleted_at is null)`;
 
 // itemKey брони: productId или "custom:<id>" (как itemKeyOf мока).
 // Общий с моком (core): у копии своего желания — ключ оригинала.

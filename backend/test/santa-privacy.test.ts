@@ -1,11 +1,12 @@
 import type { SantaSummary, SantaView } from "@swipeit/core/api/santa/types";
+import type { Wishlist } from "@swipeit/core/api/wishlist/types";
 import { createSeededRandom } from "@swipeit/core/logic/random";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildApp } from "../src/app";
 import { testConfig } from "./config";
-import { santaAssignments } from "../src/db/schema";
+import { santaAssignments, santaGames, santaMembers } from "../src/db/schema";
 import { makeFriends } from "../src/domains/friends/handlers";
 import { NOW, testCatalog } from "./contract/client";
 import { createTestDb, resetDb } from "./db";
@@ -13,7 +14,9 @@ import { createTestDb, resetDb } from "./db";
 // Тайный Санта на сервере (BACKEND.md B11): приватность пар (§4.6, п. 2) в
 // игре на 30 человек (сверка с santa_assignments в базе), после «Передать
 // роль организатора» (S04) и гонка вступлений.
-// Гонка «Провести жеребьёвку» — в test/contract/santa.test.ts.
+// Гонка «Провести жеребьёвку» — в test/contract/santa.test.ts. Выбранный
+// вишлист в игре (spec-multi-wishlists §2.9, L07): название и id — только
+// самому участнику; снимок жеребьёвки (M04) — по выбранному.
 const database = createTestDb();
 afterAll(() => database.close());
 
@@ -237,4 +240,141 @@ describe("Тайный Санта на сервере", () => {
     );
     expect(results.map((r) => r.statusCode).sort()).toEqual([200, 200, 409]);
   }, 120_000);
+
+  it("L07: выбранный вишлист — в santa_members.wishlist_id; название и id не уходят другим участникам и организатору", async () => {
+    const { owner, everyone, gameId } = await fullGame(4);
+    // Каждый, кроме организатора, выбирает свой вишлист с особым названием
+    // после вступления, потом меняет его ещё раз после жеребьёвки.
+    const chosen = new Map<string, Wishlist[]>();
+    for (const [index, member] of everyone.entries()) {
+      const lists: Wishlist[] = [];
+      for (const round of [1, 2]) {
+        lists.push(
+          await ok<Wishlist>(member, "POST", "/wishlists", {
+            name: `Секрет ${index}-${round}`,
+          }),
+        );
+      }
+      // Название желания — без названия вишлиста: письмо его показывает.
+      for (const [round, list] of lists.entries()) {
+        await ok(member, "POST", "/wishlist/items", {
+          title: `Подарок ${index}-${round + 1}`,
+          priceMin: 500,
+          wishlistId: list.id,
+        });
+      }
+      chosen.set(member.id, lists);
+      const view = await ok<SantaView>(
+        member,
+        "POST",
+        `/santa/${gameId}/wishlist`,
+        { wishlistId: lists[0]?.id },
+      );
+      expect(view.me?.wishlist?.id).toBe(lists[0]?.id);
+    }
+    const stored = await database.db
+      .select({
+        userId: santaMembers.userId,
+        wishlistId: santaMembers.wishlistId,
+      })
+      .from(santaMembers)
+      .where(eq(santaMembers.gameId, gameId));
+    expect(
+      Object.fromEntries(stored.map((row) => [row.userId, row.wishlistId])),
+    ).toEqual(
+      Object.fromEntries(
+        everyone.map((member) => [member.id, chosen.get(member.id)?.[0]?.id]),
+      ),
+    );
+
+    // Чужие названия и id вишлистов: ни в одном ответе, кроме своего «me».
+    const expectOnlyOwnList = (member: Person, body: unknown) => {
+      const text = JSON.stringify(body);
+      for (const other of everyone) {
+        if (other === member) continue;
+        for (const list of chosen.get(other.id) ?? []) {
+          expect(text).not.toContain(list.name);
+          expect(text).not.toContain(list.id);
+        }
+      }
+      expect(text).not.toContain("memberWishlists");
+      expect(text).not.toContain("wishlistId");
+    };
+    const drawn = await ok<SantaView>(owner, "POST", `/santa/${gameId}/draw`);
+    expectOnlyOwnList(owner, drawn);
+    for (const member of everyone) {
+      const [, second] = chosen.get(member.id) ?? [];
+      const responses: Array<SantaSummary | SantaView> = [
+        await ok(member, "GET", `/santa/${gameId}`),
+        ...(await ok<SantaSummary[]>(member, "GET", "/santa")),
+        await ok(member, "POST", `/santa/${gameId}/open`),
+        await ok(member, "POST", `/santa/${gameId}/wishlist`, {
+          wishlistId: second?.id,
+        }),
+        await ok(member, "POST", `/santa/${gameId}/join`),
+      ];
+      for (const view of responses) expectOnlyOwnList(member, view);
+      // Свой — только в своём «me» (не в списке игр).
+      expect(responses[0]?.me).toHaveProperty("wishlist");
+      expect(responses[1]?.me).not.toHaveProperty("wishlist");
+    }
+    // Письма — по новому выбору: у каждого Санты желание из второго
+    // вишлиста подопечного, названия вишлиста в письме нет.
+    for (const member of everyone) {
+      const view = await ok<SantaView>(member, "GET", `/santa/${gameId}`);
+      const ward = view.me?.ward;
+      const wardIndex = everyone.findIndex((entry) => entry.id === ward?.id);
+      expect(wardIndex).toBeGreaterThanOrEqual(0);
+      expect(ward?.wishlist.map((item) => item.custom?.title)).toEqual([
+        `Подарок ${wardIndex}-2`,
+      ]);
+    }
+    // Чужой и гость без профиля — тоже ничего.
+    const stranger = await person("Чужой");
+    expectOnlyOwnList(
+      stranger,
+      await ok<SantaView>(stranger, "GET", `/santa/${gameId}`),
+    );
+    const guest = await app.inject({
+      method: "GET",
+      url: `/v1/santa/${gameId}`,
+    });
+    expectOnlyOwnList(stranger, guest.json());
+  }, 120_000);
+
+  it("M04: снимок жеребьёвки и статус — по выбранному вишлисту, а не по всем желаниям", async () => {
+    const { owner, everyone, gameId } = await fullGame(3);
+    // У всех пять желаний в «Общем» (в бюджете); один участник выбрал пустой
+    // «Новый год».
+    for (const member of everyone) {
+      for (let index = 1; index <= 5; index += 1) {
+        await ok(member, "POST", "/wishlist/items", {
+          title: `Общее ${index}`,
+          priceMin: 500,
+        });
+      }
+    }
+    const picky = everyone[1] as Person;
+    const newYear = await ok<Wishlist>(picky, "POST", "/wishlists", {
+      name: "Новый год",
+    });
+    await ok(picky, "POST", `/santa/${gameId}/wishlist`, {
+      wishlistId: newYear.id,
+    });
+    const view = await ok<SantaView>(owner, "GET", `/santa/${gameId}`);
+    expect(view.members.find((member) => member.id === picky.id)).toMatchObject(
+      { hasWishlist: false, wishesInBudget: 0 },
+    );
+    await ok(owner, "POST", `/santa/${gameId}/draw`);
+    const [row] = await database.db
+      .select({ snapshot: santaGames.drawSnapshot })
+      .from(santaGames)
+      .where(eq(santaGames.id, gameId));
+    expect(row?.snapshot).toEqual({
+      members: 3,
+      invitedDropped: 0,
+      withWishlist: 2,
+      enoughInBudget: 2,
+    });
+  });
 });

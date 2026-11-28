@@ -125,6 +125,9 @@ const WishlistShort = z.object({
   // ссылка: гость видит просто «Вишлист Даны». Длиннее лимита — ссылку
   // правили руками, считаем битой.
   l: z.string().max(WISHLIST_NAME_MAX).optional(),
+  // id вишлиста (не «Общего»): мок по нему узнаёт, что вишлист удалили
+  // (spec §5.2). Нет — «Общий» или старая ссылка.
+  w: z.string().max(40).optional(),
   i: z
     .array(
       z.object({
@@ -165,6 +168,8 @@ export type SharedWishlist = {
   // Название для гостя (guestListName): только если его показываем — у
   // непереименованного «Общего» нет, и ссылка не длиннее прежней.
   listName?: string;
+  // id отправленного вишлиста — только не у «Общего» (его не удаляют).
+  listId?: string;
   message?: string;
   occasion?: SharedOccasion;
   owner: {
@@ -186,6 +191,7 @@ export const encodeWishlist = (wishlist: SharedWishlist): string =>
     oc: encodeOccasion(wishlist.occasion),
     m: wishlist.message?.slice(0, 200) || undefined,
     l: wishlist.listName?.trim().slice(0, WISHLIST_NAME_MAX) || undefined,
+    w: wishlist.listId?.slice(0, 40) || undefined,
     i: wishlist.items.map((item) => ({
       p: item.productId,
       k: item.key,
@@ -223,6 +229,7 @@ export const decodeWishlist = (
     occasion: decodeOccasion(short.oc),
     message: short.m,
     listName: short.l?.trim() || undefined,
+    listId: short.w || undefined,
     items: short.i.map((item) => ({
       productId: item.p,
       key: item.k,

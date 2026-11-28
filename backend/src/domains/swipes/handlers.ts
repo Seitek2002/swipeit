@@ -23,10 +23,16 @@ import { lockMe, rowToUser } from "../users/queries";
 import {
   checkShareUnlock,
   countActiveWishes,
-  nextOrderFor,
+  nextOrderInList,
 } from "../wishlist/queries";
 import { swipesOf } from "./queries";
-import { resolveList } from "../wishlists/queries";
+import {
+  defaultOf,
+  inList,
+  ownListsOf,
+  resolveList,
+  type WishlistRow,
+} from "../wishlists/queries";
 import { checkSantaMemberWishlist, hasStep, reachStep } from "../funnel/steps";
 
 // Свайпы своей ленты и ленты по ссылке-фильтру (BACKEND.md B06) — логика
@@ -64,31 +70,54 @@ const refreshTaste = async (
   };
 };
 
-// Активное желание этого товара: «Мимо» и «Вернуть» убирают его.
-const activeProductItem = (ownerId: string, productId: string) =>
+type ListRef = Pick<WishlistRow, "id" | "isDefault">;
+
+// Активное желание этого товара в вишлисте list: «Мимо» и «Вернуть»
+// убирают его, «Хочу» — обновляет.
+const activeProductItem = (ownerId: string, list: ListRef, productId: string) =>
   and(
     eq(wishlistItems.ownerId, ownerId),
+    inList(list),
     eq(wishlistItems.sourceKind, "product"),
     eq(wishlistItems.productId, productId),
     eq(wishlistItems.status, "active"),
     isNull(wishlistItems.deletedAt),
   );
 
-const removeActiveItem = async (tx: Tx, ownerId: string, productId: string) =>
+const removeActiveItem = async (
+  tx: Tx,
+  ownerId: string,
+  list: ListRef,
+  productId: string,
+) =>
   (
     await tx
       .delete(wishlistItems)
-      .where(activeProductItem(ownerId, productId))
+      .where(activeProductItem(ownerId, list, productId))
       .returning({ id: wishlistItems.id })
   ).length > 0;
 
-// «Хочу» и «Очень хочу» в своей ленте — желание в вишлисте. Уже есть —
-// обновить приоритет и вариант; нет — в начало вишлиста wishlistId
-// (главного, spec-multi-wishlists §2.3).
+// Вишлист, куда лёг «Хочу» (product_swipes.wishlist_id): оттуда его
+// убирают «Мимо» и «Вернуть» (spec-multi-wishlists §3.4). Свайп без
+// вишлиста — главный; вишлист с тех пор удалили — «Общий», куда переехали
+// его желания.
+const swipeListOf = async (
+  tx: Tx,
+  owner: { activeWishlistId: null | string; id: string },
+  wishlistId: null | string | undefined,
+): Promise<WishlistRow> => {
+  if (!wishlistId) return resolveList(tx, owner);
+  const lists = await ownListsOf(tx, owner.id);
+  return lists.find((list) => list.id === wishlistId) ?? defaultOf(lists);
+};
+
+// «Хочу» и «Очень хочу» в своей ленте — желание в вишлисте list. Уже есть
+// в нём — обновить приоритет и вариант; нет — наверх этого вишлиста
+// (главного или из меню карточки, spec-multi-wishlists §2.3).
 const upsertWish = async (
   tx: Tx,
   ownerId: string,
-  wishlistId: string,
+  list: ListRef,
   productId: string,
   priority: "normal" | "top",
   variantChoice: Record<string, string> | undefined,
@@ -97,7 +126,7 @@ const upsertWish = async (
   const [existing] = await tx
     .select({ id: wishlistItems.id })
     .from(wishlistItems)
-    .where(activeProductItem(ownerId, productId))
+    .where(activeProductItem(ownerId, list, productId))
     .limit(1);
   if (existing) {
     await tx
@@ -113,9 +142,9 @@ const upsertWish = async (
     sourceKind: "product",
     productId,
     priority,
-    sortOrder: nextOrderFor(ownerId),
+    sortOrder: nextOrderInList(ownerId, list),
     variantChoice: variantChoice ?? null,
-    wishlistId,
+    wishlistId: list.id,
     addedAt: at,
   });
   return id;
@@ -132,7 +161,27 @@ export const createSwipe: ServerHandler = async (ctx, { body }) => {
   let user = rowToUser(row);
   const at = new Date(ctx.clock.now());
   const self = input.context.kind === "self";
+  const like = isLike(input.decision);
   const variantChoice = input.variantChoice ?? null;
+  // «Хочу» — в вишлист из меню карточки (свой, иначе NOT_FOUND) или в
+  // главный; явный вишлист главный не меняет (§2.3).
+  const target =
+    self && like ? await resolveList(ctx.tx, row, input.wishlistId) : null;
+  // Куда лёг прошлый «Хочу» этой карточки: «Мимо» убирает его оттуда.
+  const [previous] =
+    self && !like
+      ? await ctx.tx
+          .select({ wishlistId: productSwipes.wishlistId })
+          .from(productSwipes)
+          .where(
+            and(
+              eq(productSwipes.userId, user.id),
+              eq(productSwipes.contextKey, contextKey(input.context)),
+              eq(productSwipes.productId, input.productId),
+            ),
+          )
+          .limit(1)
+      : [];
 
   // Первый свайп человека; пришёл по ссылке на чужой вишлист — ещё и
   // «гость начал свайпать» (P09).
@@ -169,6 +218,7 @@ export const createSwipe: ServerHandler = async (ctx, { body }) => {
       pickRequestId:
         input.context.kind === "pick" ? input.context.requestId : null,
       variantChoice,
+      wishlistId: target?.id ?? null,
       at,
     })
     .onConflictDoUpdate({
@@ -181,6 +231,7 @@ export const createSwipe: ServerHandler = async (ctx, { body }) => {
         id: `sw_${nanoid(10)}`,
         decision: input.decision,
         variantChoice,
+        wishlistId: target?.id ?? null,
         at,
         seq: sql`nextval(pg_get_serial_sequence('product_swipes', 'seq'))`,
       },
@@ -202,23 +253,28 @@ export const createSwipe: ServerHandler = async (ctx, { body }) => {
     }
   }
 
-  // Передумал: «Мимо» после «Хочу» убирает товар из вишлиста.
+  // Передумал: «Мимо» после «Хочу» убирает товар из того вишлиста, куда
+  // лёг «Хочу».
   const passRemovedItem =
-    self && !isLike(input.decision)
-      ? await removeActiveItem(ctx.tx, user.id, input.productId)
-      : false;
-  const wishlistItemId =
-    self && isLike(input.decision)
-      ? await upsertWish(
+    self && !like
+      ? await removeActiveItem(
           ctx.tx,
           user.id,
-          (await resolveList(ctx.tx, row)).id,
+          await swipeListOf(ctx.tx, row, previous?.wishlistId),
           input.productId,
-          input.decision === "superlike" ? "top" : "normal",
-          input.variantChoice,
-          at,
         )
-      : undefined;
+      : false;
+  const wishlistItemId = target
+    ? await upsertWish(
+        ctx.tx,
+        user.id,
+        target,
+        input.productId,
+        input.decision === "superlike" ? "top" : "normal",
+        input.variantChoice,
+        at,
+      )
+    : undefined;
 
   const share = await checkShareUnlock(ctx.tx, user.id, at);
   if (wishlistItemId) {
@@ -249,6 +305,7 @@ export const createSwipe: ServerHandler = async (ctx, { body }) => {
     shareJustUnlocked: share.shareJustUnlocked,
     tasteJustFormed,
     ...(wishlistItemId ? { wishlistItemId } : {}),
+    ...(target ? { wishlistId: target.id } : {}),
   };
   return response;
 };
@@ -257,7 +314,8 @@ export const createSwipe: ServerHandler = async (ctx, { body }) => {
 // товар в вишлист — убрать его оттуда. Открытая отправка не закрывается.
 export const undoSwipe: ServerHandler = async (ctx, { body }) => {
   const { context } = parseInput(SwipeContextInputSchema, body);
-  const user = rowToUser(await lockMe(ctx));
+  const row = await lockMe(ctx);
+  const user = rowToUser(row);
   const [last] = await ctx.tx
     .select()
     .from(productSwipes)
@@ -274,7 +332,14 @@ export const undoSwipe: ServerHandler = async (ctx, { body }) => {
 
   const self = context.kind === "self";
   const wishlistChanged = self && isLike(last.decision);
-  if (wishlistChanged) await removeActiveItem(ctx.tx, user.id, last.productId);
+  if (wishlistChanged) {
+    await removeActiveItem(
+      ctx.tx,
+      user.id,
+      await swipeListOf(ctx.tx, row, last.wishlistId),
+      last.productId,
+    );
+  }
   const interestsChanged = self
     ? (await refreshTaste(ctx, user)).interestsChanged
     : false;

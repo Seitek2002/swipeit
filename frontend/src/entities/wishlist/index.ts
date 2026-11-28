@@ -1,17 +1,40 @@
 export {
+  useActivateWishlist,
+  useActiveWishlist,
+  useCreateWishlist,
+  useDeleteWishlist,
   useGivingCount,
+  useMultiWishlists,
   useMyReservations,
   useMyWishlist,
   useOpenedWishlists,
+  useOpenWishlist,
+  usePrefetchWishlist,
+  useRenameWishlist,
   useUserWishlist,
+  useUserWishlists,
+  useWishlist,
+  useWishlists,
   useWishlistSummary,
 } from "./api";
+export {
+  isWishlistDeleted,
+  isWishlistMissing,
+  type WishlistsState,
+  wishlistsStateOf,
+} from "./model";
 export type {
+  FriendWishlistSummary,
+  FriendWishlistsResponse,
   Occasion,
   SwipeResponse,
+  Wishlist,
+  WishlistCover,
   WishlistItem,
   WishlistMeta,
   WishlistResponse,
+  WishlistSummary,
+  WishlistsResponse,
 } from "./model";
 export { WishMiniTag } from "./ui/WishMiniTag";
 export {

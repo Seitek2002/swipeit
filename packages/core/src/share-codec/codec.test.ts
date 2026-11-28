@@ -192,6 +192,28 @@ describe("кодек вишлиста: название вишлиста", () =>
     expect(url.length).toBeLessThanOrEqual(2000);
     expect(decodeWishlist(encodeWishlist(big))).toEqual(big);
   });
+
+  it("id вишлиста (L06): туда и обратно; с названием и 30 желаниями — в 2 000 символов", () => {
+    const withId: SharedWishlist = {
+      ...sample,
+      listName: "Новоселье в новой квартире на Южных воротах".slice(0, 40),
+      listId: "wl_Ab3dE6gH9j",
+      items: Array.from({ length: 30 }, (_, index) => ({
+        productId: `p_${String(index + 1).padStart(4, "0")}`,
+        priority: index < 3 ? ("top" as const) : ("normal" as const),
+        variantChoice:
+          index % 4 === 0 ? { color: "black", size: "m" } : undefined,
+        note: index % 5 === 0 ? "Можно любой цвет" : undefined,
+      })),
+    };
+    expect(decodeWishlist(encodeWishlist(withId))?.listId).toBe(
+      "wl_Ab3dE6gH9j",
+    );
+    const url = `https://seitek2002.github.io/swipeit/w/?d=${encodeWishlist(withId)}`;
+    expect(url.length).toBeLessThanOrEqual(2000);
+    // Старая ссылка без id — без него.
+    expect(decodeWishlist(encodeWishlist(sample))?.listId).toBeUndefined();
+  });
 });
 
 describe("кодек ссылки-фильтра и ответа", () => {

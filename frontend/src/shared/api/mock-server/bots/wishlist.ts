@@ -17,11 +17,19 @@ const reservedLine = (bot: User, ownerName: string) =>
       ? `${bot.name} забронировал подарок у ${ownerName}`
       : `${bot.name} — подарок у ${ownerName} в брони`;
 
-// Одна попытка: свободный подарок или null, если брать нечего.
-const tryReserve = async (api: BotApi, bot: User, ownerId: string) => {
+// Одна попытка: свободный подарок или null, если брать нечего. Подарок —
+// из отправленного вишлиста (spec §3.6): listId из триггера; у старого
+// триггера без него — вишлист, который друг видит первым.
+const tryReserve = async (
+  api: BotApi,
+  bot: User,
+  ownerId: string,
+  listId?: string,
+) => {
   const wishlist = await api.as<GuestWishlist>(bot.id, {
     method: "GET",
     path: `/users/${encodeURIComponent(ownerId)}/wishlist`,
+    ...(listId ? { query: { list: listId } } : {}),
   });
   const view = await api.as<ReservationsView>(bot.id, {
     method: "GET",
@@ -50,15 +58,23 @@ const tryReserve = async (api: BotApi, bot: User, ownerId: string) => {
 
 // Подарок мог забрать другой бот или человек между чтением и бронью —
 // тогда берём другой (не больше трёх попыток).
-const reserveOne = async (api: BotApi, bot: User, ownerId: string) => {
+const reserveOne = async (
+  api: BotApi,
+  bot: User,
+  ownerId: string,
+  listId?: string,
+) => {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const ownerName = await tryReserve(api, bot, ownerId);
+      const ownerName = await tryReserve(api, bot, ownerId, listId);
       if (ownerName) {
         api.report(bot.id, reservedLine(bot, ownerName));
       }
       return;
     } catch (error) {
+      // Занято — берём другой. Вишлист успели опустошить или удалить —
+      // бронировать нечего.
+      if (isApiError(error) && error.code === "NOT_FOUND") return;
       if (!isApiError(error) || error.code !== "CONFLICT") throw error;
     }
   }
@@ -67,6 +83,7 @@ const reserveOne = async (api: BotApi, bot: User, ownerId: string) => {
 export const wishlistBehavior: BotBehavior = {
   "wishlist:shared": async (api, event) => {
     const ownerId = event.id;
+    const listId = event.wishlistId;
     const db = await api.db.read();
     const reserved = new Set(
       db.reservations
@@ -81,7 +98,7 @@ export const wishlistBehavior: BotBehavior = {
       );
     const chosen = api.random.shuffle(bots).slice(0, 1 + api.random.int(2));
     for (const bot of chosen) {
-      api.schedule(bot, DELAY_MS, () => reserveOne(api, bot, ownerId));
+      api.schedule(bot, DELAY_MS, () => reserveOne(api, bot, ownerId, listId));
     }
   },
 };

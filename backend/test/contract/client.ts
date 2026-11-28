@@ -27,7 +27,7 @@ import { buildApp } from "../../src/app";
 import { createSession } from "../../src/auth/sessions";
 import { loadCatalog, type ServerCatalog } from "../../src/catalog/load";
 import { testConfig } from "../config";
-import { users, wishlistMeta } from "../../src/db/schema";
+import { uploads, users, wishlistMeta } from "../../src/db/schema";
 import { makeFriends } from "../../src/domains/friends/handlers";
 import { createRecordingHub } from "../../src/realtime/hub";
 import { runSchedulerOnce } from "../../src/scheduler";
@@ -60,6 +60,9 @@ export type ApiClient = {
   expire: () => Promise<string[]>;
   kind: "mock" | "server";
   newUser: () => Promise<{ caller: Caller; me: MeResponse }>;
+  // Загруженное фото своего желания (imageKey): сервер принимает только
+  // свой файл из uploads, у мока фото в IndexedDB — проверять нечего.
+  seedUpload: (caller: Caller, key: string) => Promise<void>;
   // Профиль с заданным id: у мока и сервера тогда один сид ленты (разброс
   // считается от userId и даты), и первые порции можно сравнить.
   userWithId: (id: string) => Promise<Caller>;
@@ -120,6 +123,7 @@ export const createMockClient = async (
       const me = await call<MeResponse>(null, "POST", "/users", {});
       return { me, caller: { id: me.id } };
     },
+    seedUpload: async () => undefined,
     befriend: async (a, b) => {
       await db.write((data) => {
         data.friends[a.id] = [
@@ -221,6 +225,11 @@ export const createServerClient = async (
         {},
       );
       return { me, caller: { id: me.id, token } };
+    },
+    seedUpload: async (caller, key) => {
+      await database.db
+        .insert(uploads)
+        .values({ key, ownerId: caller.id, mime: "image/webp", bytes: 1 });
     },
     befriend: async (a, b) => {
       await database.db.transaction((tx) =>

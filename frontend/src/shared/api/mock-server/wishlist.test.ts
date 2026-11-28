@@ -261,7 +261,8 @@ describe("удаление и отмена удаления", () => {
       `/wishlist/items/${target.id}`,
       userId,
     );
-    expect(removed).toEqual(target);
+    // У товара фото нет — и удалять нечего (spec-multi-wishlists §2.6).
+    expect(removed).toEqual({ ...target, imageOrphaned: false });
     expect(await sortedIds(userId)).not.toContain(target.id);
 
     await call(

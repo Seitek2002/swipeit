@@ -12,7 +12,9 @@ import {
   planParticipants,
   plans,
   reservations,
+  shareLinks,
   uploads,
+  wishlistViews,
 } from "../src/db/schema";
 import { NOW, testCatalog } from "./contract/client";
 import { createTestDb, resetDb } from "./db";
@@ -628,5 +630,104 @@ describe("брони без профиля (B15)", () => {
         })
       ).statusCode,
     ).toBe(401);
+  });
+});
+
+describe("ссылки по вишлисту (spec-multi-wishlists L06)", () => {
+  // Ссылка «Общего», отправленная до 0015: target_id — id владельца.
+  const legacyLink = async (ownerId: string, code = "LegacyAbc1") => {
+    await database.db.insert(shareLinks).values({
+      code,
+      kind: "wishlist",
+      ownerId,
+      targetId: ownerId,
+      createdAt: new Date(NOW - 86_400_000),
+    });
+    return code;
+  };
+
+  const mainOf = async (owner: TestUser) =>
+    (
+      (await server.request(owner, "GET", "/wishlists")).json() as {
+        lists: Array<{ id: string; isDefault: boolean }>;
+      }
+    ).lists.find((list) => list.isDefault)?.id ?? "";
+
+  it("«Общий», отправленный до 0015, — повторная отправка даёт старый код «u_…»; другие вишлисты — свой код", async () => {
+    const { owner, productIds } = await readyOwner();
+    const legacy = await legacyLink(owner.id);
+    const main = await mainOf(owner);
+    expect(
+      (
+        await server.request(owner, "POST", "/wishlist/share", {
+          wishlistId: main,
+        })
+      ).json(),
+    ).toMatchObject({ code: legacy });
+    // Без wishlistId (старый клиент) — тоже «Общий».
+    expect(await share(owner)).toMatchObject({ code: legacy });
+
+    const birthday = (
+      await server.request(owner, "POST", "/wishlists", {
+        name: "День рождения",
+      })
+    ).json() as { id: string };
+    await server.request(owner, "POST", "/swipes", {
+      productId: (await testCatalog()).products[6]?.id,
+      decision: "like",
+      context: { kind: "self" },
+      wishlistId: birthday.id,
+    });
+    const own = (
+      await server.request(owner, "POST", "/wishlist/share", {
+        wishlistId: birthday.id,
+      })
+    ).json() as Share;
+    expect(own.code).not.toBe(legacy);
+    const [row] = await database.db
+      .select()
+      .from(shareLinks)
+      .where(eq(shareLinks.code, own.code));
+    expect(row?.targetId).toBe(birthday.id);
+
+    // Удаление другого вишлиста старую ссылку не трогает.
+    await server.request(owner, "DELETE", `/wishlists/${birthday.id}`);
+    const opened = await server.request(null, "GET", `/share/${legacy}`);
+    expect(opened.statusCode).toBe(200);
+    const { wishlist } = opened.json() as { wishlist: GuestWishlist };
+    expect(wishlist.list).toMatchObject({ id: main, showName: false });
+    expect(wishlist.items.map((item) => item.key)).toEqual(
+      expect.arrayContaining(productIds),
+    );
+    const closed = await server.request(null, "GET", `/share/${own.code}`);
+    expect(closed.statusCode).toBe(404);
+    expect(closed.json()).toMatchObject({
+      code: "NOT_FOUND",
+      reason: "WISHLIST_DELETED",
+      message: "Этот вишлист удалили",
+    });
+  });
+
+  it("«Открывал по ссылке» помнит вишлист; строка до L06 (без wishlist_id) — «Общий»", async () => {
+    const { owner } = await readyOwner();
+    const legacy = await legacyLink(owner.id);
+    const guest = await server.newUser();
+    await server.request(guest, "GET", `/share/${legacy}`);
+    const [view] = await database.db
+      .select()
+      .from(wishlistViews)
+      .where(eq(wishlistViews.viewerId, guest.id));
+    expect(view?.wishlistId).toBe(await mainOf(owner));
+    // Строка, записанная до L06.
+    await database.db
+      .update(wishlistViews)
+      .set({ wishlistId: null })
+      .where(eq(wishlistViews.viewerId, guest.id));
+    const opened = (
+      await server.request(guest, "GET", "/me/opened-wishlists")
+    ).json() as Array<{ deleted?: boolean; listName?: string; url: string }>;
+    expect(opened).toEqual([expect.objectContaining({ url: `/s/${legacy}` })]);
+    expect(opened[0]).not.toHaveProperty("deleted");
+    expect(opened[0]).not.toHaveProperty("listName");
   });
 });

@@ -1,12 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import { ChevronRight, Gift, Plus, Share2 } from "lucide-react";
-import { Reorder } from "motion/react";
+import {
+  ChevronRight,
+  Gift,
+  Heart,
+  MoreVertical,
+  Plus,
+  Share2,
+} from "lucide-react";
+import { Reorder, motion, useReducedMotion } from "motion/react";
 
 import { AppHeader } from "@/widgets/app-header";
 import { FriendPickSheet } from "@/widgets/friend-pick-sheet";
@@ -25,6 +32,7 @@ import {
   type ItemDisplay,
   NoteSheet,
   VariantSheet,
+  WishlistCreateSheet,
   useDeleteItem,
   useReorder,
   useRestoreItem,
@@ -35,18 +43,30 @@ import { WishlistShareSheet, useSentReminder } from "@/features/wishlist-share";
 import type { Product } from "@/entities/product";
 import { useFriends } from "@/entities/user";
 import {
+  type Wishlist,
   type WishlistItem,
+  type WishlistSummary,
+  useActivateWishlist,
+  useDeleteWishlist,
   useGivingCount,
-  useMyWishlist,
+  useOpenWishlist,
+  usePrefetchWishlist,
+  useWishlists,
 } from "@/entities/wishlist";
 
-import type { Occasion } from "@/shared/api";
+import {
+  DEFAULT_WISHLIST_NAME,
+  type Occasion,
+  WISHLIST_ERRORS,
+  isApiError,
+} from "@/shared/api";
 import { ROUTES } from "@/shared/config";
 import { clock, useClockOffset } from "@/shared/lib/clock";
 import { isPastDate, occasionLabel, pluralize } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 import {
   Button,
+  ConfirmDialog,
   EmptyState,
   IconButton,
   Screen,
@@ -54,11 +74,21 @@ import {
   SegmentedControl,
   Skeleton,
   buttonClassName,
+  toast,
 } from "@/shared/ui";
 
+import {
+  activatedToast,
+  deleteListDialog,
+  emptyListText,
+  listHref,
+  wishlistRowOf,
+} from "../model";
 import { GivenHintBanner, ReservationNote } from "./OwnerNotices";
 import { ThanksSheet } from "./ThanksSheet";
 import { WishRow, useItemDisplay } from "./WishRow";
+import { WishlistSettingsSheet } from "./WishlistSettingsSheet";
+import { WishlistTabs } from "./WishlistTabs";
 
 // Порог отправки: 5 желаний в «Хочу», свои тоже (TECH_SPEC §6).
 const UNLOCK_WISHES = 5;
@@ -75,13 +105,41 @@ const byOrder = (a: WishlistItem, b: WishlistItem) => a.order - b.order;
 
 // «Мой вишлист» (DESIGN.md §8.3).
 export const WishlistPage = () => {
-  const { data, isLoading, isError, refetch } = useMyWishlist();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  // Какой вишлист открыт (spec-multi-wishlists §4.1): ?list=, без него —
+  // главный. С выключенным флагом — всегда главный («Общий»), как раньше.
+  const listParam = searchParams?.get("list") ?? null;
+  const open = useOpenWishlist(listParam);
+  const { data, isLoading, isError, refetch } = open.query;
   const friends = useFriends();
   // Список — вместе с карточкой дня рождения друга (auto-tasks V02): друзья
   // приходили позже вишлиста, карточка вставала сверху, и список прыгал
   // (CLS 0,3 на 360×640). Пока друзья грузятся впервые — скелетон.
   const waitingFriends = friends.fetchStatus === "fetching" && !friends.data;
-  const ready = Boolean(data) && !waitingFriends;
+  // Ряд вишлистов — по той же причине: он встаёт над списком. Не пришёл
+  // (ошибка) — экран без ряда, как с одним вишлистом.
+  const waitingLists = useWishlists().isLoading;
+  const waiting = waitingFriends || waitingLists;
+  const ready = Boolean(data) && !waiting;
+  const row = wishlistRowOf(open, data?.wishCount ?? 0);
+  const openId = open.listId;
+  const openSummary = open.summary;
+  const openIsDefault =
+    data?.wishlist?.isDefault ?? openSummary?.isDefault ?? true;
+  const defaultList = open.lists.find((list) => list.isDefault);
+  const prefetch = usePrefetchWishlist();
+  const activate = useActivateWishlist();
+  const deleteList = useDeleteWishlist();
+  const reduceMotion = useReducedMotion();
+  const baseId = useId();
+  const panelId = `${baseId}-panel`;
+  const tabId = (id: string) => `${baseId}-tab-${id}`;
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [deleting, setDeleting] = useState<null | WishlistSummary>(null);
+  // Вишлист, который удаляем отсюда: его «не найден» — не ошибка.
+  const [removedId, setRemovedId] = useState<null | string>(null);
   const reorder = useReorder();
   const updateItem = useUpdateItem();
   const deleteItem = useDeleteItem();
@@ -137,9 +195,8 @@ export const WishlistPage = () => {
 
   // «Отправить вишлист» из «Вишлист готов» ведёт сюда с ?share=1 — шторка
   // отправки открывается сразу (PRD §7, сценарий 2). Параметр снимаем, чтобы
-  // «Назад» и перезагрузка не открывали её снова.
-  const router = useRouter();
-  const shareRequested = useSearchParams()?.get("share") === "1";
+  // «Назад» и перезагрузка не открывали её снова. ?list= оставляем.
+  const shareRequested = searchParams?.get("share") === "1";
   const [shareHandled, setShareHandled] = useState(false);
   if (shareRequested && data && !shareHandled) {
     setShareHandled(true);
@@ -149,8 +206,83 @@ export const WishlistPage = () => {
     }
   }
   useEffect(() => {
-    if (shareRequested && shareHandled) router.replace(ROUTES.WISHLIST);
-  }, [shareRequested, shareHandled, router]);
+    if (shareRequested && shareHandled)
+      router.replace(
+        listParam
+          ? `${ROUTES.WISHLIST}?list=${encodeURIComponent(listParam)}`
+          : ROUTES.WISHLIST,
+      );
+  }, [shareRequested, shareHandled, router, listParam]);
+
+  // Открытого вишлиста нет (удалили на другом телефоне, старая ссылка из
+  // Санты) — на главный. Удалённый отсюда ведёт дальше сам.
+  useEffect(() => {
+    if (!open.missing || listParam === removedId) return;
+    toast(WISHLIST_ERRORS.notFound, { tone: "info" });
+    router.replace(ROUTES.WISHLIST);
+  }, [open.missing, listParam, removedId, router]);
+
+  const openList = (id: string) =>
+    router.replace(listHref(id, open.activeId), { scroll: false });
+
+  const makeMain = (list: Pick<WishlistSummary, "id" | "name">) =>
+    activate.mutate(list.id, {
+      onSuccess: () => toast(activatedToast(list.name)),
+      onError: () =>
+        toast("Не получилось. Попробуй ещё раз", { tone: "error" }),
+    });
+
+  // Новый вишлист открывается сразу; стал главным — он и есть «без ?list=».
+  const handleCreated = (list: Wishlist, madeMain: boolean) =>
+    router.replace(listHref(list.id, madeMain ? list.id : open.activeId), {
+      scroll: false,
+    });
+
+  // Удаление (spec §2.7): желания переехали в «Общий» — его и открываем.
+  const handleDelete = () => {
+    if (!deleting || deleteList.isPending) return;
+    const target = deleting;
+    setRemovedId(target.id);
+    deleteList.mutate(target.id, {
+      onSuccess: () => {
+        setDeleting(null);
+        toast(`Вишлист „${target.name}“ удалён`);
+        if (defaultList) {
+          const nextActive =
+            open.activeId === target.id ? defaultList.id : open.activeId;
+          router.replace(listHref(defaultList.id, nextActive), {
+            scroll: false,
+          });
+        } else router.replace(ROUTES.WISHLIST);
+      },
+      onError: (error) => {
+        setRemovedId(null);
+        toast(
+          isApiError(error)
+            ? error.message
+            : "Не получилось удалить вишлист. Попробуй ещё раз",
+          { tone: "error" },
+        );
+      },
+    });
+  };
+
+  // Из шторки настроек следующая выезжает, когда та уехала.
+  const afterSettings = (next: () => void) => {
+    setSettingsOpen(false);
+    setTimeout(next, 230);
+  };
+
+  const emptyText = emptyListText(open.isMain);
+  const deleteText = deleting
+    ? deleteListDialog(
+        deleting.name,
+        deleting.id === openId
+          ? items.length
+          : deleting.activeCount + deleting.givenCount,
+        defaultList?.name ?? DEFAULT_WISHLIST_NAME,
+      )
+    : null;
   const likesLeft = Math.max(0, UNLOCK_WISHES - (data?.wishCount ?? 0));
   // «Без даты» — строки повода нет (DESIGN.md §8.3, §8.4). Повод прошёл —
   // так и пишем, а не «на Новый год, 31 декабря» в феврале (W03).
@@ -274,163 +406,258 @@ export const WishlistPage = () => {
       <AppHeader
         title="Мой вишлист"
         actions={
-          unlocked && (
-            <IconButton label="Отправить вишлист" onClick={handleShare}>
-              <Share2 aria-hidden size={22} strokeWidth={1.75} />
-            </IconButton>
+          (row.shown || unlocked) && (
+            <>
+              {row.shown && (
+                <IconButton
+                  label="Настроить вишлист"
+                  onClick={() => setSettingsOpen(true)}
+                >
+                  <MoreVertical aria-hidden size={22} strokeWidth={1.75} />
+                </IconButton>
+              )}
+              {/* Пустой вишлист не отправить (spec §2.8) — кнопки нет. */}
+              {unlocked && !(row.shown && ready && active.length === 0) && (
+                <IconButton label="Отправить вишлист" onClick={handleShare}>
+                  <Share2 aria-hidden size={22} strokeWidth={1.75} />
+                </IconButton>
+              )}
+            </>
           )
         }
       />
       <ScreenBody
         className={cn(showFooter && "pb-[calc(var(--tabbar-space)+96px)]")}
       >
-        {occasion && <p className="text-title-3 text-paper px-5">{occasion}</p>}
-        <SegmentedControl
-          className="mx-5 mt-4"
-          label="Вишлист"
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: "want", label: `Хочу ${active.length}` },
-            { value: "given", label: `Подарили ${given.length}` },
-          ]}
-        />
-        {giving > 0 && (
-          // Свои брони у друзей — на виду (W04): кто вернётся через неделю
-          // купить подарок, иначе искал бы их в «Профиль → Друзья».
-          <Link
-            href={`${ROUTES.FRIENDS}#giving`}
-            className="text-caption text-rose mx-5 mt-3 flex min-h-11 items-center gap-1.5"
-          >
-            <Gift aria-hidden size={16} strokeWidth={1.75} />Я дарю:{" "}
-            {pluralize(giving, ["подарок", "подарка", "подарков"])}
-            <ChevronRight aria-hidden size={16} strokeWidth={1.75} />
-          </Link>
-        )}
-
-        {(isLoading || (data && waitingFriends)) && (
-          <div className="flex flex-col gap-2.5 px-5 pt-4">
-            {Array.from({ length: 4 }, (_, index) => (
-              <Skeleton
-                key={index}
-                tone="paper"
-                className="h-20 rounded-[18px]"
-              />
-            ))}
-          </div>
-        )}
-
-        {isError && (
-          <EmptyState
-            className="pt-10"
-            title="Не получилось загрузить вишлист."
-            action={
-              <Button variant="secondary" onClick={() => void refetch()}>
-                Попробовать ещё раз
-              </Button>
-            }
+        {row.shown && (
+          <WishlistTabs
+            lists={open.lists}
+            activeId={open.activeId}
+            openId={openId}
+            canCreate={row.canCreate}
+            panelId={panelId}
+            tabId={tabId}
+            onSelect={openList}
+            onPrefetch={(id) => prefetch(id === open.activeId ? undefined : id)}
+            onCreate={() => setCreateOpen(true)}
           />
         )}
-
-        {ready && data && tab === "want" && active.length > 0 && (
-          <ReservationNote data={data} />
-        )}
-        {/* «Отправить вишлист» в баннере — только когда отправка открыта
-            (5 «Хочу»), иначе он вёл бы в ошибку FORBIDDEN. */}
-        {data &&
-          tab === "want" &&
-          reminder &&
-          reminderShown &&
-          unlocked &&
-          active.length > 0 && (
-            <div className="px-5 pt-3">
-              <ReminderBanner
-                reminder={reminder}
-                stale={sent === "stale"}
-                onSend={(active) => {
-                  setShareOccasion(
-                    active.kind === "birthday"
-                      ? { kind: "birthday" }
-                      : active.kind === "new_year"
-                        ? { kind: "new_year" }
-                        : { kind: "important", dateId: active.dateId },
-                  );
-                  setShareOpen(true);
-                }}
+        {row.showTarget &&
+          (open.isMain ? (
+            <p className="text-caption text-rose mx-5 flex min-h-11 items-center gap-1.5">
+              <Heart
+                aria-hidden
+                size={14}
+                strokeWidth={1.75}
+                fill="currentColor"
               />
-            </div>
-          )}
-        {/* День рождения друга — ниже своего напоминания (auto-tasks P03). */}
-        {ready && data && tab === "want" && (
-          <FriendBirthdayCard
-            className="mx-5 mt-3"
-            onPick={(friend) =>
-              setPickFriend({
-                name: friend.name,
-                // "YYYY-MM-DD" ближайшего наступления → "MM-DD".
-                birthday: friend.date.slice(5),
-              })
-            }
-          />
-        )}
-        {ready && data && tab === "want" && (
-          <GivenHintBanner data={data} onGiven={setHintItem} />
-        )}
-
-        {ready && data && tab === "want" && (
-          <div className="flex flex-col gap-2.5 px-5 pt-4">
-            {active.length === 0 ? (
-              <EmptyState
-                className="pt-6 pb-4"
-                title="Пока пусто. Свайпай вправо то, что хочешь: с пяти желаний вишлист можно отправить друзьям."
-                action={
-                  <Link
-                    href={ROUTES.GIFTS}
-                    className={buttonClassName({ variant: "primary" })}
-                  >
-                    Смотреть подарки
-                  </Link>
-                }
-              />
-            ) : (
-              <>
-                {topIds.length > 0 && renderGroup(topIds, "top")}
-                {normalIds.length > 0 && renderGroup(normalIds, "normal")}
-              </>
-            )}
+              Сюда попадают „Хочу“ из ленты
+            </p>
+          ) : (
             <button
               type="button"
-              onClick={() => setCustomOpen(true)}
-              className="text-rose flex h-14 items-center justify-center gap-2 rounded-[18px] border-[1.5px] border-dashed border-[rgb(255_241_243/0.28)] text-[15px] leading-5 font-semibold"
+              disabled={!openSummary}
+              onClick={() => openSummary && makeMain(openSummary)}
+              className="text-caption text-rose mx-5 flex min-h-11 items-center gap-1.5 font-semibold"
             >
-              <Plus aria-hidden size={20} strokeWidth={1.75} />
-              Своё желание
+              <Heart aria-hidden size={14} strokeWidth={1.75} />
+              Пусть „Хочу“ попадают сюда
             </button>
-          </div>
-        )}
+          ))}
+        <motion.div
+          // Другой вишлист — список плавно появляется (150 мс), экран не
+          // переезжает: как переключение табов (DESIGN.md §7 TabBar).
+          key={listParam ?? "main"}
+          id={row.shown ? panelId : undefined}
+          role={row.shown ? "tabpanel" : undefined}
+          aria-labelledby={row.shown && openId ? tabId(openId) : undefined}
+          initial={row.shown && !reduceMotion ? { opacity: 0 } : false}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.15 }}
+        >
+          {occasion && (
+            <p
+              className={cn(
+                "text-title-3 text-paper px-5",
+                row.shown && "mt-1",
+              )}
+            >
+              {occasion}
+            </p>
+          )}
+          <SegmentedControl
+            className="mx-5 mt-4"
+            label="Вишлист"
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: "want", label: `Хочу ${active.length}` },
+              { value: "given", label: `Подарили ${given.length}` },
+            ]}
+          />
+          {giving > 0 && (
+            // Свои брони у друзей — на виду (W04): кто вернётся через неделю
+            // купить подарок, иначе искал бы их в «Профиль → Друзья».
+            <Link
+              href={`${ROUTES.FRIENDS}#giving`}
+              className="text-caption text-rose mx-5 mt-3 flex min-h-11 items-center gap-1.5"
+            >
+              <Gift aria-hidden size={16} strokeWidth={1.75} />Я дарю:{" "}
+              {pluralize(giving, ["подарок", "подарка", "подарков"])}
+              <ChevronRight aria-hidden size={16} strokeWidth={1.75} />
+            </Link>
+          )}
 
-        {ready && data && tab === "given" && (
-          <div className="px-5 pt-4">
-            {given.length === 0 ? (
-              <EmptyState
-                className="pt-6"
-                title="Здесь будут подарки, которые тебе уже подарили"
-              />
-            ) : (
-              <ul className="flex flex-col gap-2.5">
-                {given.map((item) => (
-                  <WishRow
-                    key={item.id}
-                    item={item}
-                    reorderable={false}
-                    onMenu={openMenu}
-                    {...swipeProps(item)}
-                  />
-                ))}
-              </ul>
+          {(isLoading || (data && waiting) || open.missing) && (
+            <div className="flex flex-col gap-2.5 px-5 pt-4">
+              {Array.from({ length: 4 }, (_, index) => (
+                <Skeleton
+                  key={index}
+                  tone="paper"
+                  className="h-20 rounded-[18px]"
+                />
+              ))}
+            </div>
+          )}
+
+          {isError && !open.missing && (
+            <EmptyState
+              className="pt-10"
+              title="Не получилось загрузить вишлист."
+              action={
+                <Button variant="secondary" onClick={() => void refetch()}>
+                  Попробовать ещё раз
+                </Button>
+              }
+            />
+          )}
+
+          {ready && data && tab === "want" && active.length > 0 && (
+            <ReservationNote data={data} />
+          )}
+          {/* «Отправить вишлист» в баннере — только когда отправка открыта
+            (5 «Хочу»), иначе он вёл бы в ошибку FORBIDDEN. */}
+          {data &&
+            tab === "want" &&
+            reminder &&
+            reminderShown &&
+            unlocked &&
+            active.length > 0 && (
+              <div className="px-5 pt-3">
+                <ReminderBanner
+                  reminder={reminder}
+                  stale={sent === "stale"}
+                  onSend={(active) => {
+                    setShareOccasion(
+                      active.kind === "birthday"
+                        ? { kind: "birthday" }
+                        : active.kind === "new_year"
+                          ? { kind: "new_year" }
+                          : { kind: "important", dateId: active.dateId },
+                    );
+                    setShareOpen(true);
+                  }}
+                />
+              </div>
             )}
-          </div>
-        )}
+          {/* День рождения друга — ниже своего напоминания (auto-tasks P03). */}
+          {ready && data && tab === "want" && (
+            <FriendBirthdayCard
+              className="mx-5 mt-3"
+              onPick={(friend) =>
+                setPickFriend({
+                  name: friend.name,
+                  // "YYYY-MM-DD" ближайшего наступления → "MM-DD".
+                  birthday: friend.date.slice(5),
+                })
+              }
+            />
+          )}
+          {ready && data && tab === "want" && (
+            <GivenHintBanner data={data} onGiven={setHintItem} />
+          )}
+
+          {ready && data && tab === "want" && (
+            <div className="flex flex-col gap-2.5 px-5 pt-4">
+              {active.length === 0 && row.shown && !openIsDefault ? (
+                // Пустой свой вишлист (spec §4.1): не главный — «Свайпать в
+                // этот вишлист» делает его главным и ведёт в ленту.
+                <EmptyState
+                  className="pt-6 pb-4"
+                  title={emptyText.title}
+                  action={
+                    open.isMain || !openSummary ? (
+                      <Link
+                        href={ROUTES.GIFTS}
+                        className={buttonClassName({ variant: "primary" })}
+                      >
+                        {emptyText.action}
+                      </Link>
+                    ) : (
+                      <Button
+                        onClick={() => {
+                          makeMain(openSummary);
+                          router.push(ROUTES.GIFTS);
+                        }}
+                      >
+                        {emptyText.action}
+                      </Button>
+                    )
+                  }
+                />
+              ) : active.length === 0 ? (
+                <EmptyState
+                  className="pt-6 pb-4"
+                  title="Пока пусто. Свайпай вправо то, что хочешь: с пяти желаний вишлист можно отправить друзьям."
+                  action={
+                    <Link
+                      href={ROUTES.GIFTS}
+                      className={buttonClassName({ variant: "primary" })}
+                    >
+                      Смотреть подарки
+                    </Link>
+                  }
+                />
+              ) : (
+                <>
+                  {topIds.length > 0 && renderGroup(topIds, "top")}
+                  {normalIds.length > 0 && renderGroup(normalIds, "normal")}
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => setCustomOpen(true)}
+                className="text-rose flex h-14 items-center justify-center gap-2 rounded-[18px] border-[1.5px] border-dashed border-[rgb(255_241_243/0.28)] text-[15px] leading-5 font-semibold"
+              >
+                <Plus aria-hidden size={20} strokeWidth={1.75} />
+                Своё желание
+              </button>
+            </div>
+          )}
+
+          {ready && data && tab === "given" && (
+            <div className="px-5 pt-4">
+              {given.length === 0 ? (
+                <EmptyState
+                  className="pt-6"
+                  title="Здесь будут подарки, которые тебе уже подарили"
+                />
+              ) : (
+                <ul className="flex flex-col gap-2.5">
+                  {given.map((item) => (
+                    <WishRow
+                      key={item.id}
+                      item={item}
+                      reorderable={false}
+                      onMenu={openMenu}
+                      {...swipeProps(item)}
+                    />
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </motion.div>
       </ScreenBody>
 
       {showFooter && (
@@ -476,7 +703,38 @@ export const WishlistPage = () => {
         onClose={() => setSheet(null)}
         onThanks={(item, title) => setThanks({ item, title })}
       />
-      <CustomWishSheet open={customOpen} onClose={() => setCustomOpen(false)} />
+      <CustomWishSheet
+        open={customOpen}
+        onClose={() => setCustomOpen(false)}
+        wishlistId={open.enabled ? openId : undefined}
+      />
+      <WishlistSettingsSheet
+        list={settingsOpen ? (openSummary ?? null) : null}
+        lists={open.lists}
+        isMain={open.isMain}
+        limitReached={row.limitReached}
+        onClose={() => setSettingsOpen(false)}
+        onActivate={makeMain}
+        onCreate={() => afterSettings(() => setCreateOpen(true))}
+        onDelete={(list) => afterSettings(() => setDeleting(list))}
+      />
+      <WishlistCreateSheet
+        open={createOpen}
+        // С экрана вишлиста новый сразу главный (решение владельца В7).
+        makeActive
+        onClose={() => setCreateOpen(false)}
+        onCreated={handleCreated}
+      />
+      <ConfirmDialog
+        open={deleting !== null}
+        variant="danger"
+        title={deleteText?.title ?? ""}
+        description={deleteText?.description}
+        confirmLabel="Удалить"
+        isLoading={deleteList.isPending}
+        onConfirm={handleDelete}
+        onClose={() => setDeleting(null)}
+      />
       <ThanksSheet
         item={thanks?.item ?? null}
         title={thanks?.title ?? ""}

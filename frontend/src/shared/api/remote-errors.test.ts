@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isApiError } from "./mock-server/errors";
+import { apiErrorReason, isApiError } from "./mock-server/errors";
 import { errorCodeOf, remoteErrorFromResponse } from "./remote-errors";
 
 describe("remoteErrorFromResponse", () => {
@@ -94,6 +94,22 @@ describe("remoteErrorFromResponse", () => {
     });
     expect(error.code).toBe("FORBIDDEN");
     expect(error.message).toBe("Нельзя");
+  });
+
+  it("причина ошибки (WISHLIST_DELETED) доходит до экрана, незнакомая — нет", () => {
+    const deleted = remoteErrorFromResponse(404, {
+      code: "NOT_FOUND",
+      message: "Этот вишлист удалили",
+      reason: "WISHLIST_DELETED",
+    });
+    expect(deleted.reason).toBe("WISHLIST_DELETED");
+    expect(apiErrorReason(deleted)).toBe("WISHLIST_DELETED");
+    const unknown = remoteErrorFromResponse(404, {
+      code: "NOT_FOUND",
+      message: "Нет",
+      reason: "SOMETHING_NEW",
+    });
+    expect(unknown.reason).toBeUndefined();
   });
 });
 

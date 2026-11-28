@@ -17,6 +17,9 @@ import {
 type Props = {
   onClose: () => void;
   open: boolean;
+  // В какой вишлист (несколько вишлистов, spec §2.3): открытый на экране.
+  // Без него — главный, как раньше.
+  wishlistId?: string;
 };
 
 type Errors = { price?: string; title?: string; url?: string };
@@ -32,7 +35,7 @@ const isUrl = (value: string) => /^https?:\/\/\S+\.\S+/i.test(value.trim());
 
 // «Своё желание» (TASKS T08): название, цена от–до, ссылка и фото — по
 // желанию. Фото сжимается и ложится в IndexedDB, в базу — только ключ.
-export const CustomWishSheet = ({ open, onClose }: Props) => {
+export const CustomWishSheet = ({ open, onClose, wishlistId }: Props) => {
   const queryClient = useQueryClient();
   const [title, setTitle] = useState("");
   const [priceMin, setPriceMin] = useState("");
@@ -99,6 +102,7 @@ export const CustomWishSheet = ({ open, onClose }: Props) => {
       priceMax: max ?? min,
       url: url.trim() || undefined,
       imageKey,
+      ...(wishlistId ? { wishlistId } : {}),
     });
   };
 

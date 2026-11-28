@@ -2,16 +2,18 @@
 // (BACKEND.md B02).
 import {
   SHARE_UNLOCK_WISHES,
-  countActiveWishItems,
   shouldUnlockShare,
 } from "@swipeit/core/logic/share-threshold";
+import { distinctWishCount } from "@swipeit/core/logic/wishlists";
 
 import type { Db } from "./db";
 
 export { SHARE_UNLOCK_WISHES };
 
+// Разных подарков в «Хочу» во всех вишлистах человека (spec-multi-wishlists
+// §2.8): копия в другом вишлисте не накручивает порог и бейдж.
 export const countActiveWishes = (db: Db, userId: string): number =>
-  countActiveWishItems(db.wishlistItems[userId] ?? []);
+  distinctWishCount(db.wishlistItems[userId] ?? []);
 
 // Одна проверка для всех, кто добавляет желание в «Хочу»: порог пройден
 // впервые — ставим shareUnlockedAt и говорим клиенту (бант или тост).

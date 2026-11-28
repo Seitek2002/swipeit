@@ -11,6 +11,7 @@ import {
   ordersOnTop,
   planListDeletion,
   resolveActiveWishlistId,
+  santaListGoneText,
   wishlistCounts,
   wishlistCover,
 } from "@swipeit/core/logic/wishlists";
@@ -121,6 +122,7 @@ export const patchWishlist: Handler = async (ctx, { params, body }) => {
 // «Общий» (§2.7, решение В2): наверх, в прежнем порядке; активный двойник
 // там — слияние. Был главным — главный «Общий».
 export const deleteWishlist: Handler = async (ctx, { params }) => {
+  const toasts: string[] = [];
   const response = await ctx.db.write((db): DeleteWishlistResponse => {
     const user = requireUser(ctx, db);
     const lists = ensureLists(db, user.id);
@@ -155,9 +157,26 @@ export const deleteWishlist: Handler = async (ctx, { params }) => {
     if (db.activeWishlist[user.id] === list.id) {
       delete db.activeWishlist[user.id];
     }
+    // Был выбран в Санте — игра видит «Общий», как set null сервера; тост
+    // участнику (§5.3).
+    for (const game of Object.values(db.santaGames)) {
+      if (game.memberWishlists?.[user.id] !== list.id) continue;
+      delete game.memberWishlists[user.id];
+      toasts.push(santaListGoneText(game.title, fallback.name));
+    }
     return { movedCount: merges.length + moves.length };
   });
   changed(ctx);
+  if (toasts.length > 0) {
+    ctx.realtime.publish({
+      type: "db:changed",
+      scope: ["santa"],
+      by: ctx.userId ?? "",
+    });
+  }
+  for (const text of toasts) {
+    ctx.realtime.publish({ type: "toast", text, forUserId: ctx.userId ?? "" });
+  }
   return response;
 };
 

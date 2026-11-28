@@ -295,6 +295,11 @@ export const assertCanRenameWishlist = (
   }
 };
 
+// Тост участнику Санты, чей выбранный в игре вишлист удалили (§5.3): игра
+// теперь видит «Общий» (его желания туда и переехали).
+export const santaListGoneText = (gameTitle: string, defaultName: string) =>
+  `Санта в игре „${gameTitle}“ теперь видит „${defaultName}“`;
+
 // DELETE /wishlists/:id: «Общий» — запасной для главного, старых ссылок,
 // Санты и желаний удалённых вишлистов (§2.2).
 export const assertCanDeleteWishlist = (list: NamedList): void => {

@@ -87,6 +87,18 @@ export const itemsOfList = (
   );
 };
 
+// Вишлист строки среди вишлистов владельца: без wishlistId или с чужим —
+// «Общий» (как itemsOfList).
+export const listIdIn = (
+  lists: readonly Wishlist[],
+  item: Pick<WishlistItem, "wishlistId">,
+): string => {
+  const known = item.wishlistId
+    ? lists.find((list) => list.id === item.wishlistId)
+    : undefined;
+  return known?.id ?? defaultListOf(lists).id;
+};
+
 export const listItemsOf = (
   db: Db,
   lists: readonly Wishlist[],

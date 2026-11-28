@@ -48,9 +48,7 @@ const remindDrawTomorrow = async (ctx: ServerContext, now: number) => {
     }
     const few: string[] = [];
     for (const userId of await botRecipients(ctx.tx, game.participantIds)) {
-      if (
-        (await wishesInBudget(ctx, userId, game.budget)) < SANTA_WISHES_ENOUGH
-      ) {
+      if ((await wishesInBudget(ctx, game, userId)) < SANTA_WISHES_ENOUGH) {
         few.push(userId);
       }
     }

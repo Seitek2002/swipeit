@@ -1,0 +1,13 @@
+// Правила нескольких вишлистов — из пакета @swipeit/core (spec §3.1): одни у
+// экранов, мока, LAN-сервера и backend.
+export {
+  DEFAULT_WISHLIST_NAME,
+  distinctWishCount,
+  itemKeyOf,
+  MAX_WISHLISTS,
+  sameWishlistName,
+  showListName,
+  WISHLIST_ERRORS,
+  WISHLIST_NAME_MAX,
+} from "@swipeit/core/logic/wishlists";
+export { WishlistNameSchema } from "@swipeit/core/api/wishlist/inputs";

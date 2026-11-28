@@ -1,7 +1,12 @@
 import { REMOTE_COPY } from "@/shared/config/remote-copy";
 
 import { shortErrorCode, withErrorCode } from "./error-code";
-import { ApiError, type ApiErrorCode, isApiError } from "./mock-server/errors";
+import {
+  ApiError,
+  type ApiErrorCode,
+  apiErrorReason,
+  isApiError,
+} from "./mock-server/errors";
 
 // Коды ошибок сервера (BACKEND.md §4.5). Новые против LAN — UNAUTHORIZED,
 // RATE_LIMITED и INTERNAL.
@@ -58,6 +63,12 @@ const requestIdOf = (value: unknown): string | undefined =>
     ? value
     : undefined;
 
+// Уточнение кода (spec-multi-wishlists §5.2): «Этот вишлист удалили» — свой
+// экран, а не «Ссылка больше не работает». Незнакомую причину отбрасываем:
+// экран тогда покажет message.
+const reasonOf = (code: ApiErrorCode, reason: unknown) =>
+  apiErrorReason({ name: "ApiError", code, reason });
+
 // Ответ сервера с ошибкой → ApiError, как у мока: экраны различают ошибки
 // по code, а message показывают человеку (он по-русски, §4.5).
 //
@@ -72,7 +83,12 @@ export const remoteErrorFromResponse = (
 ): ApiError => {
   const error =
     typeof body === "object" && body !== null
-      ? (body as { code?: unknown; message?: unknown; requestId?: unknown })
+      ? (body as {
+          code?: unknown;
+          message?: unknown;
+          reason?: unknown;
+          requestId?: unknown;
+        })
       : {};
   const code =
     typeof error.code === "string" && KNOWN_CODES.has(error.code)
@@ -96,6 +112,7 @@ export const remoteErrorFromResponse = (
     code,
     shortCode ? withErrorCode(message, shortCode) : message,
     requestId,
+    reasonOf(code, error.reason),
   );
 };
 

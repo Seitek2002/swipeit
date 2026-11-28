@@ -2,6 +2,7 @@ import {
   drawIssueWithInvites,
   repairAfterLeave,
 } from "@swipeit/core/logic/draw";
+import { occasionForOthersFrom } from "@swipeit/core/logic/occasion";
 import {
   AFTER_DRAW_PATCH_MESSAGE,
   lockedAfterDraw,
@@ -9,6 +10,11 @@ import {
   termsChangedText,
 } from "@swipeit/core/logic/santa-update";
 import { countInSantaBudget } from "@swipeit/core/logic/santa-wishlist";
+import {
+  findOwnWishlist,
+  itemKeyOf,
+  pickSantaWishlist,
+} from "@swipeit/core/logic/wishlists";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 
@@ -21,26 +27,27 @@ import { drawAssignments, drawIssueOf } from "../../santa/draw";
 import {
   CreateSantaInputSchema,
   HandOverSantaInputSchema,
+  JoinSantaInputSchema,
   type SantaGame,
   type SantaGamePublic,
+  type SantaMe,
   type SantaMember,
   type SantaSummary,
   type SantaTickResult,
   type SantaView,
   type SantaWard,
   type SantaWardItem,
+  SantaWishlistInputSchema,
   UpdateSantaInputSchema,
 } from "../../santa/types";
 import type { User } from "../../users/types";
-import type { WishlistItem } from "../../wishlist/types";
+import type { Wishlist, WishlistItem } from "../../wishlist/types";
 import { type Handler, type HandlerContext, nowIso } from "../context";
 import type { Db } from "../db";
 import { ApiError, isApiError, notFound, validation } from "../errors";
-import { occasionForOthers } from "../occasion";
-import { defaultListFrom } from "../wishlists";
+import { defaultListOf, listsOf } from "../wishlists";
 import { parseInput, requireNamedUser, requireUser } from "./common";
 import { guestItems } from "./guest";
-import { itemKeyOf } from "./wishlist";
 
 // Тайный Санта — список, создание, вступление, правка до жеребьёвки,
 // жеребьёвка (вручную и по дате), конверт и «Я купил подарок» (TECH_SPEC
@@ -89,6 +96,53 @@ const isFriend = (ctx: HandlerContext, db: Db, me: string, other: string) =>
 
 const unique = (ids: string[]) => [...new Set(ids)];
 
+// ── Вишлист, который видит Санта (spec-multi-wishlists §2.9) ────────
+
+// Выбранный участником в этой игре; не выбран или удалён — «Общий» (на
+// сервере так же — FK santa_members.wishlist_id on delete set null).
+const santaListOf = (db: Db, game: SantaGame, userId: string): Wishlist => {
+  const lists = listsOf(db, userId);
+  const chosen = game.memberWishlists?.[userId];
+  return lists.find((list) => list.id === chosen) ?? defaultListOf(lists);
+};
+
+// Желания, которые видит Санта участника: активные выбранного вишлиста,
+// как у гостя по его ссылке. По ним — письмо, статус «вишлист готов» и
+// wishesInBudget.
+const santaWishesOf = (db: Db, game: SantaGame, userId: string) =>
+  guestItems(db, userId, santaListOf(db, game, userId));
+
+// Вишлист при вступлении и создании: явный — только свой (чужой — NOT_FOUND
+// «Вишлист не найден»), без него — pickSantaWishlist: «Новый год» по поводу,
+// потом по названию, иначе «Общий».
+const chooseSantaList = (
+  db: Db,
+  userId: string,
+  wishlistId: string | undefined,
+): string => {
+  const lists = listsOf(db, userId);
+  const list = wishlistId
+    ? findOwnWishlist(lists, wishlistId)
+    : (pickSantaWishlist(lists) ?? defaultListOf(lists));
+  return list.id;
+};
+
+const setSantaList = (game: SantaGame, userId: string, wishlistId: string) => {
+  game.memberWishlists = { ...game.memberWishlists, [userId]: wishlistId };
+};
+
+// SantaMe.wishlist — название только самому участнику. С одним «Общим»
+// поля нет: ответ прежний, выбирать нечего (spec §1.1).
+const myListOf = (
+  db: Db,
+  game: SantaGame,
+  userId: string,
+): Pick<SantaMe, "wishlist"> => {
+  if (listsOf(db, userId).length < 2) return {};
+  const list = santaListOf(db, game, userId);
+  return { wishlist: { id: list.id, name: list.name } };
+};
+
 // Все, кто в игре или позван: исключения можно задавать и для тех, кто
 // ещё не вступил.
 const membersOf = (game: SantaGame) =>
@@ -135,7 +189,8 @@ const memberList = (
     .map((user) => {
       const joined = game.participantIds.includes(user.id);
       if (role === "guest") return { ...profileOf(user), joined };
-      const wishes = guestItems(db, user.id);
+      // Статус — по вишлисту, который увидит Санта (§2.9).
+      const wishes = santaWishesOf(db, game, user.id);
       return {
         ...profileOf(user),
         hasWishlist: wishes.length > 0,
@@ -231,15 +286,28 @@ const wardOf = (
 ): null | SantaWard => {
   const ward = db.users[wardId];
   if (!ward) return null;
-  // Сообщение «Общего», пока игра не знает выбранного вишлиста (L07).
-  const meta = defaultListFrom(db, wardId);
+  // Выбранный вишлист подопечного (§2.9): его желания, повод и сообщение.
+  // Названия Санта не видит — подопечный назвал вишлист для себя (§4.8).
+  const list = santaListOf(db, game, wardId);
   // Открытые брони на вишлист подопечного (X02): ключ → кто бронировал.
   const reservers = new Map(
     db.reservations
       .filter((entry) => entry.ownerId === wardId && !entry.closedAt)
       .map((entry) => [entry.itemKey, entry.reserver.userId]),
   );
-  const wishlist = guestItems(db, wardId)
+  const shown = santaWishesOf(db, game, wardId);
+  // «Ты купил: …» остаётся в письме, даже если подопечный сменил вишлист и
+  // купленного в новом нет (§5.3): бронь — Санты, желание он уже видел.
+  const shownKeys = new Set(shown.map(itemKeyOf));
+  const boughtElsewhere = new Map<string, WishlistItem>();
+  for (const item of db.wishlistItems[wardId] ?? []) {
+    const key = itemKeyOf(item);
+    if (item.status !== "active" || shownKeys.has(key)) continue;
+    if (reservers.get(key) === santaId && !boughtElsewhere.has(key)) {
+      boughtElsewhere.set(key, item);
+    }
+  }
+  const wishlist = [...shown, ...boughtElsewhere.values()]
     .map((source): SantaWardItem => {
       const item = guestItemView(source);
       const price = priceOf(item, products);
@@ -259,8 +327,12 @@ const wardOf = (
     ...profileOf(ward),
     // Даты подопечного личные: Санте — только дата и готовый повод.
     // Как у гостя по ссылке: ближайшее наступление, а не сохранённая дата.
-    occasion: occasionForOthers(db, wardId, now),
-    message: meta?.message,
+    occasion: occasionForOthersFrom(
+      db.importantDates[wardId] ?? [],
+      list.occasion,
+      now,
+    ),
+    message: list.message,
     wishlist,
     overBudgetCount: wishlist.filter((item) => item.overBudget).length,
   };
@@ -302,6 +374,7 @@ const viewOf = (
             game.status === "drawn" && wardId
               ? wardOf(db, game, wardId, products, now, userId)
               : null,
+          ...myListOf(db, game, userId),
         }
       : null,
     boughtCount: game.boughtIds.length,
@@ -478,6 +551,12 @@ export const createSantaGame: Handler = async (ctx, { body }) => {
     };
     game.exclusions = normalizeExclusions(game, input.exclusions);
     checkExclusionsPossible(db, game);
+    // Организатор тоже участник: какой вишлист увидит его Санта (§2.9).
+    setSantaList(
+      game,
+      owner.id,
+      chooseSantaList(db, owner.id, input.wishlistId),
+    );
     db.santaGames[game.id] = game;
     return viewOf(db, game, owner.id, products, ctx.clock.now());
   });
@@ -555,8 +634,11 @@ export const updateSantaGame: Handler = async (ctx, { params, body }) => {
 
 // POST /santa/:id/join — вступить: позванный по кнопке или кто угодно по
 // ссылке /santa/join/?id= (TECH_SPEC §8). Только до жеребьёвки. Повторное
-// вступление ничего не меняет.
-export const joinSantaGame: Handler = async (ctx, { params }) => {
+// вступление ничего не меняет — и вишлист тоже: его меняют через
+// POST /santa/:id/wishlist. { wishlistId? } — какой вишлист увидит мой Санта
+// (§2.9), без него — pickSantaWishlist.
+export const joinSantaGame: Handler = async (ctx, { params, body }) => {
+  const { wishlistId } = parseInput(JoinSantaInputSchema, body ?? {});
   const products = await productMap(ctx);
   const { joined, view } = await ctx.db.write((db) => {
     // Сначала — есть ли игра: на битую ссылку имя спрашивать незачем.
@@ -573,8 +655,10 @@ export const joinSantaGame: Handler = async (ctx, { params }) => {
       if (game.participantIds.length >= MAX_MEMBERS) {
         throw conflict("В игре уже 30 человек — больше нельзя");
       }
+      const listId = chooseSantaList(db, user.id, wishlistId);
       game.participantIds.push(user.id);
       game.invitedIds = game.invitedIds.filter((id) => id !== user.id);
+      setSantaList(game, user.id, listId);
       // Вступил ещё один — жеребьёвка по дате пробуется снова (R08).
       delete game.drawFailed;
     }
@@ -593,6 +677,10 @@ export const joinSantaGame: Handler = async (ctx, { params }) => {
 // пробуется снова (R08).
 const dropMember = (game: SantaGame, userId: string) => {
   delete game.drawFailed;
+  // Выбор вишлиста уходит вместе с человеком: вступит снова — выберет заново.
+  game.memberWishlists = Object.fromEntries(
+    Object.entries(game.memberWishlists ?? {}).filter(([id]) => id !== userId),
+  );
   game.participantIds = game.participantIds.filter((id) => id !== userId);
   game.invitedIds = game.invitedIds.filter((id) => id !== userId);
   game.exclusions = game.exclusions.filter(
@@ -724,6 +812,31 @@ export const handOverSantaGame: Handler = async (ctx, { params, body }) => {
   return result.view;
 };
 
+// POST /santa/:id/wishlist { wishlistId } — сменить свой вишлист в игре
+// (spec §2.9, §5.3): только вступивший, до и после жеребьёвки — Санта сразу
+// видит новый (событие santa → перечитать). Вишлист — только свой (чужой —
+// NOT_FOUND). Тот же — ничего не меняет.
+export const setSantaWishlist: Handler = async (ctx, { params, body }) => {
+  const { wishlistId } = parseInput(SantaWishlistInputSchema, body ?? {});
+  const products = await productMap(ctx);
+  const result = await ctx.db.write((db) => {
+    const user = requireUser(ctx, db);
+    const game = findGame(db, params.id);
+    if (!game.participantIds.includes(user.id)) {
+      throw forbidden("Ты не участвуешь в этой игре");
+    }
+    const list = findOwnWishlist(listsOf(db, user.id), wishlistId);
+    const before = santaListOf(db, game, user.id).id;
+    setSantaList(game, user.id, list.id);
+    return {
+      changed: before !== list.id,
+      view: viewOf(db, game, user.id, products, ctx.clock.now()),
+    };
+  });
+  if (result.changed) changed(ctx, result.view.game.id);
+  return result.view;
+};
+
 // Сама жеребьёвка — общая для кнопки организатора и планировщика. Пары —
 // только среди вступивших; кто так и не вступил, из игры выбывает.
 const performDraw = (ctx: HandlerContext, db: Db, game: SantaGame) => {
@@ -805,13 +918,21 @@ export const setSantaBought: Handler = async (ctx, { params, body }) => {
     // ошибка не должна оставить Санту без покупки.
     let reserve = false;
     if (keep && wardId) {
-      if (!guestItems(db, wardId).some((item) => itemKeyOf(item) === keep)) {
-        throw notFound("Такого желания нет");
-      }
       const taken = db.reservations.find(
         (entry) =>
           entry.ownerId === wardId && entry.itemKey === keep && !entry.closedAt,
       );
+      // Желание из вишлиста, который видит Санта. Своя бронь — тоже:
+      // подопечный сменил вишлист, а «Купил: …» остаётся (§5.3).
+      const mineAlready = taken?.reserver.userId === user.id;
+      if (
+        !mineAlready &&
+        !santaWishesOf(db, game, wardId).some(
+          (item) => itemKeyOf(item) === keep,
+        )
+      ) {
+        throw notFound("Такого желания нет");
+      }
       if (taken && taken.reserver.userId !== user.id) {
         throw conflict("Кто-то уже выбрал этот подарок");
       }

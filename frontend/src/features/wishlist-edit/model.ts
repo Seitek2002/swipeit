@@ -1,12 +1,26 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  type QueryKey,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 
-import type { WishlistItem, WishlistResponse } from "@/entities/wishlist";
+import type {
+  WishlistItem,
+  WishlistResponse,
+  WishlistsResponse,
+} from "@/entities/wishlist";
 
 import {
+  type MarkGivenResponse,
+  copyWishlistItem,
   deleteWishlistItem,
+  distinctWishCount,
+  isMultiWishlistsEnabled,
   markWishlistItemGiven,
+  moveWishlistItem,
   reorderWishlist,
   restoreWishlistItem,
   undeleteWishlistItem,
@@ -18,24 +32,108 @@ import { toast } from "@/shared/ui";
 
 type Patch = Parameters<typeof updateWishlistItem>[1];
 
+// Куда переместить или скопировать: id и название для тоста.
+export type WishlistTarget = { id: string; name: string };
+
+type Snapshot = Array<[QueryKey, unknown]>;
+type Context = { previous: Snapshot };
+
+type ApplyOptions = {
+  // Подарок не пропал у человека, а переехал (перемещение): бейдж таба и
+  // порог не трогаем.
+  keepWishCount?: boolean;
+  // Добавка к ряду вишлистов: счётчик цели перемещения (её список не
+  // открыт, и по нему разницу не посчитать).
+  lists?: (data: WishlistsResponse) => WishlistsResponse;
+};
+
+type Delta = { active: number; given: number; wishes: number };
+
+const countOf = (items: readonly WishlistItem[], status: "active" | "given") =>
+  items.filter((item) => item.status === status).length;
+
+const deltaOf = (
+  before: readonly WishlistItem[],
+  after: readonly WishlistItem[],
+): Delta => ({
+  active: countOf(after, "active") - countOf(before, "active"),
+  given: countOf(after, "given") - countOf(before, "given"),
+  wishes: distinctWishCount(after) - distinctWishCount(before),
+});
+
 // Оптимистичное обновление вишлиста по полному циклу (как в imbir,
 // CODESTYLE §10): onMutate меняет кэш сразу → onError откатывает →
 // onSettled перечитывает с «сервера». Реакция на действие — мгновенно.
-const useOptimistic = () => {
-  const queryClient = useQueryClient();
-  const key = wishlistKeys.mine();
-
+//
+// Несколько вишлистов (spec L08): у каждого свой ключ mine(listId), а
+// главный бывает ещё и под mine(). Изменение применяется к каждому
+// закэшированному вишлисту, где есть это желание; счётчики ряда (чипы) и
+// wishCount (бейдж таба) сдвигаются на разницу — по одному разу на вишлист.
+export const optimisticWishlist = (queryClient: QueryClient) => {
   const apply = async (
     change: (data: WishlistResponse) => WishlistResponse,
-  ) => {
-    await queryClient.cancelQueries({ queryKey: key });
-    const previous = queryClient.getQueryData<WishlistResponse>(key);
-    if (previous) queryClient.setQueryData(key, change(previous));
+    options: ApplyOptions = {},
+  ): Promise<Context> => {
+    await Promise.all([
+      queryClient.cancelQueries({ queryKey: wishlistKeys.mine() }),
+      queryClient.cancelQueries({ queryKey: wishlistKeys.lists() }),
+    ]);
+    const previous: Snapshot = [];
+    const deltas = new Map<string, Delta>();
+    const changed = queryClient
+      .getQueriesData<WishlistResponse>({ queryKey: wishlistKeys.mine() })
+      .map(([key, data]) => {
+        const next = data ? change(data) : data;
+        if (!data || !next || next === data) return { key, data, next: data };
+        const listId = data.wishlist?.id ?? JSON.stringify(key);
+        if (!deltas.has(listId)) {
+          deltas.set(listId, deltaOf(data.items, next.items));
+        }
+        return { key, data, next };
+      });
+    const wishes = options.keepWishCount
+      ? 0
+      : [...deltas.values()].reduce((sum, delta) => sum + delta.wishes, 0);
+    for (const { key, data, next } of changed) {
+      if (!data || !next) continue;
+      const final = wishes
+        ? { ...next, wishCount: Math.max(0, next.wishCount + wishes) }
+        : next;
+      if (final === data) continue;
+      previous.push([key, data]);
+      queryClient.setQueryData(key, final);
+    }
+
+    const lists = queryClient.getQueryData<WishlistsResponse>(
+      wishlistKeys.lists(),
+    );
+    if (lists && (deltas.size > 0 || options.lists)) {
+      const counted: WishlistsResponse = {
+        ...lists,
+        lists: lists.lists.map((list) => {
+          const delta = deltas.get(list.id);
+          return delta
+            ? {
+                ...list,
+                activeCount: Math.max(0, list.activeCount + delta.active),
+                givenCount: Math.max(0, list.givenCount + delta.given),
+              }
+            : list;
+        }),
+      };
+      previous.push([wishlistKeys.lists(), lists]);
+      queryClient.setQueryData(
+        wishlistKeys.lists(),
+        options.lists ? options.lists(counted) : counted,
+      );
+    }
     return { previous };
   };
 
-  const rollback = (context?: { previous?: WishlistResponse }) => {
-    if (context?.previous) queryClient.setQueryData(key, context.previous);
+  const rollback = (context?: Context) => {
+    for (const [key, data] of context?.previous ?? []) {
+      queryClient.setQueryData(key, data);
+    }
   };
 
   const settle = () =>
@@ -48,17 +146,60 @@ const mapItem = (
   data: WishlistResponse,
   id: string,
   change: (item: WishlistItem) => WishlistItem,
-): WishlistResponse => ({
+): WishlistResponse =>
+  data.items.some((item) => item.id === id)
+    ? {
+        ...data,
+        items: data.items.map((item) => (item.id === id ? change(item) : item)),
+      }
+    : data;
+
+const removeItem = (data: WishlistResponse, id: string): WishlistResponse =>
+  data.items.some((item) => item.id === id)
+    ? { ...data, items: data.items.filter((item) => item.id !== id) }
+    : data;
+
+// Счётчик вишлиста в ряду на by (цель перемещения и её отмена).
+const bumpList = (
+  data: WishlistsResponse,
+  listId: string,
+  status: WishlistItem["status"],
+  by: number,
+): WishlistsResponse => ({
   ...data,
-  items: data.items.map((item) => (item.id === id ? change(item) : item)),
+  lists: data.lists.map((list) =>
+    list.id !== listId
+      ? list
+      : status === "active"
+        ? { ...list, activeCount: Math.max(0, list.activeCount + by) }
+        : { ...list, givenCount: Math.max(0, list.givenCount + by) },
+  ),
 });
 
-export const useUpdateItem = () => {
-  const { apply, rollback, settle } = useOptimistic();
-  return useMutation({
+// Вишлист желания по кэшу — для wishlistId в теле (порядок своего списка).
+// Флаг выключен — не шлём: у человека один «Общий».
+const listOfItem = (
+  queryClient: QueryClient,
+  id: string | undefined,
+): string | undefined => {
+  if (!id || !isMultiWishlistsEnabled()) return undefined;
+  for (const [, data] of queryClient.getQueriesData<WishlistResponse>({
+    queryKey: wishlistKeys.mine(),
+  })) {
+    const item = data?.items.find((entry) => entry.id === id);
+    if (item?.wishlistId) return item.wishlistId;
+  }
+  return undefined;
+};
+
+// ── Мутации: опции без хуков (их берут хуки ниже и тесты) ────────────────
+
+export const updateItemMutation = (queryClient: QueryClient) => {
+  const { apply, rollback, settle } = optimisticWishlist(queryClient);
+  return {
     mutationFn: ({ id, patch }: { id: string; patch: Patch }) =>
       updateWishlistItem(id, patch),
-    onMutate: ({ id, patch }) =>
+    onMutate: ({ id, patch }: { id: string; patch: Patch }) =>
       apply((data) =>
         mapItem(data, id, (item) => ({
           ...item,
@@ -69,22 +210,25 @@ export const useUpdateItem = () => {
               : patch.note.trim() || undefined,
         })),
       ),
-    onError: (_error, _input, context) => {
+    onError: (_error: unknown, _input: unknown, context?: Context) => {
       rollback(context);
       toast("Не получилось сохранить. Попробуй ещё раз", { tone: "error" });
     },
     onSettled: settle,
-  });
+  };
 };
 
-// Новый ручной порядок: ids — все желания в нужном порядке.
-export const useReorder = () => {
-  const { apply, rollback, settle } = useOptimistic();
-  return useMutation({
-    mutationFn: reorderWishlist,
+// Новый ручной порядок: ids — все желания вишлиста в нужном порядке.
+// Какого вишлиста — по самим желаниям: у каждого свой порядок (spec §2.4).
+export const reorderMutation = (queryClient: QueryClient) => {
+  const { apply, rollback, settle } = optimisticWishlist(queryClient);
+  return {
+    mutationFn: (ids: string[]) =>
+      reorderWishlist(ids, { wishlistId: listOfItem(queryClient, ids[0]) }),
     onMutate: (ids: string[]) =>
       apply((data) => {
         const position = new Map(ids.map((id, index) => [id, index]));
+        if (!data.items.some((item) => position.has(item.id))) return data;
         return {
           ...data,
           items: data.items
@@ -95,32 +239,33 @@ export const useReorder = () => {
             .sort((a, b) => a.order - b.order),
         };
       }),
-    onError: (_error, _ids, context) => {
+    onError: (_error: unknown, _ids: unknown, context?: Context) => {
       rollback(context);
       toast("Не получилось поменять порядок", { tone: "error" });
     },
     onSettled: settle,
-  });
+  };
 };
 
 // Удаление с «Отменить» в тосте (TASKS T08): желание возвращается на то же
 // место с тем же вариантом и заметкой.
-const IMAGE_CLEANUP_MS = 6000;
+export const IMAGE_CLEANUP_MS = 6000;
 
-export const useDeleteItem = () => {
-  const { apply, rollback, settle } = useOptimistic();
-  return useMutation({
+export const deleteItemMutation = (queryClient: QueryClient) => {
+  const { apply, rollback, settle } = optimisticWishlist(queryClient);
+  return {
     mutationFn: (item: WishlistItem) => deleteWishlistItem(item.id),
-    onMutate: (item) =>
-      apply((data) => ({
-        ...data,
-        items: data.items.filter((entry) => entry.id !== item.id),
-      })),
-    onSuccess: (removed) => {
+    onMutate: (item: WishlistItem) =>
+      apply((data) => removeItem(data, item.id)),
+    onSuccess: (response: Awaited<ReturnType<typeof deleteWishlistItem>>) => {
+      // imageOrphaned — служебное поле ответа, в «Отменить» его не шлём.
+      const { imageOrphaned, ...removed } = response;
       // Фото своего желания удаляем, когда «Отменить» уже не нажать: тост с
-      // действием живёт 5 с (или его сменил другой тост).
+      // действием живёт 5 с (или его сменил другой тост). И только если на
+      // фото не ссылается копия в другом вишлисте (spec §2.6); нет поля —
+      // сервер до нескольких вишлистов, копий там не бывает.
       const imageKey =
-        removed.source.kind === "custom"
+        removed.source.kind === "custom" && imageOrphaned !== false
           ? removed.source.custom.imageKey
           : undefined;
       const cleanup = imageKey
@@ -141,12 +286,40 @@ export const useDeleteItem = () => {
         },
       });
     },
-    onError: (_error, _item, context) => {
+    onError: (_error: unknown, _item: unknown, context?: Context) => {
       rollback(context);
       toast("Не получилось удалить", { tone: "error" });
     },
     onSettled: settle,
-  });
+  };
+};
+
+// «Перенесено в „Подарили“ — и в „Новый год“» (spec §2.5): копии подарка в
+// других вишлистах отмечены тоже. Названия — из ряда вишлистов.
+const givenText = (queryClient: QueryClient, item: MarkGivenResponse) => {
+  const base = "Перенесено в «Подарили»";
+  const others = [
+    ...new Set(
+      (item.alsoGiven ?? [])
+        .map((entry) => entry.wishlistId)
+        .filter((id) => id !== item.wishlistId),
+    ),
+  ];
+  if (others.length === 0) return base;
+  const name = queryClient
+    .getQueryData<WishlistsResponse>(wishlistKeys.lists())
+    ?.lists.find((list) => list.id === others[0])?.name;
+  if (others.length === 1 && name) return `${base} — и в „${name}“`;
+  // Вишлистов не больше 10 — других не больше 9: «в 2…9 вишлистах».
+  return others.length === 1
+    ? `${base} — и ещё в одном вишлисте`
+    : `${base} — и ещё в ${others.length} вишлистах`;
+};
+
+type GivenInput = {
+  given: { at: string; fromName?: string; fromUserId?: string };
+  id: string;
+  onThanks?: (item: WishlistItem) => void;
 };
 
 // «Мне это подарили» (DESIGN.md §8.3): тост «Перенесено в „Подарили“» с
@@ -154,23 +327,16 @@ export const useDeleteItem = () => {
 // Даритель указан — вторая кнопка «Сказать спасибо» (T28): момент для
 // спасибо — сразу, а не потом в меню ⋮. onThanks — в переменных мутации:
 // шторка к ответу сервера уже закрыта, а её пропсы — пусты.
-export const useMarkGiven = () => {
-  const { apply, rollback, settle } = useOptimistic();
-  return useMutation({
-    mutationFn: ({
-      id,
-      given,
-    }: {
-      given: { at: string; fromName?: string; fromUserId?: string };
-      id: string;
-      onThanks?: (item: WishlistItem) => void;
-    }) => markWishlistItemGiven(id, given),
-    onMutate: ({ id, given }) =>
+export const markGivenMutation = (queryClient: QueryClient) => {
+  const { apply, rollback, settle } = optimisticWishlist(queryClient);
+  return {
+    mutationFn: ({ id, given }: GivenInput) => markWishlistItemGiven(id, given),
+    onMutate: ({ id, given }: GivenInput) =>
       apply((data) =>
         mapItem(data, id, (item) => ({ ...item, status: "given", given })),
       ),
-    onSuccess: (item, { onThanks }) =>
-      toast("Перенесено в «Подарили»", {
+    onSuccess: (item: MarkGivenResponse, { onThanks }: GivenInput) =>
+      toast(givenText(queryClient, item), {
         action: {
           label: "Отменить",
           onClick: () => {
@@ -184,21 +350,21 @@ export const useMarkGiven = () => {
             ? { label: "Сказать спасибо", onClick: () => onThanks(item) }
             : undefined,
       }),
-    onError: (_error, _input, context) => {
+    onError: (_error: unknown, _input: unknown, context?: Context) => {
       rollback(context);
       toast("Не получилось перенести", { tone: "error" });
     },
     onSettled: settle,
-  });
+  };
 };
 
 // «Вернуть в вишлист» из вкладки «Подарили» — в начало списка, как новое
 // желание (новые — первыми; номер как у сервера: на единицу меньше верхнего).
-export const useRestoreItem = () => {
-  const { apply, rollback, settle } = useOptimistic();
-  return useMutation({
+export const restoreItemMutation = (queryClient: QueryClient) => {
+  const { apply, rollback, settle } = optimisticWishlist(queryClient);
+  return {
     mutationFn: (id: string) => restoreWishlistItem(id),
-    onMutate: (id) =>
+    onMutate: (id: string) =>
       apply((data) => {
         const first = Math.min(1, ...data.items.map((item) => item.order)) - 1;
         return mapItem(data, id, (item) => ({
@@ -209,10 +375,146 @@ export const useRestoreItem = () => {
         }));
       }),
     onSuccess: () => toast("Вернулось в вишлист"),
-    onError: (_error, _id, context) => {
+    onError: (_error: unknown, _id: unknown, context?: Context) => {
       rollback(context);
       toast("Не получилось вернуть", { tone: "error" });
     },
     onSettled: settle,
-  });
+  };
 };
+
+type MoveInput = { item: WishlistItem; to: WishlistTarget };
+
+// «Переместить в другой вишлист» (spec §2.4, §4.2): строка уходит из
+// открытого сразу, счётчик цели в ряду растёт. Ошибка — строка на месте.
+// Слили с двойником в цели — «Отменить» нет: слияние необратимо.
+export const moveItemMutation = (queryClient: QueryClient) => {
+  const { apply, rollback, settle } = optimisticWishlist(queryClient);
+  return {
+    mutationFn: ({ item, to }: MoveInput) =>
+      moveWishlistItem(item.id, { wishlistId: to.id }),
+    onMutate: ({ item, to }: MoveInput) =>
+      apply((data) => removeItem(data, item.id), {
+        keepWishCount: true,
+        lists: (data) => bumpList(data, to.id, item.status, 1),
+      }),
+    onSuccess: (
+      {
+        from,
+        item: moved,
+        merged,
+      }: Awaited<ReturnType<typeof moveWishlistItem>>,
+      { to }: MoveInput,
+    ) => {
+      if (merged) {
+        toast(`Уже был в „${to.name}“ — оставили один`);
+        return;
+      }
+      toast(`Перенесено в „${to.name}“`, {
+        action: {
+          label: "Отменить",
+          onClick: () => {
+            // Обратно на прежнее место (order): строка видна сразу.
+            void apply(
+              (data) =>
+                data.wishlist?.id === from.wishlistId &&
+                !data.items.some((entry) => entry.id === moved.id)
+                  ? {
+                      ...data,
+                      items: [
+                        ...data.items,
+                        {
+                          ...moved,
+                          wishlistId: from.wishlistId,
+                          order: from.order,
+                        },
+                      ].sort((a, b) => a.order - b.order),
+                    }
+                  : // Цель не открыта — её перечитает settle; счётчик
+                    // ряда сдвигаем сами (lists), без двойного счёта.
+                    data,
+              {
+                keepWishCount: true,
+                lists: (data) => bumpList(data, to.id, moved.status, -1),
+              },
+            ).then((context) =>
+              moveWishlistItem(moved.id, {
+                wishlistId: from.wishlistId,
+                order: from.order,
+              })
+                .catch(() => {
+                  rollback(context);
+                  toast("Не получилось вернуть", { tone: "error" });
+                })
+                .finally(() => void settle()),
+            );
+          },
+        },
+      });
+    },
+    onError: (_error: unknown, _input: unknown, context?: Context) => {
+      rollback(context);
+      toast("Не получилось перенести", { tone: "error" });
+    },
+    onSettled: settle,
+  };
+};
+
+type CopyInput = { item: WishlistItem; to: WishlistTarget };
+
+// «Скопировать в другой вишлист» (spec §2.4, §4.2): открытый вишлист не
+// меняется, поэтому без оптимистичного шага. «Отменить» удаляет копию —
+// без тоста «Желание удалено».
+export const copyItemMutation = (queryClient: QueryClient) => {
+  const { settle } = optimisticWishlist(queryClient);
+  return {
+    mutationFn: ({ item, to }: CopyInput) =>
+      copyWishlistItem(item.id, { wishlistId: to.id }),
+    onSuccess: (
+      {
+        alreadyThere,
+        item: copy,
+      }: Awaited<ReturnType<typeof copyWishlistItem>>,
+      { to }: CopyInput,
+    ) => {
+      if (alreadyThere) {
+        toast(`Уже есть в „${to.name}“`, { tone: "info" });
+        return;
+      }
+      toast(`Скопировано в „${to.name}“`, {
+        action: {
+          label: "Отменить",
+          onClick: () => {
+            deleteWishlistItem(copy.id)
+              .catch(() => toast("Не получилось отменить", { tone: "error" }))
+              .finally(() => void settle());
+          },
+        },
+      });
+    },
+    onError: () => toast("Не получилось скопировать", { tone: "error" }),
+    onSettled: settle,
+  };
+};
+
+// ── Хуки экранов ─────────────────────────────────────────────────────────
+
+export const useUpdateItem = () =>
+  useMutation(updateItemMutation(useQueryClient()));
+
+export const useReorder = () => useMutation(reorderMutation(useQueryClient()));
+
+export const useDeleteItem = () =>
+  useMutation(deleteItemMutation(useQueryClient()));
+
+export const useMarkGiven = () =>
+  useMutation(markGivenMutation(useQueryClient()));
+
+export const useRestoreItem = () =>
+  useMutation(restoreItemMutation(useQueryClient()));
+
+export const useMoveItem = () =>
+  useMutation(moveItemMutation(useQueryClient()));
+
+export const useCopyItem = () =>
+  useMutation(copyItemMutation(useQueryClient()));

@@ -49,7 +49,9 @@ export {
 } from "./browser-bots";
 export {
   type ApiErrorCode,
+  type ApiErrorReason,
   ApiError,
+  apiErrorReason,
   isApiError,
   isNameRequired,
 } from "./mock-server/errors";
@@ -88,6 +90,7 @@ export {
   type Environment,
   getMode,
   isMultiWishlistsEnabled,
+  multiWishlistsIn,
   type RemoteInfo,
 } from "./mode";
 export {
@@ -181,6 +184,7 @@ export {
   joinSantaGame,
   openSantaEnvelope,
   setSantaBought,
+  setSantaWishlist,
   leaveSantaGame,
   removeSantaMember,
   tickSanta,
@@ -265,7 +269,9 @@ export {
 export {
   createCustomWish,
   createSwipe,
+  type DeleteWishlistItemResponse,
   deleteWishlistItem,
+  type MarkGivenResponse,
   getMyWishlist,
   markWishlistItemGiven,
   reorderWishlist,
@@ -281,6 +287,32 @@ export {
   shareWishlist,
   updateWishlistMeta,
 } from "./wishlist/requests";
+// Несколько вишлистов (spec-multi-wishlists L08).
+export {
+  activateWishlist,
+  type CopyItemInput,
+  copyWishlistItem,
+  type CreateWishlistInput,
+  createWishlist,
+  deleteWishlist,
+  getUserWishlists,
+  getWishlists,
+  type MoveItemInput,
+  moveWishlistItem,
+  type PatchWishlistInput,
+  updateWishlist,
+} from "./wishlist/lists";
+export {
+  DEFAULT_WISHLIST_NAME,
+  distinctWishCount,
+  itemKeyOf,
+  MAX_WISHLISTS,
+  sameWishlistName,
+  showListName,
+  WISHLIST_ERRORS,
+  WISHLIST_NAME_MAX,
+  WishlistNameSchema,
+} from "./wishlist/rules";
 export {
   createReservation,
   deleteReservation,
@@ -288,9 +320,14 @@ export {
   getReservations,
 } from "./reservations/requests";
 export {
+  type CopyItemResponse,
   type CustomWish,
+  type DeleteWishlistResponse,
   type ExternalWishlist,
+  type FriendWishlistSummary,
+  type FriendWishlistsResponse,
   type GuestWishlist,
+  type MoveItemResponse,
   type Occasion,
   type ProductSwipe,
   type Reservation,
@@ -300,7 +337,11 @@ export {
   type SwipeContext,
   type SwipeDecision,
   type SwipeResponse,
+  type Wishlist,
+  type WishlistCover,
   type WishlistItem,
   type WishlistMeta,
   type WishlistResponse,
+  type WishlistSummary,
+  type WishlistsResponse,
 } from "./wishlist/types";

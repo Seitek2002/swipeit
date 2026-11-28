@@ -36,8 +36,25 @@ export const catalogKeys = {
 
 export const wishlistKeys = {
   all: ["wishlist"] as const,
-  mine: () => [...wishlistKeys.all, "mine"] as const,
-  user: (userId: string) => [...wishlistKeys.all, "user", userId] as const,
+  // Свой вишлист (spec-multi-wishlists L08): без listId — главный, ключ как
+  // до нескольких вишлистов; с listId — этот. Ключ без listId — заодно
+  // префикс всех своих: инвалидация mine() задевает каждый открытый.
+  // Соседние вишлисты — отдельные ключи: переключение их не перечитывает.
+  mine: (listId?: string) =>
+    listId
+      ? ([...wishlistKeys.all, "mine", listId] as const)
+      : ([...wishlistKeys.all, "mine"] as const),
+  // Ряд своих вишлистов и главный (GET /wishlists).
+  lists: () => [...wishlistKeys.all, "lists"] as const,
+  // Вишлист друга: без listId — какой сервер открывает первым.
+  user: (userId: string, listId?: string) =>
+    listId
+      ? ([...wishlistKeys.all, "user", userId, listId] as const)
+      : ([...wishlistKeys.all, "user", userId] as const),
+  // Ряд вишлистов друга (GET /users/:id/wishlists). Не под user(userId):
+  // переключение вишлиста друга не трогает ряд.
+  userLists: (userId: string) =>
+    [...wishlistKeys.all, "user-lists", userId] as const,
   external: (encoded: string) =>
     [...wishlistKeys.all, "external", encoded] as const,
   // «Открывал по ссылке» (X03).

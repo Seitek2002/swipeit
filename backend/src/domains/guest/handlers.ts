@@ -3,16 +3,22 @@ import {
   ReservationsQueryInputSchema,
   ReserveInputSchema,
   ShareLinkInputSchema,
+  ShareWishlistInputSchema,
+  WishlistQueryInputSchema,
 } from "@swipeit/core/api/wishlist/inputs";
 import type {
   ExternalWishlist,
+  FriendWishlistsResponse,
+  FriendWishlistSummary,
   GuestWishlist,
   MyReservation,
+  Occasion,
   OpenedWishlist,
   Reservation,
   ReservationsView,
   WishlistItem,
 } from "@swipeit/core/api/wishlist/types";
+import { toDateKey } from "@swipeit/core/format";
 import {
   ApiError,
   conflict,
@@ -23,6 +29,15 @@ import {
 import { visibleMyReservations } from "@swipeit/core/logic/my-reservations";
 import { occasionForOthersFrom } from "@swipeit/core/logic/occasion";
 import { hashString } from "@swipeit/core/logic/random";
+import {
+  activeKeysOf,
+  assertCanShareWishlist,
+  guestListName,
+  pickFriendWishlist,
+  showListName,
+  wishlistDeleted,
+  wishlistNotFound,
+} from "@swipeit/core/logic/wishlists";
 import { parseInput } from "@swipeit/core/parse-input";
 import type { RealtimeScope } from "@swipeit/core/realtime/types";
 import { decodeWishlist, sharedItemKey } from "@swipeit/core/share-codec";
@@ -54,15 +69,17 @@ import {
 } from "../wishlist/queries";
 import {
   ensureDefaultList,
+  inList,
   metaOf,
+  ownListsOf,
   resolveList,
   type WishlistRow,
 } from "../wishlists/queries";
 import {
   ensureShareLink,
   ensureWishlistLink,
-  isWishlistCode,
   resolveShareLink,
+  wishlistOfCode,
   wishlistOfLink,
 } from "../share/links";
 
@@ -113,9 +130,23 @@ export const guestItemsOf = async (
     });
 };
 
+// Повод вишлиста глазами других — только дата и готовый повод: своё
+// название значимой даты личное (§4.6, п. 3).
+const occasionOfList = async (
+  ctx: ServerContext,
+  ownerId: string,
+  list: WishlistRow,
+): Promise<Occasion | undefined> =>
+  occasionForOthersFrom(
+    await datesOf(ctx.tx, ownerId),
+    (await metaOf(ctx.tx, ownerId, list)).occasion,
+    ctx.clock.now(),
+  );
+
 // Вишлист глазами друга — как GET /users/:id/wishlist мока, плюс фото своих
-// желаний (imageKey: ссылка живая, а не снимок). Повод — только дата и
-// готовый повод: своё название значимой даты личное (§4.6, п. 3).
+// желаний (imageKey: ссылка живая, а не снимок). Только этот вишлист:
+// желаний других вишлистов здесь нет (spec §3.5). list — какой: название
+// гостю показываем, только если showName (у «Общего» — нет, §4.7).
 const guestView = async (
   ctx: ServerContext,
   owner: UserRow,
@@ -123,11 +154,7 @@ const guestView = async (
 ): Promise<GuestWishlist> => {
   const shown = list ?? (await ensureDefaultList(ctx.tx, owner.id));
   const meta = await metaOf(ctx.tx, owner.id, shown);
-  const occasion = occasionForOthersFrom(
-    await datesOf(ctx.tx, owner.id),
-    meta.occasion,
-    ctx.clock.now(),
-  );
+  const occasion = await occasionOfList(ctx, owner.id, shown);
   return {
     owner: {
       name: owner.name ?? "",
@@ -147,34 +174,132 @@ const guestView = async (
       ...(item.variantChoice ? { variantChoice: item.variantChoice } : {}),
       ...(item.note ? { note: item.note } : {}),
     })),
+    list: { id: shown.id, name: shown.name, showName: showListName(shown) },
   };
 };
 
-// GET /users/:id/wishlist — вишлист друга. Остальным — NOT_FOUND (§4.6,
-// п. 5): не говорим даже, что профиль есть.
-export const getUserWishlist: ServerHandler = async (ctx, { params }) => {
+// Владелец, чей вишлист смотрит друг. Остальным — NOT_FOUND (§4.6, п. 5):
+// не говорим даже, что профиль есть.
+const friendOwner = async (ctx: ServerContext, id: string | undefined) => {
   const me = await readMe(ctx);
-  const owner = await readUser(ctx.tx, params.id ?? "");
+  const owner = await readUser(ctx.tx, id ?? "");
   if (!owner || !(await areFriends(ctx.tx, me.id, owner.id))) {
     throw notFound("Профиль не найден");
   }
-  return guestView(ctx, owner);
+  return owner;
+};
+
+type ShownList = { count: number; list: WishlistRow };
+
+// Вишлисты владельца, которые видит друг (§2.10, решение владельца В1): с
+// хотя бы одним желанием в «Хочу». Пустые — его личное: их названий другу
+// не отдаём. Число — как друг их видит (без повторов по ключу брони).
+const friendListsOf = async (
+  ctx: ServerContext,
+  ownerId: string,
+): Promise<ShownList[]> => {
+  const shown: ShownList[] = [];
+  for (const list of await ownListsOf(ctx.tx, ownerId)) {
+    const count = (await guestItemsOf(ctx.tx, ownerId, list)).length;
+    if (count > 0) shown.push({ list, count });
+  }
+  return shown;
+};
+
+// Какой вишлист друга открыть первым (§2.10): с ближайшей датой повода;
+// без дат — «Общий». Даты — как их видит друг (occasionForOthers). Нет
+// непустых — null.
+const friendOpenList = async (
+  ctx: ServerContext,
+  ownerId: string,
+  shown: readonly ShownList[],
+): Promise<null | WishlistRow> => {
+  const dated: Array<{
+    id: string;
+    isDefault: boolean;
+    occasion?: Occasion;
+    row: WishlistRow;
+  }> = [];
+  for (const { list } of shown) {
+    const occasion = await occasionOfList(ctx, ownerId, list);
+    dated.push({
+      id: list.id,
+      isDefault: list.isDefault,
+      ...(occasion ? { occasion } : {}),
+      row: list,
+    });
+  }
+  return pickFriendWishlist(dated, toDateKey(ctx.clock.now()))?.row ?? null;
+};
+
+// GET /users/:id/wishlist?list= — вишлист друга. Без list — по правилу
+// §2.10 (ближайшая дата, иначе «Общий»). Чужой или пустой вишлист —
+// NOT_FOUND «Вишлист не найден», как с чужим желанием; «Общий» открывается
+// и пустым (как раньше).
+export const getUserWishlist: ServerHandler = async (
+  ctx,
+  { params, query },
+) => {
+  const { list: listId } = parseInput(WishlistQueryInputSchema, query ?? {});
+  const owner = await friendOwner(ctx, params.id);
+  const shown = await friendListsOf(ctx, owner.id);
+  if (!listId) {
+    const open = await friendOpenList(ctx, owner.id, shown);
+    return guestView(ctx, owner, open ?? undefined);
+  }
+  const found =
+    shown.find((entry) => entry.list.id === listId)?.list ??
+    (await ownListsOf(ctx.tx, owner.id)).find(
+      (list) => list.id === listId && list.isDefault,
+    );
+  if (!found) throw wishlistNotFound();
+  return guestView(ctx, owner, found);
+};
+
+// GET /users/:id/wishlists — непустые вишлисты друга для ряда в профиле
+// (§2.10, §4.9) и какой открыть первым. Какой у друга главный — не
+// говорим.
+export const getUserWishlists: ServerHandler = async (ctx, { params }) => {
+  const owner = await friendOwner(ctx, params.id);
+  const shown = await friendListsOf(ctx, owner.id);
+  const lists: FriendWishlistSummary[] = [];
+  for (const { list, count } of shown) {
+    const occasion = await occasionOfList(ctx, owner.id, list);
+    lists.push({
+      id: list.id,
+      name: list.name,
+      isDefault: list.isDefault,
+      activeCount: count,
+      ...(occasion ? { occasion } : {}),
+    });
+  }
+  const open = await friendOpenList(ctx, owner.id, shown);
+  const response: FriendWishlistsResponse = {
+    lists,
+    openId: open?.id ?? null,
+  };
+  return response;
 };
 
 // ── Короткие ссылки ──────────────────────────────────────────────────────
 
-// POST /wishlist/share — короткая живая ссылка (§6.2): одна на вишлист,
-// повторная отправка даёт её же. Сначала порог, потом имя: до 5 «Хочу»
-// спрашивать его рано (как в моке).
-export const shareWishlist: ServerHandler = async (ctx) => {
+// POST /wishlist/share { wishlistId? } — короткая живая ссылка (§6.2): одна
+// на вишлист, повторная отправка даёт её же («Общий», отправленный до 0015,
+// — старый код «u_…»). Без wishlistId — «Общий» (старый клиент). Сначала
+// порог (он один на человека), потом вишлист — свой и не пустой, потом имя:
+// до 5 «Хочу» спрашивать его рано (как в моке).
+export const shareWishlist: ServerHandler = async (ctx, { body }) => {
+  const input = parseInput(ShareWishlistInputSchema, body ?? {});
   const me = await lockMe(ctx);
   const meta = await readMeta(ctx.tx, me.id);
   if (!meta?.shareUnlockedAt) {
     throw forbidden("Отправить можно после 5 «Хочу»");
   }
+  const list = input.wishlistId
+    ? await resolveList(ctx.tx, me, input.wishlistId)
+    : await ensureDefaultList(ctx.tx, me.id);
+  assertCanShareWishlist((await guestItemsOf(ctx.tx, me.id, list)).length);
   if (!me.name) throw nameRequired();
-  // Отправляется «Общий», пока клиент не шлёт wishlistId (L06).
-  const list = await ensureDefaultList(ctx.tx, me.id);
   const link = await ensureWishlistLink(ctx, list);
   const firstShare = await reachStep(
     ctx.tx,
@@ -271,13 +396,17 @@ export const getShare: ServerHandler = async (ctx, { params }) => {
     case "wishlist": {
       // «u_…» — «Общий» владельца (ссылки до 0015), «wl_…» — сам вишлист.
       const owner = await readUser(ctx.tx, link.ownerId);
-      const list = owner ? await wishlistOfLink(ctx.tx, link) : null;
-      if (!owner || !list) throw notFound("Ссылка больше не работает");
+      if (!owner) throw notFound("Ссылка больше не работает");
+      // Живая ссылка «wl_…» без вишлиста — его удалили в обход
+      // revokeWishlistLinks: как закрытая (§5.2).
+      const list = await wishlistOfLink(ctx.tx, link);
+      if (!list) throw wishlistDeleted();
       if (ctx.userId && ctx.userId !== owner.id) {
         const visitor = await readUser(ctx.tx, ctx.userId);
         // Воронка: профиль открыл чужой вишлист по ссылке (P09).
         if (visitor) {
-          // «Открывал по ссылке» (X03): последнее открытие этой ссылки.
+          // «Открывал по ссылке» (X03): последнее открытие ссылки этого
+          // владельца — и какой это вишлист (spec §3.5).
           const openedAt = new Date(ctx.clock.now());
           await ctx.tx
             .insert(wishlistViews)
@@ -286,10 +415,11 @@ export const getShare: ServerHandler = async (ctx, { params }) => {
               ownerId: owner.id,
               code: params.code ?? "",
               openedAt,
+              wishlistId: list.id,
             })
             .onConflictDoUpdate({
               target: [wishlistViews.viewerId, wishlistViews.ownerId],
-              set: { code: params.code ?? "", openedAt },
+              set: { code: params.code ?? "", openedAt, wishlistId: list.id },
             });
           await reachStep(ctx.tx, visitor.id, "guest_opened", ctx.clock.now());
           // Ссылка дошла до другого профиля (Q01).
@@ -363,15 +493,25 @@ const ownerRefOf = async (tx: Tx, ownerId: string): Promise<OwnerRef> => {
   return owner ? { kind: "user", owner, ref: owner.id } : { kind: "missing" };
 };
 
-// Доступ к броням настоящего вишлиста — друг или верный код ссылки (§4.4).
-const canReserve = async (
+// Доступ к броням настоящего вишлиста (§4.4, spec §3.5):
+// - верный код ссылки — только этот вишлист: по ответу /reservations и по
+//   бронированию нельзя узнать, что лежит в других вишлистах владельца;
+// - иначе друг — все вишлисты (друг и так видит их в профиле, §2.10);
+// - иначе доступа нет.
+type ReserveAccess =
+  { kind: "friend" } | { kind: "list"; list: WishlistRow } | { kind: "none" };
+
+const reserveAccess = async (
   tx: Tx,
-  meId: string,
+  meId: null | string,
   ownerId: string,
   share: string | undefined,
-) =>
-  (await areFriends(tx, meId, ownerId)) ||
-  (await isWishlistCode(tx, share, ownerId));
+): Promise<ReserveAccess> => {
+  const list = await wishlistOfCode(tx, share, ownerId);
+  if (list) return { kind: "list", list };
+  if (meId && (await areFriends(tx, meId, ownerId))) return { kind: "friend" };
+  return { kind: "none" };
+};
 
 // GET /reservations?ownerId&share? — владельцу только количество (сюрприз),
 // гостю — какие желания заняты, какое его и что уже подарено, без имён.
@@ -387,6 +527,8 @@ export const getReservations: ServerHandler = async (ctx, { query }) => {
   }
 
   let activeKeys = new Set<string>();
+  // Гость по коду — только брони по ключам этого вишлиста; null — все.
+  let shownKeys: null | Set<string> = null;
   if (target.kind === "user") {
     if (me && target.owner.id === me.id) {
       // Владельцу — счётчик главного вишлиста, как GET /wishlist без list.
@@ -406,16 +548,25 @@ export const getReservations: ServerHandler = async (ctx, { query }) => {
       };
       return view;
     }
-    const allowed = me
-      ? await canReserve(ctx.tx, me.id, target.owner.id, input.share)
-      : await isWishlistCode(ctx.tx, input.share, target.owner.id);
-    if (!allowed) {
+    const access = await reserveAccess(
+      ctx.tx,
+      me?.id ?? null,
+      target.owner.id,
+      input.share,
+    );
+    if (access.kind === "none") {
       const view: ReservationsView = { role: "guest", items: [] };
       return view;
     }
-    activeKeys = new Set(
-      (await guestItemsOf(ctx.tx, target.owner.id)).map(itemKeyOf),
-    );
+    if (access.kind === "list") {
+      // И «Хочу», и «Подарили» этого вишлиста: «Уже подарено» тому, кто
+      // бронировал.
+      const items = await listItemsOf(ctx.tx, target.owner.id, access.list);
+      shownKeys = new Set(items.map(itemKeyOf));
+      activeKeys = activeKeysOf(items);
+    } else {
+      activeKeys = activeKeysOf(await itemsOf(ctx.tx, target.owner.id));
+    }
   }
 
   const rows = await ctx.tx
@@ -432,6 +583,7 @@ export const getReservations: ServerHandler = async (ctx, { query }) => {
   const view: ReservationsView = {
     role: "guest",
     items: rows
+      .filter((row) => !shownKeys || shownKeys.has(row.itemKey))
       .filter((row) => !(row.closedAt && activeKeys.has(row.itemKey)))
       .map((row) => ({
         id: row.id,
@@ -471,13 +623,23 @@ export const createReservation: ServerHandler = async (ctx, { body }) => {
   if (target.kind === "user") {
     // Подделанная старая ссылка с id настоящего владельца не трогает его
     // вишлист: бронирует только друг или гость по коду (§6.4).
-    if (!(await canReserve(ctx.tx, me.id, target.owner.id, input.share))) {
+    const access = await reserveAccess(
+      ctx.tx,
+      me.id,
+      target.owner.id,
+      input.share,
+    );
+    if (access.kind === "none") {
       throw forbidden("Бронировать могут только друзья по ссылке");
     }
+    // Гость по коду бронирует только желания этого вишлиста: чужой ключ —
+    // «Такого желания нет», как будто его нет вовсе (spec §3.5).
+    const list = access.kind === "list" ? access.list : null;
     // Живое желание — под FOR SHARE (ревью R2): одновременное «Мне это
     // подарили» дождётся конца брони и закроет её, а бронь, начатая после
     // «подарили», увидит статус given. Без блокировки оставалась открытая
-    // бронь на подаренном желании.
+    // бронь на подаренном желании. Ключ своего желания — id исходного: у
+    // копии это origin_id (spec §2.4).
     const key = input.itemKey;
     const [active] = await ctx.tx
       .select({ id: wishlistItems.id })
@@ -485,21 +647,24 @@ export const createReservation: ServerHandler = async (ctx, { body }) => {
       .where(
         and(
           eq(wishlistItems.ownerId, target.owner.id),
+          ...(list ? [inList(list)] : []),
           isNull(wishlistItems.deletedAt),
           eq(wishlistItems.status, "active"),
           key.startsWith("custom:")
-            ? eq(wishlistItems.id, key.slice("custom:".length))
+            ? sql`coalesce(${wishlistItems.originId}, ${wishlistItems.id}) = ${key.slice("custom:".length)}`
             : eq(wishlistItems.productId, key),
         ),
       )
       .limit(1)
       .for("share");
     if (!active) {
-      const items = await itemsOf(ctx.tx, target.owner.id);
+      const items = list
+        ? await listItemsOf(ctx.tx, target.owner.id, list)
+        : await itemsOf(ctx.tx, target.owner.id);
       if (items.some((entry: WishlistItem) => itemKeyOf(entry) === key)) {
         throw conflict("Это уже подарили");
       }
-      throw notFound("Желание не найдено");
+      throw notFound(list ? "Такого желания нет" : "Желание не найдено");
     }
   }
 
@@ -603,7 +768,13 @@ export const importExternalWishlist: ServerHandler = async (ctx, { body }) => {
   const external: ExternalWishlist = {
     id: `ew_${hashString(encoded).toString(36)}`,
     owner: shared.owner,
-    meta: { occasion: shared.occasion, message: shared.message },
+    meta: {
+      occasion: shared.occasion,
+      message: shared.message,
+      // Название и id вишлиста из ссылки-снимка (spec §3.7).
+      ...(shared.listName ? { listName: shared.listName } : {}),
+      ...(shared.listId ? { listId: shared.listId } : {}),
+    },
     items: shared.items.map((item) => ({
       key: sharedItemKey(item),
       productId: item.productId,
@@ -624,6 +795,18 @@ export const importExternalWishlist: ServerHandler = async (ctx, { body }) => {
 // Других бронирующих в ответе нет; повод — как его видят гости.
 // GET /me/opened-wishlists — «Открывал по ссылке» (X03): вишлисты не
 // друзей, открытые по короткой ссылке, свежие сверху.
+// Вишлист, который человек последним открыл по ссылке этого владельца
+// (wishlist_views.wishlist_id). Удалили — null. Строка до L06 без
+// wishlist_id — «Общий»: тогда отправляли только его.
+const viewedListOf = async (
+  tx: Tx,
+  row: Pick<typeof wishlistViews.$inferSelect, "ownerId" | "wishlistId">,
+): Promise<null | WishlistRow> => {
+  if (!row.wishlistId) return ensureDefaultList(tx, row.ownerId);
+  const lists = await ownListsOf(tx, row.ownerId);
+  return lists.find((list) => list.id === row.wishlistId) ?? null;
+};
+
 export const getOpenedWishlists: ServerHandler = async (ctx) => {
   const me = await readMe(ctx);
   const rows = await ctx.tx
@@ -636,12 +819,12 @@ export const getOpenedWishlists: ServerHandler = async (ctx) => {
     if (await areFriends(ctx.tx, me.id, row.ownerId)) continue;
     const owner = await readUser(ctx.tx, row.ownerId);
     if (!owner) continue;
-    const meta = await metaOf(ctx.tx, owner.id);
-    const occasion = occasionForOthersFrom(
-      await datesOf(ctx.tx, owner.id),
-      meta.occasion,
-      ctx.clock.now(),
-    );
+    // «Вишлист Даны — День рождения» (spec §3.5); удалили — строка ведёт
+    // на «Этот вишлист удалили» (ссылка закрыта, GET /share — причина
+    // WISHLIST_DELETED).
+    const list = await viewedListOf(ctx.tx, row);
+    const occasion = list ? await occasionOfList(ctx, owner.id, list) : null;
+    const listName = list ? guestListName(list) : undefined;
     result.push({
       id: row.code,
       owner: {
@@ -653,6 +836,8 @@ export const getOpenedWishlists: ServerHandler = async (ctx) => {
       ...(occasion ? { occasion } : {}),
       openedAt: row.openedAt.toISOString(),
       url: `/s/${row.code}`,
+      ...(listName ? { listName } : {}),
+      ...(list ? {} : { deleted: true }),
     });
   }
   return result;
@@ -670,36 +855,48 @@ export const getMyReservations: ServerHandler = async (ctx) => {
     if (row.ownerRef.startsWith("ext:")) continue;
     const owner = await readUser(ctx.tx, row.ownerRef);
     if (!owner) continue;
-    const item = (await itemsOf(ctx.tx, owner.id)).find(
-      (entry) => itemKeyOf(entry) === row.itemKey,
-    );
+    const ownerItems = await itemsOf(ctx.tx, owner.id);
+    const item = ownerItems.find((entry) => itemKeyOf(entry) === row.itemKey);
     if (!item) continue;
-    const meta = await metaOf(ctx.tx, owner.id);
-    const occasion = occasionForOthersFrom(
-      await datesOf(ctx.tx, owner.id),
-      meta.occasion,
-      now,
-    );
-    // Не друг — пришёл по ссылке (X03): строка «Я дарю» ведёт к вишлисту
-    // по короткой ссылке, а не в профиль друга.
+    // Не друг — пришёл по ссылке (X03): подпись «по ссылке».
     const byLink = !(await areFriends(ctx.tx, me.id, owner.id));
-    const [view] = byLink
-      ? await ctx.tx
-          .select({ code: wishlistViews.code })
-          .from(wishlistViews)
-          .where(
-            and(
-              eq(wishlistViews.viewerId, me.id),
-              eq(wishlistViews.ownerId, owner.id),
-            ),
-          )
-          .limit(1)
-      : [];
+    // «Вернуться к вишлисту» (spec §3.5): последний открытый по ссылке
+    // вишлист владельца ещё жив и в нём есть это желание — его код. Иначе
+    // у друга — профиль, у не-друга — строка без ссылки. Ссылку на
+    // вишлист, который человеку не отправляли, не выдаём.
+    const [view] = await ctx.tx
+      .select()
+      .from(wishlistViews)
+      .where(
+        and(
+          eq(wishlistViews.viewerId, me.id),
+          eq(wishlistViews.ownerId, owner.id),
+        ),
+      )
+      .limit(1);
+    const viewed = view ? await viewedListOf(ctx.tx, view) : null;
+    const backTo =
+      view &&
+      viewed &&
+      (await listItemsOf(ctx.tx, owner.id, viewed)).some(
+        (entry) => itemKeyOf(entry) === row.itemKey,
+      )
+        ? viewed
+        : null;
+    // Повод — того вишлиста, куда ведёт строка, иначе того, где лежит
+    // желание (у старых строк без вишлиста — «Общий»).
+    const occasionList =
+      backTo ??
+      (await ownListsOf(ctx.tx, owner.id)).find(
+        (entry) => entry.id === item.wishlistId,
+      ) ??
+      (await ensureDefaultList(ctx.tx, owner.id));
+    const occasion = await occasionOfList(ctx, owner.id, occasionList);
     list.push({
       id: row.id,
       itemKey: row.itemKey,
       ...(byLink ? { byLink: true } : {}),
-      ...(view ? { wishlistUrl: `/s/${view.code}` } : {}),
+      ...(backTo && view ? { wishlistUrl: `/s/${view.code}` } : {}),
       closed: Boolean(row.closedAt),
       ...(row.closedAt ? { closedAt: row.closedAt.toISOString() } : {}),
       at: row.at.toISOString(),

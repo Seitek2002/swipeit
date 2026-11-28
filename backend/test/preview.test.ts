@@ -160,3 +160,95 @@ describe("превью коротких ссылок (B16)", () => {
     expect(closed).toContain("Ссылка больше не работает");
   });
 });
+
+describe("превью ссылки вишлиста по вишлисту (spec-multi-wishlists §4.7)", () => {
+  const share = async (who: Person, wishlistId: string) =>
+    (
+      (await call(who, "POST", "/wishlist/share", { wishlistId })).json() as {
+        code: string;
+      }
+    ).code;
+
+  it("«Вишлист Даны — День рождения» и число желаний этого вишлиста; у «Общего» — «Вишлист Даны»; удалили — «Ссылка больше не работает»", async () => {
+    const { products } = await testCatalog();
+    const owner = await person({ name: "Дана" });
+    for (const product of products.slice(0, 5)) {
+      await call(owner, "POST", "/swipes", {
+        productId: product.id,
+        decision: "like",
+        context: { kind: "self" },
+      });
+    }
+    const birthday = (
+      await call(owner, "POST", "/wishlists", { name: "День рождения" })
+    ).json() as { id: string };
+    for (const product of products.slice(5, 7)) {
+      await call(owner, "POST", "/swipes", {
+        productId: product.id,
+        decision: "like",
+        context: { kind: "self" },
+        wishlistId: birthday.id,
+      });
+    }
+    const lists = (
+      await app.inject({
+        method: "GET",
+        url: "/v1/wishlists",
+        headers: { authorization: `Bearer ${owner.token}` },
+      })
+    ).json() as { lists: Array<{ id: string; isDefault: boolean }> };
+    const main = lists.lists.find((list) => list.isDefault)?.id ?? "";
+
+    const birthdayHtml = (
+      await preview(await share(owner, birthday.id), "TelegramBot")
+    ).body;
+    expect(birthdayHtml).toContain(
+      '<meta property="og:title" content="Вишлист Даны — День рождения">',
+    );
+    // Только желания «Дня рождения», не все 7.
+    expect(birthdayHtml).toContain("2 желания");
+    expect(birthdayHtml).not.toContain("7 желаний");
+
+    const mainHtml = (await preview(await share(owner, main), "WhatsApp")).body;
+    expect(mainHtml).toContain(
+      '<meta property="og:title" content="Вишлист Даны">',
+    );
+    expect(mainHtml).toContain("5 желаний");
+    expect(mainHtml).not.toContain("Общий");
+
+    const code = await share(owner, birthday.id);
+    await app.inject({
+      method: "DELETE",
+      url: `/v1/wishlists/${birthday.id}`,
+      headers: { authorization: `Bearer ${owner.token}` },
+    });
+    const closed = (await preview(code, "TelegramBot")).body;
+    expect(closed).toContain("Ссылка больше не работает");
+    expect(closed).not.toContain("День рождения");
+  });
+
+  it("удалённое желание в число не входит", async () => {
+    const { products } = await testCatalog();
+    const owner = await person({ name: "Дана" });
+    const ids: string[] = [];
+    for (const product of products.slice(0, 6)) {
+      const swipe = (
+        await call(owner, "POST", "/swipes", {
+          productId: product.id,
+          decision: "like",
+          context: { kind: "self" },
+        })
+      ).json() as { wishlistItemId?: string };
+      ids.push(swipe.wishlistItemId ?? "");
+    }
+    await app.inject({
+      method: "DELETE",
+      url: `/v1/wishlist/items/${ids[0]}`,
+      headers: { authorization: `Bearer ${owner.token}` },
+    });
+    const { code } = (await call(owner, "POST", "/wishlist/share")).json() as {
+      code: string;
+    };
+    expect((await preview(code, "TelegramBot")).body).toContain("5 желаний");
+  });
+});

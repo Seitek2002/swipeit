@@ -26,7 +26,15 @@ export type BotTrigger =
 export type RealtimeEvent =
   | { activityId: string; planId: string; type: "plan:match" }
   | { at: number; botId: string; text: string; type: "bot:action" }
-  | { by: string; id: string; name: BotTrigger; type: "trigger" }
+  // wishlistId — у «wishlist:shared»: какой вишлист отправили, боты
+  // бронируют из него (spec-multi-wishlists §3.6).
+  | {
+      by: string;
+      id: string;
+      name: BotTrigger;
+      type: "trigger";
+      wishlistId?: string;
+    }
   // by — кто сделал: его пишут мок и LAN, сервер — нет (BACKEND.md §5: в
   // событии брони by выдал бы бронирующего, а фронт его не читает).
   | { by?: string; id?: string; scope: RealtimeScope[]; type: "db:changed" }

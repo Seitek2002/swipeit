@@ -1,9 +1,11 @@
 import { getTransport } from "../transport";
 import type {
   CreateSantaInput,
+  JoinSantaInput,
   SantaSummary,
   SantaTickResult,
   SantaView,
+  SantaWishlistInput,
   UpdateSantaInput,
 } from "./types";
 
@@ -28,8 +30,25 @@ export const updateSantaGame = (
 ): Promise<SantaView> =>
   getTransport().request<SantaView>("PATCH", gamePath(id), patch);
 
-export const joinSantaGame = (id: string): Promise<SantaView> =>
-  getTransport().request<SantaView>("POST", `${gamePath(id)}/join`);
+// wishlistId — какой вишлист увидит Санта (spec §2.9, §4.8); без него —
+// pickSantaWishlist: «Новый год», если он есть, иначе «Общий».
+export const joinSantaGame = (
+  id: string,
+  { wishlistId }: JoinSantaInput = {},
+): Promise<SantaView> =>
+  getTransport().request<SantaView>(
+    "POST",
+    `${gamePath(id)}/join`,
+    wishlistId ? { wishlistId } : undefined,
+  );
+
+// POST /santa/:id/wishlist — сменить свой вишлист в игре, и после
+// жеребьёвки тоже: Санта сразу видит новый (spec §2.9).
+export const setSantaWishlist = (
+  id: string,
+  input: SantaWishlistInput,
+): Promise<SantaView> =>
+  getTransport().request<SantaView>("POST", `${gamePath(id)}/wishlist`, input);
 
 // «Провести жеребьёвку» — только организатор. Невозможные исключения или
 // меньше 3 участников — ApiError CONFLICT с текстом для экрана.

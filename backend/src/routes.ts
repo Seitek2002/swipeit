@@ -42,6 +42,7 @@ import {
   getReservations,
   getShare,
   getUserWishlist,
+  getUserWishlists,
   importExternalWishlist,
   shareWishlist,
 } from "./domains/guest/handlers";
@@ -87,15 +88,18 @@ import {
   openSantaEnvelope,
   removeSantaMember,
   setSantaBought,
+  setSantaWishlist,
   updateSantaGame,
 } from "./domains/santa/handlers";
 import { deleteMe } from "./domains/users/delete";
 import {
+  copyItem,
   createCustomWish,
   deleteItem,
   dismissGivenHint,
   getMyWishlist,
   markGiven,
+  moveItem,
   reorderItems,
   restoreItem,
   undeleteItem,
@@ -161,9 +165,12 @@ export const HANDLERS: Readonly<Record<string, ServerHandler>> = {
   "PATCH /wishlists/:id": patchWishlist,
   "DELETE /wishlists/:id": deleteWishlist,
   "POST /wishlists/:id/activate": activateWishlist,
+  "POST /wishlist/items/:id/move": moveItem,
+  "POST /wishlist/items/:id/copy": copyItem,
   "POST /share-links": createShareLink,
   "GET /share/:code": getShare,
   "GET /users/:id/wishlist": getUserWishlist,
+  "GET /users/:id/wishlists": getUserWishlists,
   "POST /external-wishlists": importExternalWishlist,
   "GET /reservations": getReservations,
   "POST /reservations": createReservation,
@@ -203,6 +210,7 @@ export const HANDLERS: Readonly<Record<string, ServerHandler>> = {
   "POST /santa/:id/leave": leaveSantaGame,
   "DELETE /santa/:id/members/:userId": removeSantaMember,
   "POST /santa/:id/owner": handOverSantaGame,
+  "POST /santa/:id/wishlist": setSantaWishlist,
 };
 
 export type RouteDeps = {

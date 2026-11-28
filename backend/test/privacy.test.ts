@@ -1,11 +1,14 @@
+import type { AddressInfo } from "node:net";
+
 import type { FriendSummary } from "@swipeit/core/api/users/types";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import WebSocket from "ws";
 
 import { santaGames, santaMembers } from "../src/db/schema";
 import { makeFriends } from "../src/domains/friends/handlers";
-import { NOW } from "./contract/client";
+import { NOW, testCatalog } from "./contract/client";
 import { createTestDb, resetDb } from "./db";
-import { createTestServer } from "./server";
+import { createTestServer, type TestUser } from "./server";
 
 // Обязательные тесты приватности (BACKEND.md §4.6). B05 — пункты 3–5;
 // остальные добавят B07–B12.
@@ -183,4 +186,160 @@ describe("друзья (§4.3)", () => {
     ).json() as FriendSummary[];
     expect(back.map((entry) => entry.user.id)).toEqual([me.id]);
   });
+});
+
+// Подключиться к /v1/ws и дождаться ready; raw — всё, что пришло после.
+const connect = (base: string, user: TestUser) =>
+  new Promise<{ close: () => void; raw: string[] }>((resolve, reject) => {
+    const socket = new WebSocket(`ws://${base}/v1/ws`);
+    const client = { raw: [] as string[], close: () => socket.close() };
+    socket.on("open", () =>
+      socket.send(JSON.stringify({ type: "hello", token: user.token })),
+    );
+    socket.on("message", (data) => {
+      const text = String(data);
+      if ((JSON.parse(text) as { type: string }).type === "ready") {
+        resolve(client);
+        return;
+      }
+      client.raw.push(text);
+    });
+    socket.on("error", reject);
+  });
+
+describe("ссылка одного вишлиста не выдаёт другие (spec-multi-wishlists §3.5, L06)", () => {
+  // Дана: «Общий» с 5 «Хочу», «Тайный список» (его она не отправляет) со
+  // своим желанием и товаром и «День рождения», который она отправляет.
+  const SECRET_LIST = "Тайный список";
+  const SECRET_WISH = "Секретный подарок";
+  const setup = async () => {
+    const { products } = await testCatalog();
+    const owner = await server.newUser({ name: "Дана" });
+    const like = (productId: string | undefined, wishlistId?: string) =>
+      server.request(owner, "POST", "/swipes", {
+        productId,
+        decision: "like",
+        context: { kind: "self" },
+        ...(wishlistId ? { wishlistId } : {}),
+      });
+    for (const product of products.slice(0, 5)) await like(product.id);
+    const secret = (
+      await server.request(owner, "POST", "/wishlists", { name: SECRET_LIST })
+    ).json() as { id: string };
+    const secretWish = (
+      await server.request(owner, "POST", "/wishlist/items", {
+        title: SECRET_WISH,
+        wishlistId: secret.id,
+      })
+    ).json() as { id: string };
+    const secretProduct = products[7]?.id ?? "";
+    await like(secretProduct, secret.id);
+    const birthday = (
+      await server.request(owner, "POST", "/wishlists", {
+        name: "День рождения",
+      })
+    ).json() as { id: string };
+    await like(products[6]?.id, birthday.id);
+    const { code } = (
+      await server.request(owner, "POST", "/wishlist/share", {
+        wishlistId: birthday.id,
+      })
+    ).json() as { code: string };
+    // Друг бронирует секретное: его брони по ключу тоже не должны уйти.
+    const friend = await server.newUser({ name: "Нурай" });
+    await befriend(owner.id, friend.id);
+    for (const itemKey of [`custom:${secretWish.id}`, secretProduct]) {
+      await server.request(friend, "POST", "/reservations", {
+        ownerId: owner.id,
+        itemKey,
+      });
+    }
+    const secrets = [
+      SECRET_LIST,
+      SECRET_WISH,
+      secret.id,
+      secretWish.id,
+      secretProduct,
+    ];
+    return { owner, code, friend, secret, secretWish, secretProduct, secrets };
+  };
+
+  it("HTTP: гость по ссылке «День рождения» не видит названия, желаний и броней «Тайного списка» ни одним маршрутом", async () => {
+    const { owner, code, secretWish, secretProduct, secrets } = await setup();
+    // Гость без имени — не друг владельцу: доступ только по коду.
+    const guest = await server.newUser();
+    const byCode = `/reservations?ownerId=${owner.id}&share=${code}`;
+    const answers = [
+      await server.request(guest, "GET", `/share/${code}`),
+      await server.request(guest, "GET", byCode),
+      await server.request(null, "GET", byCode),
+    ];
+    // Бронь чужого ключа по коду — как будто желания нет.
+    for (const itemKey of [`custom:${secretWish.id}`, secretProduct]) {
+      const reserve = await server.request(guest, "POST", "/reservations", {
+        ownerId: owner.id,
+        itemKey,
+        name: "Гость",
+        share: code,
+      });
+      expect(reserve.statusCode).toBe(404);
+      expect(reserve.json().message).toBe("Такого желания нет");
+      answers.push(reserve);
+    }
+    answers.push(
+      await server.request(guest, "GET", "/me/opened-wishlists"),
+      await server.request(guest, "GET", "/me/reservations"),
+      await server.request(guest, "GET", `/users/${owner.id}/wishlists`),
+      await server.request(guest, "GET", `/users/${owner.id}/wishlist`),
+      await server.request(guest, "GET", "/friends"),
+      await server.app.inject({ method: "GET", url: `/s/${code}` }),
+    );
+    for (const answer of answers) {
+      for (const secret of secrets) expect(answer.body).not.toContain(secret);
+    }
+    // Гостю — его вишлист: название и одно желание; броней в нём нет.
+    const opened = answers[0]?.json() as {
+      wishlist: { items: unknown[]; list: { name: string } };
+    };
+    expect(opened.wishlist.list.name).toBe("День рождения");
+    expect(opened.wishlist.items).toHaveLength(1);
+    expect(answers[1]?.json()).toEqual({ role: "guest", items: [] });
+  }, 60_000);
+
+  it("WebSocket: правки и брони «Тайного списка» не приходят гостю ссылки «День рождения»", async () => {
+    const { owner, code, friend, secret, secrets } = await setup();
+    const guest = await server.newUser();
+    await server.request(guest, "GET", `/share/${code}`);
+    await server.app.listen({ host: "127.0.0.1", port: 0 });
+    const { port } = server.app.server.address() as AddressInfo;
+    const guestWs = await connect(`127.0.0.1:${port}`, guest);
+    const ownerWs = await connect(`127.0.0.1:${port}`, owner);
+
+    // Владелец правит «Тайный список», друг снимает свои брони.
+    await server.request(owner, "POST", "/wishlist/items", {
+      title: "Ещё секрет",
+      wishlistId: secret.id,
+    });
+    await server.request(owner, "PATCH", `/wishlists/${secret.id}`, {
+      name: "Совсем тайный",
+    });
+    const mine = (
+      await server.request(friend, "GET", "/me/reservations")
+    ).json() as Array<{ id: string }>;
+    for (const reservation of mine) {
+      await server.request(friend, "DELETE", `/reservations/${reservation.id}`);
+    }
+    // События доставляются после ответа — даём им дойти.
+    await new Promise((done) => setTimeout(done, 200));
+    // Владельцу события приходят — значит, хаб работает.
+    expect(ownerWs.raw.length).toBeGreaterThan(0);
+    for (const text of guestWs.raw) {
+      for (const value of [...secrets, "Ещё секрет", "Совсем тайный"]) {
+        expect(text).not.toContain(value);
+      }
+    }
+    expect(guestWs.raw).toEqual([]);
+    guestWs.close();
+    ownerWs.close();
+  }, 60_000);
 });

@@ -48,6 +48,24 @@ describe("«Открывал по ссылке» (X03)", () => {
     ]);
   });
 
+  it("название вишлиста из снимка (L06): «Вишлист Тимура — День рождения»", () => {
+    const [row] = openedWishlists(
+      [
+        {
+          snapshot: snapshot("ew_b", {
+            userId: "u_timur",
+            meta: { listName: "День рождения", listId: "wl_b" },
+          }),
+          openedAt: "2026-11-28T10:00:00.000Z",
+        },
+      ],
+      { friendIds: NO_FRIENDS, meId: "u_me" },
+    );
+    expect(row?.listName).toBe("День рождения");
+    // id вишлиста гостю в строке не нужен.
+    expect(row).not.toHaveProperty("listId");
+  });
+
   it("две ссылки одного человека — одна строка, последняя открытая", () => {
     const list = openedWishlists(
       [

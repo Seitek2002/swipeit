@@ -1,7 +1,11 @@
 import { REMOTE_COPY } from "@/shared/config/remote-copy";
 import { getActiveUserId } from "@/shared/store";
 
-import { ApiError, type ApiErrorCode } from "./mock-server/errors";
+import {
+  ApiError,
+  type ApiErrorCode,
+  apiErrorReason,
+} from "./mock-server/errors";
 import { apiUrl } from "./mode";
 import type { Transport } from "./transport";
 
@@ -67,6 +71,7 @@ export const httpTransport: Transport = {
       const error = (data === NOT_JSON || !data ? {} : data) as {
         code?: string;
         message?: string;
+        reason?: unknown;
       };
       const code = KNOWN_CODES.includes(error.code as ApiErrorCode)
         ? (error.code as ApiErrorCode)
@@ -79,6 +84,9 @@ export const httpTransport: Transport = {
         // Сервер ноутбука всегда отвечает своим текстом; без него — общий
         // текст сбоя из словаря режимов с сервером (S07).
         error.message ?? REMOTE_COPY.internalError,
+        undefined,
+        // «Этот вишлист удалили» и прочие уточнения кода (spec §5.2).
+        apiErrorReason({ name: "ApiError", code, reason: error.reason }),
       );
     }
     return data as T;

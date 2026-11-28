@@ -134,11 +134,12 @@ export const MoveItemInputSchema = z.object({
 // POST /wishlist/items/:id/copy — копия встаёт наверх вишлиста.
 export const CopyItemInputSchema = z.object({ wishlistId: WishlistIdSchema });
 
-// POST /wishlist/share — какой вишлист отправляем. Без wishlistId —
-// VALIDATION: клиент всегда знает, что отправляет (spec §3.2). Мок и сервер
-// разбирают тело этой схемой с L06; до того отправляют «Общий».
+// POST /wishlist/share — какой вишлист отправляем (spec §3.2, L06). Новый
+// клиент шлёт wishlistId всегда. Без него — «Общий», как раньше: PWA со
+// старой сборкой в кэше отправляет вишлист без тела, и отправка у неё не
+// должна ломаться.
 export const ShareWishlistInputSchema = z.object({
-  wishlistId: WishlistIdSchema,
+  wishlistId: WishlistIdSchema.optional(),
 });
 
 // Сколько удалённое желание ждёт «Отменить» (BACKEND.md §4.4, B07).

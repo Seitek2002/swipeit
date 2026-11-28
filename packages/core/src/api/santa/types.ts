@@ -44,6 +44,10 @@ export const SantaGameSchema = z.object({
   // планировщик игру пропускает; снимают вступление, выход, «Убрать» и
   // правка. Наружу — только в SantaView.drawFailed.
   drawFailed: z.object({ at: z.string(), reason: z.string() }).optional(),
+  // Какой вишлист видит Санта участника (spec-multi-wishlists §2.9):
+  // userId → wishlistId. Нет записи или вишлист удалён — «Общий». Наружу не
+  // отдаётся никогда: выбор каждого — только его (SantaMe.wishlist).
+  memberWishlists: z.record(z.string(), z.string()).optional(),
   createdAt: z.string(),
 });
 
@@ -53,7 +57,12 @@ export type SantaGame = z.infer<typeof SantaGameSchema>;
 // купил подарок, — у всех видно только количество (DESIGN.md §8.8).
 export type SantaGamePublic = Omit<
   SantaGame,
-  "assignments" | "boughtIds" | "drawFailed" | "openedIds" | "removedIds"
+  | "assignments"
+  | "boughtIds"
+  | "drawFailed"
+  | "memberWishlists"
+  | "openedIds"
+  | "removedIds"
 >;
 
 // ── Тела запросов ───────────────────────────────────────────────────
@@ -212,8 +221,9 @@ export type SantaMe = {
   // ждала сети). Показывать — только когда envelope === "opened".
   ward: null | SantaWard;
   // Мой выбранный вишлист в игре (spec §2.9, §4.8) — только мне: другим
-  // участникам и организатору название не уходит. Нет поля — мок и сервер
-  // ещё не знают о выборе (до L07).
+  // участникам и организатору название не уходит. Поле есть, только когда
+  // у меня больше одного вишлиста: с одним «Общим» ответ прежний и выбирать
+  // нечего. Удалённый или не выбранный — «Общий».
   wishlist?: null | { id: string; name: string };
 };
 

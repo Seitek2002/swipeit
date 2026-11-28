@@ -172,6 +172,10 @@ export const ExternalWishlistSchema = z.object({
     // Название отправленного вишлиста — только если его стоит показывать
     // (showListName): у «Общего» его нет (spec §3.7, §4.7).
     listName: z.string().max(40).optional(),
+    // id отправленного вишлиста (не «Общего»): по нему мок узнаёт, что
+    // вишлист удалили, и «Открывал по ссылке» ведёт на «Этот вишлист
+    // удалили» (spec §5.2).
+    listId: z.string().max(40).optional(),
   }),
   items: z.array(
     z.object({
@@ -203,7 +207,8 @@ export type WishlistMeta = z.infer<typeof WishlistMetaSchema>;
 export type Reservation = z.infer<typeof ReservationSchema>;
 export type ExternalWishlist = z.infer<typeof ExternalWishlistSchema>;
 
-// Ответ на свайп: сколько желаний в «Хочу» (свои тоже) и открылся ли шеринг
+// Ответ на свайп: сколько разных желаний в «Хочу» (свои тоже, копия не в
+// счёт — distinctWishCount) и открылся ли шеринг
 // прямо сейчас (по shareJustUnlocked клиент запускает бант, TECH_SPEC §6
 // «Порог отправки»).
 // tasteJustFormed — впервые вывелись 2 интереса, а тост «Подстроили ленту
@@ -287,6 +292,18 @@ export type MoveItemResponse = {
 // POST /wishlist/items/:id/copy. alreadyThere — подарок уже был в цели:
 // ничего не меняли, item — та строка.
 export type CopyItemResponse = { alreadyThere: boolean; item: WishlistItem };
+
+// DELETE /wishlist/items/:id — удалённое желание целиком (для «Отменить») и
+// осталось ли его фото без хозяина (§2.6): у копии своего желания фото
+// общее с оригиналом, клиент удаляет его только при imageOrphaned.
+export type DeleteItemResponse = WishlistItem & { imageOrphaned: boolean };
+
+// POST /wishlist/items/:id/given — «Мне это подарили» отмечает подаренными
+// все активные копии подарка во всех вишлистах (§2.5). alsoGiven — другие
+// отмеченные строки: по ним тост «…— и в „Новый год“».
+export type GivenItemResponse = WishlistItem & {
+  alsoGiven: Array<{ id: string; wishlistId: string }>;
+};
 
 // DELETE /wishlists/:id — сколько желаний переехало в «Общий» (§2.7).
 export type DeleteWishlistResponse = { movedCount: number };

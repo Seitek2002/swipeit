@@ -10,6 +10,9 @@ import { santaAssignments, santaGames, santaMembers } from "../../db/schema";
 // строки santa_members, пары — santa_assignments. Обработчики работают с тем
 // же SantaGame, что и мок, но БЕЗ assignments: пары читает только wardIdOf
 // (§4.6, п. 2), и в загруженную игру они не попадают никогда.
+// memberWishlists — santa_members.wishlist_id вступивших (spec-multi-wishlists
+// §2.9): какой вишлист видит Санта каждого. Наружу не уходит — publicOf его
+// не берёт, своё название — только в SantaMe.wishlist.
 
 export type StoredGame = Omit<SantaGame, "assignments"> & {
   // Жеребьёвка по дате не прошла (R08).
@@ -17,6 +20,10 @@ export type StoredGame = Omit<SantaGame, "assignments"> & {
 };
 
 const toDay = (value: string) => value.slice(0, 10);
+
+// Выбранный вишлист участника; null — «Общий» (не выбран или удалён).
+const chosenListIdOf = (game: StoredGame, userId: string) =>
+  game.memberWishlists?.[userId] ?? null;
 
 export const loadGame = async (
   tx: Tx,
@@ -36,6 +43,11 @@ export const loadGame = async (
     .where(eq(santaMembers.gameId, id))
     .orderBy(asc(santaMembers.seq));
   const joined = members.filter((member) => member.state === "joined");
+  const memberWishlists = Object.fromEntries(
+    joined.flatMap((member) =>
+      member.wishlistId ? [[member.userId, member.wishlistId]] : [],
+    ),
+  );
   return {
     id: row.id,
     title: row.title,
@@ -53,6 +65,7 @@ export const loadGame = async (
     openedIds: joined.filter((m) => m.openedAt).map((m) => m.userId),
     boughtIds: joined.filter((m) => m.boughtAt).map((m) => m.userId),
     removedIds: row.removedIds,
+    memberWishlists,
     ...(row.drawFailedAt
       ? {
           drawFailed: {
@@ -88,9 +101,13 @@ export const insertGame = async (tx: Tx, game: StoredGame, now: number) => {
   const at = new Date(now);
   // По одной строке — seq растёт в порядке: организатор, позванные.
   for (const userId of game.participantIds) {
-    await tx
-      .insert(santaMembers)
-      .values({ gameId: game.id, userId, state: "joined", joinedAt: at });
+    await tx.insert(santaMembers).values({
+      gameId: game.id,
+      userId,
+      state: "joined",
+      joinedAt: at,
+      wishlistId: chosenListIdOf(game, userId),
+    });
   }
   for (const userId of game.invitedIds) {
     await tx
@@ -118,12 +135,19 @@ export const saveGame = async (
   for (const userId of after.participantIds) {
     if (before.participantIds.includes(userId)) continue;
     // Позванный вступил — та же строка; пришёл по ссылке — новая.
+    const wishlistId = chosenListIdOf(after, userId);
     await tx
       .insert(santaMembers)
-      .values({ gameId: after.id, userId, state: "joined", joinedAt: at })
+      .values({
+        gameId: after.id,
+        userId,
+        state: "joined",
+        joinedAt: at,
+        wishlistId,
+      })
       .onConflictDoUpdate({
         target: [santaMembers.gameId, santaMembers.userId],
-        set: { state: "joined", joinedAt: at },
+        set: { state: "joined", joinedAt: at, wishlistId },
       });
   }
   for (const userId of after.invitedIds) {
@@ -139,6 +163,16 @@ export const saveGame = async (
     if (after.invitedIds.includes(userId)) continue;
     if (after.participantIds.includes(userId)) continue;
     await tx.delete(santaMembers).where(memberWhere(after.id, userId));
+  }
+  // Сменил вишлист в игре (POST /santa/:id/wishlist) — до и после жеребьёвки.
+  for (const userId of after.participantIds) {
+    if (!before.participantIds.includes(userId)) continue;
+    const wishlistId = chosenListIdOf(after, userId);
+    if (wishlistId === chosenListIdOf(before, userId)) continue;
+    await tx
+      .update(santaMembers)
+      .set({ wishlistId })
+      .where(memberWhere(after.id, userId));
   }
   for (const userId of after.participantIds) {
     const opened = after.openedIds.includes(userId);

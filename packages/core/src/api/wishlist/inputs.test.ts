@@ -109,10 +109,13 @@ describe("тела запросов нескольких вишлистов (spe
     ).toBe("Вишлист не найден");
   });
 
-  it("отправка — без wishlistId нельзя", () => {
-    expect(messageOf(() => parseInput(ShareWishlistInputSchema, {}))).toBe(
-      "Выбери вишлист",
-    );
+  // L06: без wishlistId — «Общий». PWA со старой сборкой в кэше отправляет
+  // вишлист без тела; новый клиент шлёт wishlistId всегда.
+  it("отправка — wishlistId: без него старый клиент отправляет «Общий», пустой — VALIDATION", () => {
+    expect(parseInput(ShareWishlistInputSchema, {})).toEqual({});
+    expect(
+      messageOf(() => parseInput(ShareWishlistInputSchema, { wishlistId: "" })),
+    ).toBe("Выбери вишлист");
     expect(
       parseInput(ShareWishlistInputSchema, { wishlistId: "wl_1" }),
     ).toEqual({

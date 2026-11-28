@@ -6,7 +6,11 @@ import { nanoid } from "nanoid";
 
 import type { Product } from "../../catalog/types";
 import type { User } from "../../users/types";
-import type { SwipeResponse } from "../../wishlist/types";
+import type {
+  SwipeResponse,
+  Wishlist,
+  WishlistItem,
+} from "../../wishlist/types";
 import { type Handler, nowIso } from "../context";
 import type { Db } from "../db";
 import { notFound } from "../errors";
@@ -18,15 +22,49 @@ import {
   isTasteJustFormed,
   tasteOf,
 } from "../taste";
-import { ensureLists, resolveListOf } from "../wishlists";
+import { defaultListOf, ensureLists, resolveListOf } from "../wishlists";
 import { parseInput, requireUser } from "./common";
-import { nextOrder } from "./wishlist";
+import { nextOrder, rowsInList } from "./wishlist";
 
 // Порог шеринга: после 5 «Хочу» вишлист можно отправить (решение владельца
 // от 26.11.2026). Считаются лайки, а не свайпы вообще.
 
 const isLike = (decision: string) =>
   decision === "like" || decision === "superlike";
+
+// Вишлист, куда лёг «Хочу» (swipe.wishlistId): оттуда его убирают «Мимо» и
+// «Вернуть» (spec-multi-wishlists §3.4). Свайп без вишлиста — главный;
+// вишлист с тех пор удалили — «Общий», куда переехали его желания.
+const swipeListOf = (
+  db: Db,
+  lists: readonly Wishlist[],
+  userId: string,
+  wishlistId: string | undefined,
+): Wishlist => {
+  if (!wishlistId) return resolveListOf(db, lists, userId);
+  return lists.find((list) => list.id === wishlistId) ?? defaultListOf(lists);
+};
+
+// Активное желание этого товара в вишлисте list — его убирают «Мимо» и
+// «Вернуть». true — что-то убрали.
+const removeActiveProduct = (
+  db: Db,
+  lists: readonly Wishlist[],
+  userId: string,
+  list: Wishlist,
+  productId: string,
+): boolean => {
+  const items = db.wishlistItems[userId] ?? [];
+  const inList = new Set(rowsInList(items, lists, list.id));
+  const isTarget = (item: WishlistItem) =>
+    inList.has(item) &&
+    item.status === "active" &&
+    item.source.kind === "product" &&
+    item.source.productId === productId;
+  const rest = items.filter((item) => !isTarget(item));
+  db.wishlistItems[userId] = rest;
+  return rest.length < items.length;
+};
 
 // Вкус — функция от истории свайпов (TECH_SPEC §6 «Вкус»): после любого
 // изменения своей ленты пересчитываем его целиком, а не правим на дельту.
@@ -65,6 +103,21 @@ export const createSwipe: Handler = async (ctx, { body }) => {
   const response = await ctx.db.write((db): SwipeResponse => {
     const user = requireUser(ctx, db);
     const key = contextKey(input.context);
+    const self = input.context.kind === "self";
+    const like = isLike(input.decision);
+    const lists = ensureLists(db, user.id);
+    // «Хочу» — в вишлист из меню карточки (свой, иначе NOT_FOUND) или в
+    // главный; явный вишлист главный не меняет (§2.3).
+    const target =
+      self && like
+        ? resolveListOf(db, lists, user.id, input.wishlistId)
+        : undefined;
+    const previous = db.productSwipes.find(
+      (swipe) =>
+        swipe.userId === user.id &&
+        swipe.productId === input.productId &&
+        contextKey(swipe.context) === key,
+    );
     // Повторный свайп той же карточки в том же контексте заменяет прошлый.
     db.productSwipes = db.productSwipes.filter(
       (swipe) =>
@@ -81,29 +134,28 @@ export const createSwipe: Handler = async (ctx, { body }) => {
       decision: input.decision,
       context: input.context,
       variantChoice: input.variantChoice,
+      ...(target ? { wishlistId: target.id } : {}),
       at,
     });
 
-    // Передумал: «Мимо» после «Хочу» по тому же товару убирает его из вишлиста.
-    if (input.context.kind === "self" && !isLike(input.decision)) {
-      const items = db.wishlistItems[user.id] ?? [];
-      const before = items.length;
-      db.wishlistItems[user.id] = items.filter(
-        (item) =>
-          !(
-            item.status === "active" &&
-            item.source.kind === "product" &&
-            item.source.productId === input.productId
-          ),
+    // Передумал: «Мимо» после «Хочу» по тому же товару убирает его из того
+    // вишлиста, куда лёг «Хочу».
+    if (self && !like) {
+      passRemovedItem = removeActiveProduct(
+        db,
+        lists,
+        user.id,
+        swipeListOf(db, lists, user.id, previous?.wishlistId),
+        input.productId,
       );
-      passRemovedItem = (db.wishlistItems[user.id]?.length ?? 0) < before;
     }
 
     let wishlistItemId: string | undefined;
-    if (input.context.kind === "self" && isLike(input.decision)) {
+    if (target) {
       const items = (db.wishlistItems[user.id] ??= []);
+      const listRows = rowsInList(items, lists, target.id);
       const priority = input.decision === "superlike" ? "top" : "normal";
-      const existing = items.find(
+      const existing = listRows.find(
         (item) =>
           item.status === "active" &&
           item.source.kind === "product" &&
@@ -120,9 +172,8 @@ export const createSwipe: Handler = async (ctx, { body }) => {
           ownerId: user.id,
           source: { kind: "product", productId: input.productId },
           priority,
-          // В главный вишлист (spec-multi-wishlists §2.3).
-          wishlistId: resolveListOf(db, ensureLists(db, user.id), user.id).id,
-          order: nextOrder(items),
+          wishlistId: target.id,
+          order: nextOrder(listRows),
           variantChoice: input.variantChoice,
           status: "active",
           addedAt: at,
@@ -146,6 +197,7 @@ export const createSwipe: Handler = async (ctx, { body }) => {
       shareJustUnlocked,
       tasteJustFormed,
       wishlistItemId,
+      ...(target ? { wishlistId: target.id } : {}),
     };
   });
 
@@ -180,14 +232,13 @@ export const undoSwipe: Handler = async (ctx, { body }) => {
     if (!swipe) throw notFound("Нечего вернуть");
     db.productSwipes.splice(index, 1);
     if (context.kind === "self" && isLike(swipe.decision)) {
-      const items = db.wishlistItems[user.id] ?? [];
-      db.wishlistItems[user.id] = items.filter(
-        (item) =>
-          !(
-            item.status === "active" &&
-            item.source.kind === "product" &&
-            item.source.productId === swipe.productId
-          ),
+      const lists = ensureLists(db, user.id);
+      removeActiveProduct(
+        db,
+        lists,
+        user.id,
+        swipeListOf(db, lists, user.id, swipe.wishlistId),
+        swipe.productId,
       );
     }
     return {

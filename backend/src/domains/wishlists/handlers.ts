@@ -20,6 +20,7 @@ import {
   ordersOnTop,
   planListDeletion,
   resolveActiveWishlistId,
+  santaListGoneText,
   WISHLIST_ERRORS,
   wishlistCounts,
   wishlistCover,
@@ -28,8 +29,15 @@ import { parseInput } from "@swipeit/core/parse-input";
 import { and, eq, isNotNull } from "drizzle-orm";
 
 import type { ServerContext, ServerHandler, Tx } from "../../context";
-import { users, wishlistItems, wishlists } from "../../db/schema";
+import {
+  santaGames,
+  santaMembers,
+  users,
+  wishlistItems,
+  wishlists,
+} from "../../db/schema";
 import { datesOf } from "../dates/handlers";
+import { checkSantaMemberWishlist } from "../funnel/steps";
 import { liveWishlistLinksOf, revokeWishlistLinks } from "../share/links";
 import { lockMe, readMe, rowToUser, type UserRow } from "../users/queries";
 import { itemsOf, listItemsOf } from "../wishlist/queries";
@@ -245,13 +253,42 @@ export const deleteWishlist: ServerHandler = async (ctx, { params }) => {
   const list = findOwnWishlist(lists, params.id ?? "");
   assertCanDeleteWishlist(list);
   const fallback = defaultOf(lists);
+  // Игры, где Санта видел этот вишлист: после удаления (внешний ключ set
+  // null) он видит «Общий» — участнику тост (§5.3).
+  const games = await ctx.tx
+    .select({ title: santaGames.title })
+    .from(santaMembers)
+    .innerJoin(santaGames, eq(santaGames.id, santaMembers.gameId))
+    .where(
+      and(eq(santaMembers.userId, me.id), eq(santaMembers.wishlistId, list.id)),
+    );
   const movedCount = await moveIntoDefault(ctx.tx, me.id, list, fallback);
   await revokeWishlistLinks(ctx.tx, list.id, new Date(ctx.clock.now()));
   if (me.activeWishlistId === list.id) await setActive(ctx.tx, me, null);
   await ctx.tx
     .delete(wishlists)
     .where(and(eq(wishlists.id, list.id), eq(wishlists.ownerId, me.id)));
+  // Желания переехали в «Общий» — Санта игры теперь видит их там.
+  if (movedCount > 0) {
+    await checkSantaMemberWishlist(ctx.tx, me.id, ctx.clock.now());
+  }
   changed(ctx);
+  if (games.length > 0) {
+    ctx.events.publish(
+      { type: "db:changed", scope: ["santa"], id: ctx.userId ?? "" },
+      [me.id],
+    );
+  }
+  for (const game of games) {
+    ctx.events.publish(
+      {
+        type: "toast",
+        text: santaListGoneText(game.title, fallback.name),
+        forUserId: me.id,
+      },
+      [me.id],
+    );
+  }
   const response: DeleteWishlistResponse = { movedCount };
   return response;
 };

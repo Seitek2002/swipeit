@@ -46,6 +46,8 @@ export const openedWishlists = (
         ...(snapshot.owner.userId ? { userId: snapshot.owner.userId } : {}),
       },
       ...(snapshot.meta.occasion ? { occasion: snapshot.meta.occasion } : {}),
+      // «Вишлист Даны — День рождения» (spec §3.5): у «Общего» названия нет.
+      ...(snapshot.meta.listName ? { listName: snapshot.meta.listName } : {}),
       openedAt,
       url,
     }));

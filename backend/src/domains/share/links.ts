@@ -1,4 +1,5 @@
 import { notFound } from "@swipeit/core/errors";
+import { wishlistDeleted } from "@swipeit/core/logic/wishlists";
 import { and, eq, isNull } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 
@@ -64,7 +65,10 @@ export const ensureShareLink = async (
   return { code: row.code, url: shareUrl(ctx, row.code) };
 };
 
-// Живая ссылка по коду; нет или закрыта — «Ссылка больше не работает».
+// Живая ссылка по коду; нет — «Ссылка больше не работает». Ссылку на
+// вишлист закрывает только удаление вишлиста (§2.7): закрытая — NOT_FOUND с
+// причиной WISHLIST_DELETED, «Этот вишлист удалили» (§5.2). Старый клиент
+// видит тот же NOT_FOUND, что и у закрытой ссылки.
 export const resolveShareLink = async (
   tx: Tx,
   code: string | undefined,
@@ -72,10 +76,11 @@ export const resolveShareLink = async (
   const [row] = await tx
     .select()
     .from(shareLinks)
-    .where(and(eq(shareLinks.code, code ?? ""), isNull(shareLinks.revokedAt)))
+    .where(eq(shareLinks.code, code ?? ""))
     .limit(1);
-  if (!row) throw notFound("Ссылка больше не работает");
-  return row;
+  if (row && !row.revokedAt) return row;
+  if (row?.kind === "wishlist") throw wishlistDeleted();
+  throw notFound("Ссылка больше не работает");
 };
 
 // ── Ссылки на вишлист (spec-multi-wishlists §3.3) ────────────────────────
@@ -147,17 +152,18 @@ export const revokeWishlistLinks = (tx: Tx, listId: string, at: Date) =>
       ),
     );
 
-// Код даёт доступ к вишлисту владельца (брони без дружбы, §4.4): живая
-// ссылка на любой его вишлист. По владельцу ссылки (owner_id), а не по
-// target_id: у ссылок «wl_…» там id вишлиста.
-export const isWishlistCode = async (
+// Вишлист, к которому код даёт доступ (брони без дружбы, §3.5): живая
+// ссылка на вишлист этого владельца. Гость по коду видит и бронирует только
+// желания этого вишлиста. Нет такой ссылки — null. По владельцу ссылки
+// (owner_id), а не по target_id: у ссылок «wl_…» там id вишлиста.
+export const wishlistOfCode = async (
   tx: Tx,
   code: string | undefined,
   ownerId: string,
-) => {
-  if (!code) return false;
+): Promise<null | WishlistRow> => {
+  if (!code) return null;
   const [row] = await tx
-    .select({ code: shareLinks.code })
+    .select()
     .from(shareLinks)
     .where(
       and(
@@ -168,5 +174,5 @@ export const isWishlistCode = async (
       ),
     )
     .limit(1);
-  return Boolean(row);
+  return row ? wishlistOfLink(tx, row) : null;
 };

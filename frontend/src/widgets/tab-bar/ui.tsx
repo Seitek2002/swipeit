@@ -45,8 +45,10 @@ export const TabBar = ({
   wishlistReminder = false,
 }: Props) => {
   const pathname = usePathname();
-  // Бейдж — число активных желаний (DESIGN.md §7 TabBar).
-  const wishCount = useWishlistSummary().activeCount;
+  // Бейдж — разных подарков в «Хочу» во всех вишлистах (DESIGN.md §7
+  // TabBar, spec-multi-wishlists §2.8): копия не в счёт, и число не зависит
+  // от того, какой вишлист открыт. С одним вишлистом — как раньше.
+  const wishCount = useWishlistSummary().wishCount;
   if (!hasTabBar(pathname)) return null;
   const active = getActiveTab(pathname);
 

@@ -72,6 +72,7 @@ type WishRow = {
   custom: null | { priceMax?: number; priceMin?: number };
   owner_id: string;
   product_id: null | string;
+  wishlist_id: null | string;
 };
 
 // Метка причины — только «словом»: в отчёт не попадёт ничего, кроме метки.
@@ -112,9 +113,10 @@ export const readLive = async (
       opened: boolean;
       state: string;
       user_id: string;
+      wishlist_id: null | string;
     }>(sql`
       select game_id, user_id, state, opened_at is not null as opened,
-        bought_at is not null as bought
+        bought_at is not null as bought, wishlist_id
       from santa_members
       where game_id in (
         select id from santa_games where exchange_date >= ${today}
@@ -146,11 +148,26 @@ export const readLive = async (
       ? []
       : (
           await db.execute<WishRow>(sql`
-            select owner_id, product_id, custom from wishlist_items
-            where status = 'active' and deleted_at is null
-              and owner_id in (${idList(people)})
+            select i.owner_id, i.product_id, i.custom,
+              coalesce(i.wishlist_id, d.id) as wishlist_id
+            from wishlist_items i
+            left join wishlists d on d.owner_id = i.owner_id and d.is_default
+            where i.status = 'active' and i.deleted_at is null
+              and i.owner_id in (${idList(people)})
           `)
         ).rows;
+  // «Общий» каждого — туда смотрит Санта, если вишлист не выбран или удалён
+  // (L07): готовность считаем по тому же вишлисту, что письмо и снимок.
+  const defaultListOf = new Map(
+    people.length === 0
+      ? []
+      : (
+          await db.execute<{ id: string; owner_id: string }>(sql`
+            select id, owner_id from wishlists
+            where is_default and owner_id in (${idList(people)})
+          `)
+        ).rows.map((row) => [row.owner_id, row.id] as const),
+  );
   // Свои профили (M01) и кого бот может достать (M09).
   const flags =
     people.length === 0
@@ -181,10 +198,16 @@ export const readLive = async (
     }
     return wish.custom?.priceMin ?? wish.custom?.priceMax ?? null;
   };
-  const wishesOf = new Map<string, WishRow[]>();
-  for (const wish of wishes) {
-    wishesOf.set(wish.owner_id, [...(wishesOf.get(wish.owner_id) ?? []), wish]);
-  }
+  // Желания участника в выбранном для этой игры вишлисте (L07).
+  const wishesOfMember = (member: {
+    user_id: string;
+    wishlist_id: null | string;
+  }): WishRow[] => {
+    const list = member.wishlist_id ?? defaultListOf.get(member.user_id);
+    return wishes.filter(
+      (wish) => wish.owner_id === member.user_id && wish.wishlist_id === list,
+    );
+  };
 
   const santaGathering: LiveSantaGathering[] = [];
   const santaDrawn: LiveSantaDrawn[] = [];
@@ -210,11 +233,11 @@ export const readLive = async (
         members: joined.length,
         invitedPending: mine.length - joined.length,
         withWishlist: joined.filter(
-          (member) => (wishesOf.get(member.user_id) ?? []).length > 0,
+          (member) => wishesOfMember(member).length > 0,
         ).length,
         enoughInBudget: joined.filter(
           (member) =>
-            (wishesOf.get(member.user_id) ?? []).filter((wish) => {
+            wishesOfMember(member).filter((wish) => {
               const price = minPrice(wish);
               return price !== null && price <= game.budget;
             }).length >= ENOUGH_WISHES,
