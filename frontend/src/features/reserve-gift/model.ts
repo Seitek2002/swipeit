@@ -10,7 +10,7 @@ export const reservationChatText = ({
   title: string;
 }): string => {
   const name = ownerName.trim();
-  const gift = `Беру „${title.trim()}“`;
+  const gift = `Беру «${title.trim()}»`;
   return name
     ? `${gift} (вишлист: ${name}) — не дублируйте`
     : `${gift} — не дублируйте`;

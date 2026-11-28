@@ -29,7 +29,7 @@ export const namesakeNote = (names: readonly string[]): null | string => {
   const group = namesakeGroup(names);
   if (!group) return null;
   const count = COUNT_WORDS[group.count] ?? String(group.count);
-  return `В игре ${count} „${group.name}“. Если это один человек с двух телефонов — убери лишнего, иначе ему достанутся два подопечных`;
+  return `В игре ${count} «${group.name}». Если это один человек с двух телефонов — убери лишнего, иначе ему достанутся два подопечных`;
 };
 
 // Сколько пар исключений называем в подтверждении — дальше «и ещё N».

@@ -42,7 +42,7 @@ import { TimedOut } from "./TimedOut";
 
 type Props = { meId: string; view: PlanView };
 
-// Мини-билетик строки итогов: фото, название, подпись «все 4 ✔︎ — «Все за»».
+// Мини-билетик строки итогов: фото, название, подпись «все 4 ✔︎ — „Все за“».
 const ResultRow = ({
   activity,
   note,

@@ -82,8 +82,8 @@ export const ownWishesHref = (wishlist: ChosenWishlist): string =>
     : ROUTES.GIFTS;
 
 // Строка «Санта увидит: „Новый год“» под моим именем и тост после смены.
-export const santaSeesLine = (name: string) => `Санта увидит: „${name}“`;
-export const santaSeesToast = (name: string) => `Санта увидит „${name}“`;
+export const santaSeesLine = (name: string) => `Санта увидит: «${name}»`;
+export const santaSeesToast = (name: string) => `Санта увидит «${name}»`;
 
 // Подпись в шторке смены после жеребьёвки: письмо уже у Санты.
 export const SANTA_SEES_AFTER_DRAW =

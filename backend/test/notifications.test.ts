@@ -144,7 +144,7 @@ describe("S10: уведомления ботом", () => {
 
     const [message] = bot.sent;
     expect(message?.text).toBe(
-      "Тайный Санта „Офис“: жеребьёвка прошла. Открой письмо — там, кому ты даришь",
+      "Тайный Санта «Офис»: жеребьёвка прошла. Открой письмо — там, кому ты даришь",
     );
     expect(message?.link).toEqual({
       label: "Открыть игру",
@@ -189,7 +189,7 @@ describe("S10: уведомления ботом", () => {
     expect(failed).toHaveLength(1);
     expect(failed[0]?.chatId).toBe("2101");
     expect(failed[0]?.text).toBe(
-      "„Двое“: жеребьёвка по дате не прошла — загляни в игру",
+      "«Двое»: жеребьёвка по дате не прошла — загляни в игру",
     );
     expect(failed[0]?.link?.url).toContain(failedId);
   });
@@ -213,7 +213,7 @@ describe("S10: уведомления ботом", () => {
     await tick();
     expect(bot.sent).toHaveLength(1);
     expect(bot.sent[0]?.kind).toBe("santa_new_letter");
-    expect(bot.sent[0]?.text).toBe("„Офис“: у тебя новое письмо — открой его");
+    expect(bot.sent[0]?.text).toBe("«Офис»: у тебя новое письмо — открой его");
     expect(bot.sent[0]?.chatId).not.toBe(
       `300${all.findIndex((u) => u.id === target.id)}`,
     );
@@ -245,7 +245,7 @@ describe("S10: уведомления ботом", () => {
       ["4000", "4002", "4003"].sort(),
     );
     expect(soon[0]?.text).toBe(
-      "До обмена в „Офис“ 3 дня. Подарок уже есть? Отметь в игре или загляни в вишлист подопечного",
+      "До обмена в «Офис» 3 дня. Подарок уже есть? Отметь в игре или загляни в вишлист подопечного",
     );
     // Назавтра (осталось 2 дня) повтора нет: одно напоминание на дату обмена.
     clock.advance(DAY);
@@ -277,7 +277,7 @@ describe("S10: уведомления ботом", () => {
     const tomorrow = bot.sent.filter((m) => m.kind === "santa_draw_tomorrow");
     expect(tomorrow.map((m) => m.chatId).sort()).toEqual(["5000", "5002"]);
     expect(tomorrow[0]?.text).toBe(
-      "Завтра жеребьёвка в „Офис“. Добавь пару желаний — твоему Санте будет проще",
+      "Завтра жеребьёвка в «Офис». Добавь пару желаний — твоему Санте будет проще",
     );
   });
 
@@ -300,7 +300,7 @@ describe("S10: уведомления ботом", () => {
     const results = bot.sent.filter((m) => m.kind === "plan_results");
     expect(results.map((m) => m.chatId).sort()).toEqual(["6001", "6002"]);
     expect(results[0]?.text).toBe(
-      "Итоги „Пятница вечером“ готовы — смотри, куда хотят все",
+      "Итоги «Пятница вечером» готовы — смотри, куда хотят все",
     );
     expect(results[0]?.link).toEqual({
       label: "Открыть план",

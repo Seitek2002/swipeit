@@ -287,7 +287,7 @@ export const useSantaNudgeBanner = ({
         {chosen ? (
           <Chip
             className="h-8"
-            aria-label={`Собрать вишлист „${chosen.name}“ для Санты`}
+            aria-label={`Собрать вишлист «${chosen.name}» для Санты`}
             onClick={() => router.push(santaNudgeHref(nudge))}
           >
             Собрать вишлист
@@ -320,7 +320,7 @@ export const useSantaNudgeBanner = ({
       >
         Для Тайного Санты «{nudge.title}»: бюджет до {budget}.{" "}
         {chosen
-          ? `Твой Санта увидит вишлист „${chosen.name}“`
+          ? `Твой Санта увидит вишлист «${chosen.name}»`
           : "Твой Санта увидит то, что ты отметишь «Хочу»"}
       </p>
     </div>

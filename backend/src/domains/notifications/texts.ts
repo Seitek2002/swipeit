@@ -7,7 +7,7 @@ import type { NOTIFICATION_KINDS } from "../../db/schema";
 
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
-const quoted = (title: string) => `„${title}“`;
+const quoted = (title: string) => `«${title}»`;
 
 export const NOTIFICATION_TEXTS = {
   santaDrawn: (title: string) =>

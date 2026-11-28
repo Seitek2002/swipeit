@@ -122,7 +122,7 @@ describe("выбранный вишлист в игре (spec-multi-wishlists §
   });
 
   it("строка и тост", () => {
-    expect(santaSeesLine("Новый год")).toBe("Санта увидит: „Новый год“");
-    expect(santaSeesToast("Общий")).toBe("Санта увидит „Общий“");
+    expect(santaSeesLine("Новый год")).toBe("Санта увидит: «Новый год»");
+    expect(santaSeesToast("Общий")).toBe("Санта увидит «Общий»");
   });
 });

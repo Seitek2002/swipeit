@@ -69,7 +69,7 @@ export const listHref = (id: string, activeId: string | undefined): string =>
     ? ROUTES.WISHLIST
     : `${ROUTES.WISHLIST}?list=${encodeURIComponent(id)}`;
 
-// «в игре «Офис НГ»» или «в играх «Офис НГ», «Семья»».
+// «в игре „Офис НГ“» или «в играх „Офис НГ“, „Семья“».
 const inGames = (titles: readonly string[]) =>
   `${titles.length > 1 ? "в играх" : "в игре"} ${titles
     .map((title) => `«${title}»`)
