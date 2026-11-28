@@ -59,9 +59,13 @@ export type PilotOptions = {
 };
 
 export type PilotSanta = {
+  // Санта вскрыл письмо (metrics-2 M14): у скольких подопечных в тот момент
+  // было 3+ желания в бюджете и ни одного; opened — вскрывших с этим числом.
+  atOpen: { enough: number; none: number; opened: number };
   boughtBeforeExchange: number;
   bought: number;
-  // После M04 — купили желание из вишлиста подопечного.
+  // North Star (M04, metrics-2 M15): отметили «Купил», и в этой игре есть
+  // их бронь на вишлисте подопечного после жеребьёвки.
   boughtFromWishlist?: number;
   bot: {
     failed: number;
@@ -72,16 +76,20 @@ export type PilotSanta = {
   // Найдена по коду или выбрана как самая большая.
   byCode: boolean;
   drawn: boolean;
-  emptyWishlist: number;
   exchangeDate: string;
   exchangePassed: boolean;
   gamesInPeriod: number;
   invited: number;
   joinHours: null | number;
   joined: number;
+  // Без вишлиста сейчас — по выбранному в игре; для игры без снимка.
+  noWishlistNow: number;
   openHours: null | number;
   opened: number;
   removed: number;
+  // Участники, заходившие после дня обмена и через 7+ дней (metrics-2 M21):
+  // users.last_active_day.
+  returnedAfterExchange: { any: number; week: number };
   // Снимок готовности при жеребьёвке (M04).
   snapshot?: z.infer<typeof SnapshotSchema>;
 };
@@ -107,7 +115,11 @@ export type PilotData = {
   };
   includeInternal: boolean;
   people: {
+    // Из оставшихся в базе: удалённых физически здесь нет (metrics-2 M19).
     byVia: Array<{ count: number; via: null | string }>;
+    // profile_created из funnel_daily — то же число, что в воронке.
+    created: number;
+    // profile_deleted из funnel_daily: и физически, и строкой без личного.
     deleted: number;
     idle: number;
     merged?: number;
@@ -115,6 +127,7 @@ export type PilotData = {
     // M06: вернулись на другой день и позже, через неделю и позже.
     returnedD1?: number;
     returnedD7?: number;
+    // telegram_linked + telegram_restored из funnel_daily (metrics-2 M19).
     telegram: number;
   };
   santa: null | PilotSanta;
@@ -165,16 +178,21 @@ const readSanta = async (
 ): Promise<PilotSanta | null> => {
   const internalOk = Boolean(options.includeInternal);
   const { rows } = await db.execute<{
+    after_exchange: number;
+    after_week: number;
+    at_open: number;
+    at_open_enough: number;
+    at_open_none: number;
     bought: number;
     bought_in_time: number;
     drawn: boolean;
-    empty_wishlist: number;
     exchange_date: string;
     exchange_passed: boolean;
     from_wishlist: number;
     invited: number;
     join_hours: null | number;
     joined: number;
+    no_wishlist: number;
     open_hours: null | number;
     opened: number;
     removed: number;
@@ -183,6 +201,7 @@ const readSanta = async (
     with game as (
       select g.id, g.owner_id, g.drawn_at, g.status,
         g.exchange_date::text as exchange_date,
+        g.exchange_date as exchange_day,
         (g.exchange_date + 1)::timestamp at time zone ${options.timeZone}
           as exchange_end,
         coalesce(
@@ -196,12 +215,27 @@ const readSanta = async (
       from santa_games g where g.id = ${gameId}
     ),
     people as (
-      select m.*, u.funnel_steps,
+      select m.*, u.last_active_day,
+        -- Вишлист, который видит Санта участника (spec-multi-wishlists
+        -- §2.9): выбранный в игре, пусто — «Общий».
         exists (
           select 1 from wishlist_items w
+          left join wishlists d on d.owner_id = w.owner_id and d.is_default
           where w.owner_id = m.user_id and w.status = 'active'
             and w.deleted_at is null
-        ) as has_wishes
+            and coalesce(w.wishlist_id, d.id)
+              is not distinct from coalesce(m.wishlist_id, d.id)
+        ) as has_wishes,
+        -- Купил из вишлиста в этой игре (metrics-2 M15): бронь Санты на
+        -- вишлисте подопечного по парам этой игры, после жеребьёвки.
+        -- Закрытая («Подарили») — тоже; «Другое» брони не оставляет.
+        exists (
+          select 1 from santa_assignments a
+          join reservations r
+            on r.reserver_id = a.santa_id and r.owner_ref = a.ward_id
+          where a.game_id = m.game_id and a.santa_id = m.user_id
+            and r.at >= (select gg.drawn_at from game gg)
+        ) as reserved_ward
       from santa_members m
       join users u on u.id = m.user_id
       where m.game_id = ${gameId}
@@ -236,15 +270,36 @@ const readSanta = async (
         where p.state = 'joined' and p.bought_at < g.exchange_end
       )::int as bought_in_time,
       count(p.user_id) filter (
-        where p.state = 'joined'
-          and 'santa_bought_from_wishlist' = any(p.funnel_steps)
+        where p.state = 'joined' and p.bought_at is not null
+          and p.reserved_ward
       )::int as from_wishlist,
       count(p.user_id) filter (
         where p.state = 'joined' and not p.has_wishes
-      )::int as empty_wishlist
+      )::int as no_wishlist,
+      -- Письмо вскрыто (M14): число записано в момент вскрытия.
+      count(p.user_id) filter (
+        where p.state = 'joined' and p.opened_at is not null
+          and p.ward_in_budget_at_open is not null
+      )::int as at_open,
+      count(p.user_id) filter (
+        where p.state = 'joined' and p.opened_at is not null
+          and p.ward_in_budget_at_open >= ${ENOUGH_WISHES}
+      )::int as at_open_enough,
+      count(p.user_id) filter (
+        where p.state = 'joined' and p.opened_at is not null
+          and p.ward_in_budget_at_open = 0
+      )::int as at_open_none,
+      -- Заходили после дня обмена (M21) — все участники, не только когорта.
+      count(p.user_id) filter (
+        where p.state = 'joined' and p.last_active_day > g.exchange_day
+      )::int as after_exchange,
+      count(p.user_id) filter (
+        where p.state = 'joined' and p.last_active_day >= g.exchange_day + 7
+      )::int as after_week
     from game g
     left join people p on true
-    group by g.exchange_date, g.status, g.exchange_end, g.removed, g.snapshot
+    group by g.exchange_date, g.exchange_day, g.status, g.exchange_end,
+      g.removed, g.snapshot
   `);
   const row = rows[0];
   if (!row) return null;
@@ -291,7 +346,13 @@ const readSanta = async (
     ...(known("santa_bought_from_wishlist")
       ? { boughtFromWishlist: row.from_wishlist }
       : {}),
-    emptyWishlist: row.empty_wishlist,
+    noWishlistNow: row.no_wishlist,
+    atOpen: {
+      opened: row.at_open,
+      enough: row.at_open_enough,
+      none: row.at_open_none,
+    },
+    returnedAfterExchange: { any: row.after_exchange, week: row.after_week },
     removed: row.removed,
     ...(snapshot.success ? { snapshot: snapshot.data } : {}),
     bot: {
@@ -328,7 +389,7 @@ export const readPilot = async (
   ).rows.map((row) => ({ via: row.via, count: row.n }));
 
   const [people] = (
-    await db.execute<{ deleted: number; idle: number; telegram: number }>(sql`
+    await db.execute<{ idle: number }>(sql`
       select
         (select count(*)::int from users
           where created_at >= ${since} and created_at <= ${dayAgo}
@@ -337,14 +398,7 @@ export const readPilot = async (
             and funnel_steps <@ ${sql.raw(
               `array[${PASSIVE_STEPS.map((step) => `'${step}'`).join(", ")}]::text[]`,
             )}
-        ) as idle,
-        (select count(*)::int from users
-          where deleted_at >= ${since}
-            and (${internalOk} or not funnel_internal)) as deleted,
-        (select count(distinct i.user_id)::int from identities i
-          join users u on u.id = i.user_id
-          where i.provider = 'telegram' and i.created_at >= ${since}
-            and (${internalOk} or not u.funnel_internal)) as telegram
+        ) as idle
     `)
   ).rows;
 
@@ -423,9 +477,12 @@ export const readPilot = async (
       botEnabled: options.botEnabled ?? true,
       people: {
         byVia,
+        // Новые, удалённые и Telegram — счётчики дня (metrics-2 M19): то же
+        // число, что в воронке; удаление строки задним числом их не меняет.
+        created: steps.profile_created ?? 0,
         idle: people?.idle ?? 0,
-        deleted: people?.deleted ?? 0,
-        telegram: people?.telegram ?? 0,
+        deleted: steps.profile_deleted ?? 0,
+        telegram: (steps.telegram_linked ?? 0) + (steps.telegram_restored ?? 0),
         ...(known("profile_merged")
           ? { merged: steps.profile_merged ?? 0 }
           : {}),
@@ -522,6 +579,11 @@ const formatSanta = (santa: PilotSanta, botEnabled: boolean): string[] => {
     const s = santa.snapshot;
     lines.push(
       `  к жеребьёвке: с вишлистом ${share(s.withWishlist, s.members)}, ${ENOUGH_WISHES}+ желания в бюджете ${share(s.enoughInBudget, s.members)}, позваны и не вступили ${s.invitedDropped}`,
+      `  к жеребьёвке без вишлиста: ${s.members - s.withWishlist}`,
+    );
+  } else {
+    lines.push(
+      `  без вишлиста сейчас (по выбранному в игре): ${santa.noWishlistNow}`,
     );
   }
   if (!santa.drawn) {
@@ -529,13 +591,18 @@ const formatSanta = (santa: PilotSanta, botEnabled: boolean): string[] => {
   } else {
     lines.push(
       `  открыли письмо ${share(santa.opened, santa.joined)}; от жеребьёвки до письма — ${hours(santa.openHours)} (медиана)`,
+      `  Санта открыл письмо — у подопечного ${ENOUGH_WISHES}+ в бюджете: ${share(santa.atOpen.enough, santa.atOpen.opened)}, ничего в бюджете: ${santa.atOpen.none}`,
       `  купили ${share(santa.bought, santa.joined)}, из них до обмена ${santa.boughtBeforeExchange}${santa.boughtFromWishlist === undefined ? "" : `, из вишлиста подопечного ${santa.boughtFromWishlist}`}`,
     );
   }
-  lines.push(
-    `  с пустым вишлистом (их Санте не из чего выбрать): ${santa.emptyWishlist}`,
-    `  убрал организатор: ${santa.removed}`,
-  );
+  if (santa.exchangePassed) {
+    const back = santa.returnedAfterExchange;
+    lines.push(
+      `  участники игры, заходившие после обмена: ${share(back.any, santa.joined)}`,
+      `  через 7+ дней после обмена: ${share(back.week, santa.joined)}`,
+    );
+  }
+  lines.push(`  убрал организатор: ${santa.removed}`);
   const { bot } = santa;
   if (!botEnabled) {
     lines.push("  бот выключен: сообщения только в журнале");
@@ -555,17 +622,21 @@ const formatSanta = (santa: PilotSanta, botEnabled: boolean): string[] => {
 export const formatPilot = (data: PilotData): string => {
   const { people, cohort, goals } = data;
   const step = (name: string) => goals.steps[name] ?? 0;
-  const created = people.byVia.reduce((sum, row) => sum + row.count, 0);
   const lines = [
     `Отчёт пилота SwipeIt: ${date(data.since)} — ${date(data.until)} (время Бишкека)`,
     ...(data.includeInternal
-      ? ["Со своими профилями и репетицией — только для проверки."]
+      ? [
+          "Со своими профилями и репетицией — только для проверки.",
+          // metrics-2 M15: эти строки — из счётчиков дня, а шаги своих там
+          // не пишутся.
+          "Новые и удалённые профили, Telegram, возвраты и цели PRD — без своих: их шаги не пишутся.",
+        ]
       : []),
     "",
     "Люди",
-    `  новых профилей: ${created}${people.byVia.length > 0 ? ` — ${people.byVia.map((row) => `${viaLabel(row.via)} ${row.count}`).join(", ")}` : ""}`,
+    `  новых профилей: ${people.created}${people.byVia.length > 0 ? `; из оставшихся: ${people.byVia.map((row) => `${viaLabel(row.via)} ${row.count}`).join(", ")}` : ""}`,
     `  ничего не сделали (профилю больше суток): ${people.idle}`,
-    `  удалили профиль: не меньше ${people.deleted}`,
+    `  удалили профиль: ${people.deleted}`,
     `  вошли через Telegram: ${people.telegram}`,
     ...(people.restored === undefined
       ? []

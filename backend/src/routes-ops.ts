@@ -77,6 +77,8 @@ export const registerOps = (
     clock: Clock;
     db: Db;
     errorLog: ErrorLog;
+    // FEATURE_MULTI_WISHLISTS (metrics-2 M18); нет поля — неизвестно.
+    multiWishlists?: boolean;
     online?: () => { people: number; sockets: number };
     token?: string;
   },
@@ -128,11 +130,19 @@ export const registerOps = (
       await readFunnel(deps.db.db, days, now, since),
       days,
       await readProfilesByVia(deps.db.db, days, now, since),
-      { companies: await readCompanies(deps.db.db, days, now, since) },
+      {
+        companies: await readCompanies(deps.db.db, days, now, since),
+        ...(deps.multiWishlists === undefined
+          ? {}
+          : { multiWishlists: deps.multiWishlists }),
+      },
     );
     const live = formatLive(
       await readLive(deps.db.db, deps.catalog, now, {
         includeInternal: internal === "1",
+        ...(deps.multiWishlists === undefined
+          ? {}
+          : { multiWishlists: deps.multiWishlists }),
         ...(deps.botEnabled === undefined
           ? {}
           : { botEnabled: deps.botEnabled }),

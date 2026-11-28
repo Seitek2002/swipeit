@@ -113,6 +113,8 @@ import {
 // одну жеребьёвку и CONFLICT.
 
 const MAX_MEMBERS = 30;
+// santa_members.ward_in_budget_at_open — smallint.
+const MAX_SMALLINT = 32_767;
 
 // itemKey — что купил (X02): бронь желания подопечного.
 const BoughtBodySchema = z.object({
@@ -697,6 +699,8 @@ export const createSantaGame: ServerHandler = async (ctx, { body }) => {
   await checkExclusionsPossible(ctx.tx, game);
   await insertGame(ctx.tx, game, ctx.clock.now());
   await reachStep(ctx.tx, owner.id, "santa_created", ctx.clock.now());
+  // Вишлист собран до игры — шаг santa_member_wishlist сразу (metrics-2 M16).
+  await checkSantaMemberWishlist(ctx.tx, owner.id, ctx.clock.now());
   changed(ctx, game);
   return viewOf(ctx, game, owner.id);
 };
@@ -805,6 +809,9 @@ export const joinSantaGame: ServerHandler = async (ctx, { params, body }) => {
     // Вступивший — друг организатору, не всем участникам (§4.3, п. 1).
     await makeFriends(ctx.tx, game.ownerId, me.id, "santa", ctx.clock);
     await reachStep(ctx.tx, me.id, "santa_joined", ctx.clock.now());
+    // Вишлист игры уже выбран и записан: собран до вступления — шаг сразу
+    // (metrics-2 M16), а не после следующего «Хочу».
+    await checkSantaMemberWishlist(ctx.tx, me.id, ctx.clock.now());
     changed(ctx, game);
   }
   return viewOf(ctx, game, me.id);
@@ -1041,8 +1048,8 @@ export const drawSantaGame: ServerHandler = async (ctx, { params }) => {
   return viewOf(ctx, game, me.id);
 };
 
-// POST /santa/:id/open — вскрыл конверт; повтор ничего не меняет. Пустой
-// вишлист подопечного — шаг воронки ward_empty (P09).
+// POST /santa/:id/open — вскрыл конверт; повтор ничего не меняет. Меньше
+// трёх желаний подопечного в бюджете — шаг воронки ward_empty (P09).
 export const openSantaEnvelope: ServerHandler = async (ctx, { params }) => {
   const me = await readMe(ctx);
   const { game, result: opened } = await withGame(
@@ -1058,12 +1065,21 @@ export const openSantaEnvelope: ServerHandler = async (ctx, { params }) => {
   if (opened) {
     const wardId = await wardIdOf(ctx.tx, game.id, me.id);
     await reachStep(ctx.tx, me.id, "envelope_opened", ctx.clock.now());
-    // Меньше трёх желаний в бюджете — тот же порог, что у идей P05 (Q02).
-    if (
-      wardId &&
-      (await wishesInBudget(ctx, game, wardId)) < SANTA_WISHES_ENOUGH
-    ) {
-      await reachStep(ctx.tx, me.id, "ward_empty", ctx.clock.now());
+    if (wardId) {
+      const inBudget = await wishesInBudget(ctx, game, wardId);
+      // Знал ли Санта, что дарить, когда открыл письмо (metrics-2 M14):
+      // число — в строку участника, только для отчёта пилота. Вскрытие
+      // одно: новое письмо после «Убрать» запечатано заново (store).
+      await ctx.tx
+        .update(santaMembers)
+        .set({ wardInBudgetAtOpen: Math.min(inBudget, MAX_SMALLINT) })
+        .where(
+          and(eq(santaMembers.gameId, game.id), eq(santaMembers.userId, me.id)),
+        );
+      // Меньше трёх желаний в бюджете — тот же порог, что у идей P05 (Q02).
+      if (inBudget < SANTA_WISHES_ENOUGH) {
+        await reachStep(ctx.tx, me.id, "ward_empty", ctx.clock.now());
+      }
     }
     changed(ctx, game);
   }

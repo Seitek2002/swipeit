@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import { loadCatalog } from "../catalog/load";
-import { applyTimeZone, loadConfig } from "../config";
+import { applyTimeZone, loadConfig, multiWishlistsEnabled } from "../config";
 import { formatLive, readLive } from "../domains/funnel/live";
 import {
   formatFunnel,
@@ -36,12 +36,17 @@ applyTimeZone(config.TZ);
 const database = createDb(config.DATABASE_URL, 1);
 try {
   const now = Date.now();
+  // Раздел «Несколько вишлистов» — по переключателю этого окружения (M18).
+  const multiWishlists = multiWishlistsEnabled(config);
   console.log(
     formatFunnel(
       await readFunnel(database.db, days, now, since),
       days,
       await readProfilesByVia(database.db, days, now, since),
-      { companies: await readCompanies(database.db, days, now, since) },
+      {
+        companies: await readCompanies(database.db, days, now, since),
+        multiWishlists,
+      },
     ),
   );
   if (args.includes("--live")) {
@@ -54,6 +59,7 @@ try {
       formatLive(
         await readLive(database.db, catalog, now, {
           botEnabled: Boolean(config.TELEGRAM_BOT_TOKEN),
+          multiWishlists,
         }),
       ),
     );

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { normalizeBase } from "../src/rehearsal/client";
-import { findPairLeaks } from "../src/rehearsal/privacy";
+import { findNameLeaks, findPairLeaks } from "../src/rehearsal/privacy";
 
 // Проверка приватности репетиции (auto-tasks-pm-4 S06, шаг 7) — без сервера
 // и базы: «проверка проверки» на подложенных ответах.
@@ -81,6 +81,27 @@ describe("репетиция: поиск чужих пар (S06)", () => {
     expect(
       leaksOf([view(MY_WARD), view(OTHER_WARD)], [], [MY_WARD, OTHER_WARD]),
     ).toEqual([]);
+  });
+
+  it("M17: чужое название вишлиста в ответе — утечка; своё и без названий — нет", () => {
+    const own = { me: { wishlist: { id: "wl_1", name: "Новый год [1]" } } };
+    const foreign = {
+      members: [{ id: "u_2", name: "Азамат", note: "из «Новый год [2]»" }],
+    };
+    expect(
+      findNameLeaks([{ route: "/santa/:id", body: own }], ["Новый год [2]"]),
+    ).toEqual([]);
+    expect(
+      findNameLeaks(
+        [{ route: "/santa/:id", body: foreign }],
+        ["Новый год [2]"],
+      ),
+    ).toEqual([
+      {
+        path: "/santa/:id.members[0].note",
+        reason: "название чужого вишлиста",
+      },
+    ]);
   });
 
   it("адрес сервера — без хвостового / и /v1", () => {

@@ -9,6 +9,7 @@ import {
   type Person,
   type Socket,
 } from "./client";
+import { runMultiWishlists } from "./multi";
 import { findPairLeaks } from "./privacy";
 
 // Репетиция офиса (auto-tasks-pm-4 S06): N человек проходят Тайного Санту
@@ -22,6 +23,9 @@ export type RehearsalOptions = {
   injectLeak: boolean;
   keep: boolean;
   log: (line: string) => void;
+  // Шаг 10.1 (auto-tasks-metrics-2 M17): вторая игра с несколькими
+  // вишлистами. Функция выключена на сервере — «пропущено».
+  multiWishlists?: boolean;
   opsToken?: string;
   people: number;
   // Темп создания профилей: лимит R01 — 20 в минуту с IP.
@@ -42,6 +46,9 @@ const NEW_BUDGET = 2500;
 const TITLE = "Офис: репетиция";
 const MAX_BUYERS = 5;
 const TOAST_WAIT_MS = 4_000;
+// MIN_GROUP отчёта пилота (domains/funnel/pilot.ts): меньше — «мало данных».
+// Репетиция к базе не ходит, поэтому число здесь, а не импортом.
+const PILOT_MIN_GROUP = 5;
 
 // Имена офиса; двое «Азамат» — тёзки (R04).
 const NAMES = [
@@ -635,8 +642,14 @@ export const runRehearsal = async (
     );
     let countedOk = 0;
     let anonymous = 0;
+    // Что купили — брони Сант на вишлистах подопечных (для шага 10.1).
+    const boughtKeys = new Map<string, Set<string>>();
     for (const { person, item } of buyers) {
       const ward = byId.get(wardOf.get(person.id) ?? "") as Person;
+      boughtKeys.set(
+        ward.id,
+        (boughtKeys.get(ward.id) ?? new Set()).add(item.key),
+      );
       const before = await api.call<WishlistResponse>(ward, "GET", "/wishlist");
       const bought = await api.call<SantaView>(
         person,
@@ -783,8 +796,44 @@ export const runRehearsal = async (
             report.text.includes(secret) || plain.text.includes(secret),
         ),
       );
+      // North Star по игре (metrics-2 M15): отчёт пилота со своими видит
+      // покупки из вишлиста — по броням этой игры, а не по шагам людей.
+      const pilot = await api.raw(
+        `/v1/ops/report?pilot=1&internal=1&game=${encodeURIComponent(code)}`,
+        options.opsToken,
+      );
+      // Меньше 5 в игре — отчёт пилота пишет только «мало данных» (MIN_GROUP).
+      const expected =
+        members >= PILOT_MIN_GROUP
+          ? [
+              `купили ${buyers.length} из ${members}`,
+              `из вишлиста подопечного ${buyers.length}`,
+            ]
+          : [`в игре ${members} чел. — меньше ${PILOT_MIN_GROUP}, мало данных`];
+      check(
+        `в отчёте пилота «${expected.join(" …, ")}»`,
+        pilot.status === 200 &&
+          expected.every((line) => pilot.text.includes(line)),
+        `статус ${pilot.status}`,
+      );
     } else {
       log("  пропущен: нет --ops-token");
+    }
+
+    // ── 10.1 Несколько вишлистов (M17) ──────────────────────────────
+    if (options.multiWishlists) {
+      await runMultiWishlists({
+        api,
+        begin,
+        check,
+        must,
+        log,
+        budget: BUDGET,
+        exchangeDate,
+        boughtKeys,
+        ...(options.opsToken ? { opsToken: options.opsToken } : {}),
+        people: withWishes.filter((person) => person.id !== gone.id),
+      });
     }
   } catch (error) {
     if (!(error instanceof Abort)) {

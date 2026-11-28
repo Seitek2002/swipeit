@@ -446,9 +446,10 @@ export const createTelegramAuth = ({
       return { status: "linked", me: linkedMe(ctx, toMe(rowToUser(me))) };
     }
 
-    // Профиля на этом телефоне нет: новый, сразу с Telegram.
+    // Профиля на этом телефоне нет: новый, сразу с Telegram. Откуда — «через
+    // вход Telegram», а не «не указано» (metrics-2 M19).
     const created = (await createUser(ctx, {
-      body: {},
+      body: { via: "telegram" },
       params: {},
       query: {},
     })) as { me: MeResponse; token: string };

@@ -2,14 +2,16 @@ import { toDateKey } from "@swipeit/core/format";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { errorsDaily, users } from "../src/db/schema";
+import { errorsDaily, funnelDaily, users } from "../src/db/schema";
 import {
   buildPilotReport,
   formatPilot,
   type PilotData,
   type PilotOptions,
+  readPilot,
   TELEGRAM_LIMIT,
 } from "../src/domains/funnel/pilot";
+import { formatFunnel, readFunnel } from "../src/domains/funnel/report";
 import { NOW, testCatalog } from "./contract/client";
 import { createTestDb, resetDb } from "./db";
 import { createTestServer, makeClock, type TestUser } from "./server";
@@ -132,10 +134,16 @@ describe("отчёт пилота (M03)", () => {
     expect(text).toMatch(
       /к жеребьёвке: с вишлистом 1 из 6 \(17%\), 3\+ желания в бюджете \d из 6 \(\d+%\), позваны и не вступили 0/,
     );
-    expect(text).toContain(
-      "с пустым вишлистом (их Санте не из чего выбрать): 5",
+    expect(text).toContain("к жеребьёвке без вишлиста: 5");
+    // Пятеро вскрыли письмо (M14): число на момент вскрытия.
+    expect(text).toMatch(
+      /Санта открыл письмо — у подопечного 3\+ в бюджете: \d из 5 \(\d+%\), ничего в бюджете: \d/,
     );
-    expect(text).toMatch(/новых профилей: 7 — по приглашению в Санту 5/);
+    expect(text).not.toContain("с пустым вишлистом");
+    expect(text).toMatch(
+      /новых профилей: 7; из оставшихся: по приглашению в Санту 5/,
+    );
+    expect(text).toContain("удалили профиль: 0");
     expect(text).toContain("пришли: 5");
     expect(text).toContain("отправили свой вишлист: 1 из 5 (20%)");
     expect(text).toContain("их вишлист открыли люди не из игры: 1 из 5 (20%)");
@@ -240,6 +248,330 @@ describe("отчёт пилота (M03)", () => {
   });
 });
 
+// Игра на n человек (metrics-2 M14, M15, M21): у каждого по 3 желания в
+// бюджете в «Общем», организатор и n − 1 по приглашению, жеребьёвка, все
+// вскрыли письмо. empty — имена тех, кто вступает с пустым «Новый год».
+const BIG_BUDGET = 1_000_000;
+const NAMES = ["Айгерим", "Азамат", "Нурай", "Бакыт", "Данияр", "Эрмек"];
+const fullGame = async (
+  options: { empty?: string[]; exchangeDate?: string; open?: boolean } = {},
+) => {
+  const owner = await server.newUser({ name: NAMES[0] });
+  await swipeLikes(owner, 3);
+  const created = (
+    await server.request(owner, "POST", "/santa", {
+      title: TITLE,
+      budget: BIG_BUDGET,
+      exchangeDate: options.exchangeDate ?? "2026-12-25",
+      participantIds: [],
+    })
+  ).json() as { game: { id: string } };
+  const id = created.game.id;
+  const { code } = (
+    await server.request(owner, "POST", "/share-links", {
+      kind: "santa",
+      targetId: id,
+    })
+  ).json() as { code: string };
+  const members: TestUser[] = [];
+  for (const name of NAMES.slice(1)) {
+    const member = await newVia("santa_invite", name);
+    await swipeLikes(member, 3);
+    let wishlistId: string | undefined;
+    if (options.empty?.includes(name)) {
+      const list = await server.request(member, "POST", "/wishlists", {
+        name: LIST_NAME,
+      });
+      expect(list.statusCode).toBe(200);
+      wishlistId = (list.json() as { id: string }).id;
+    }
+    const join = await server.request(
+      member,
+      "POST",
+      `/santa/${id}/join`,
+      wishlistId ? { wishlistId } : {},
+    );
+    expect(join.statusCode).toBe(200);
+    members.push(member);
+  }
+  expect(
+    (await server.request(owner, "POST", `/santa/${id}/draw`)).statusCode,
+  ).toBe(200);
+  const everyone = [owner, ...members];
+  if (options.open !== false) {
+    for (const person of everyone) {
+      await server.request(person, "POST", `/santa/${id}/open`);
+    }
+  }
+  return { id, code, owner, members, everyone };
+};
+const LIST_NAME = "Новый год";
+
+// Санта купил первое свободное желание из письма.
+const buyFromLetter = async (santa: TestUser, gameId: string) => {
+  const view = (
+    await server.request(santa, "GET", `/santa/${gameId}`)
+  ).json() as {
+    me: { ward?: { wishlist: { key: string; reserved?: boolean }[] } };
+  };
+  const item = view.me.ward?.wishlist.find((wish) => !wish.reserved);
+  if (!item) throw new Error("в письме нечего купить");
+  const bought = await server.request(
+    santa,
+    "POST",
+    `/santa/${gameId}/bought`,
+    {
+      bought: true,
+      itemKey: item.key,
+    },
+  );
+  expect(bought.statusCode).toBe(200);
+};
+
+// «Мне это подарили» — на все свои активные желания.
+const markAllGiven = async (user: TestUser) => {
+  const { items } = (await server.request(user, "GET", "/wishlist")).json() as {
+    items: { id: string; status: string }[];
+  };
+  for (const item of items.filter((wish) => wish.status === "active")) {
+    const given = await server.request(
+      user,
+      "POST",
+      `/wishlist/items/${item.id}/given`,
+      { at: new Date(clock.now()).toISOString() },
+    );
+    expect(given.statusCode).toBe(200);
+  }
+};
+
+describe("письмо Санты и North Star по игре (metrics-2 M14, M15)", () => {
+  it("6 по 3 в бюджете → письма, покупки → все «Подарили»: письмо и «из вишлиста» не меняются", async () => {
+    const game = await fullGame();
+    for (const santa of game.everyone) await buyFromLetter(santa, game.id);
+    const check = (text: string) => {
+      expect(text).toContain(
+        "Санта открыл письмо — у подопечного 3+ в бюджете: 6 из 6 (100%), ничего в бюджете: 0",
+      );
+      expect(text).toContain("к жеребьёвке без вишлиста: 0");
+      expect(text).toContain(
+        "купили 6 из 6 (100%), из них до обмена 6, из вишлиста подопечного 6",
+      );
+      expect(text).not.toContain("без вишлиста сейчас");
+    };
+    check(await report({ gameCode: game.code }));
+    clock.advance(HOUR);
+    for (const person of game.everyone) await markAllGiven(person);
+    const after = await report({ gameCode: game.code });
+    check(after);
+    for (const secret of [game.id, game.code, TITLE, ...NAMES]) {
+      expect(after).not.toContain(secret);
+    }
+  });
+
+  it("выбран пустой «Новый год», в «Общем» 3 → «ничего в бюджете: 1»; названий вишлистов нет", async () => {
+    const game = await fullGame({ empty: ["Бакыт"] });
+    const text = await report({ gameCode: game.code });
+    expect(text).toContain(
+      "Санта открыл письмо — у подопечного 3+ в бюджете: 5 из 6 (83%), ничего в бюджете: 1",
+    );
+    expect(text).toContain("к жеребьёвке без вишлиста: 1");
+    expect(text).not.toContain(LIST_NAME);
+    expect(text).not.toContain("Общий");
+    expect(text).not.toMatch(/[a-z0-9]+_[a-z0-9_]+/i);
+  });
+
+  it("до жеребьёвки — «без вишлиста сейчас» по выбранному вишлисту", async () => {
+    const owner = await server.newUser({ name: NAMES[0] });
+    await swipeLikes(owner, 3);
+    const created = (
+      await server.request(owner, "POST", "/santa", {
+        title: TITLE,
+        budget: BIG_BUDGET,
+        exchangeDate: "2026-12-25",
+        participantIds: [],
+      })
+    ).json() as { game: { id: string } };
+    const { code } = (
+      await server.request(owner, "POST", "/share-links", {
+        kind: "santa",
+        targetId: created.game.id,
+      })
+    ).json() as { code: string };
+    for (const name of NAMES.slice(1)) {
+      const member = await newVia("santa_invite", name);
+      await swipeLikes(member, 3);
+      const body: { wishlistId?: string } = {};
+      if (name === "Бакыт") {
+        body.wishlistId = (
+          (
+            await server.request(member, "POST", "/wishlists", {
+              name: LIST_NAME,
+            })
+          ).json() as { id: string }
+        ).id;
+      }
+      await server.request(
+        member,
+        "POST",
+        `/santa/${created.game.id}/join`,
+        body,
+      );
+    }
+    const text = await report({ gameCode: code });
+    expect(text).toContain("без вишлиста сейчас (по выбранному в игре): 1");
+    expect(text).toContain("жеребьёвки ещё не было");
+    expect(text).not.toContain("Санта открыл письмо");
+  });
+
+  it("купил из вишлиста в игре 1, «Другое» в игре 2 → в игре 2 «из вишлиста 0»", async () => {
+    const first = await fullGame();
+    for (const santa of first.everyone) await buyFromLetter(santa, first.id);
+    expect(await report({ gameCode: first.code })).toContain(
+      "из вишлиста подопечного 6",
+    );
+    clock.advance(HOUR);
+    const created = (
+      await server.request(first.owner, "POST", "/santa", {
+        title: TITLE,
+        budget: BIG_BUDGET,
+        exchangeDate: "2026-12-25",
+        participantIds: [],
+      })
+    ).json() as { game: { id: string } };
+    const second = created.game.id;
+    const { code } = (
+      await server.request(first.owner, "POST", "/share-links", {
+        kind: "santa",
+        targetId: second,
+      })
+    ).json() as { code: string };
+    for (const member of first.members) {
+      await server.request(member, "POST", `/santa/${second}/join`);
+    }
+    await server.request(first.owner, "POST", `/santa/${second}/draw`);
+    clock.advance(HOUR);
+    for (const santa of first.everyone) {
+      await server.request(santa, "POST", `/santa/${second}/open`);
+      expect(
+        (
+          await server.request(santa, "POST", `/santa/${second}/bought`, {
+            bought: true,
+          })
+        ).statusCode,
+      ).toBe(200);
+    }
+    expect(await report({ gameCode: code })).toContain(
+      "купили 6 из 6 (100%), из них до обмена 6, из вишлиста подопечного 0",
+    );
+  });
+
+  it("с includeInternal свои покупки из вишлиста видны; под заголовком — что без своих", async () => {
+    const game = await fullGame();
+    for (const santa of game.everyone) await buyFromLetter(santa, game.id);
+    for (const person of game.everyone) {
+      await database.db
+        .update(users)
+        .set({ funnelInternal: true })
+        .where(eq(users.id, person.id));
+    }
+    const text = await report({ includeInternal: true });
+    expect(text).toContain("из вишлиста подопечного 6");
+    expect(text).toContain(
+      "Новые и удалённые профили, Telegram, возвраты и цели PRD — без своих: их шаги не пишутся.",
+    );
+    expect(await report()).not.toContain("без своих: их шаги");
+  });
+});
+
+describe("заходили после обмена (metrics-2 M21)", () => {
+  it("6 участников: двое заходили через 2 дня после обмена, один из них — и через 8 → «2 из 6» и «1 из 6»", async () => {
+    // NOW — 28.11; обмен 01.12.
+    const game = await fullGame({ exchangeDate: "2026-12-01", open: false });
+    const before = await report({ gameCode: game.code });
+    expect(before).not.toContain("заходившие после обмена");
+    const [first, second] = game.members as [TestUser, TestUser];
+    clock.advance(5 * DAY);
+    for (const person of [first, second]) {
+      await server.request(person, "GET", "/me");
+    }
+    clock.advance(6 * DAY);
+    await server.request(first, "GET", "/me");
+    const text = await report({ gameCode: game.code });
+    expect(text).toContain(
+      "участники игры, заходившие после обмена: 2 из 6 (33%)",
+    );
+    expect(text).toContain("через 7+ дней после обмена: 1 из 6 (17%)");
+    for (const secret of [
+      game.id,
+      game.code,
+      ...game.everyone.map((p) => p.id),
+    ]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+});
+
+describe("люди: одно «новых профилей», честное «удалили» (metrics-2 M19)", () => {
+  it("профиль без ссылок удалён → «удалили профиль: 1», «новых профилей» не уменьшилось", async () => {
+    await newVia("feed", "Айгерим");
+    const gone = await newVia("feed", "Азамат");
+    expect(await report()).toContain(
+      "новых профилей: 2; из оставшихся: из ленты 2",
+    );
+    expect((await server.request(gone, "DELETE", "/me")).statusCode).toBe(200);
+    // На профиль ничего не ссылалось — строки больше нет.
+    expect(
+      await database.db.select().from(users).where(eq(users.id, gone.id)),
+    ).toEqual([]);
+    const text = await report();
+    expect(text).toContain("новых профилей: 2; из оставшихся: из ленты 1");
+    expect(text).toContain("удалили профиль: 1");
+  });
+
+  it("свой профиль удалён — не в счёт", async () => {
+    const team = await newVia("feed", "Айгерим");
+    await database.db
+      .update(users)
+      .set({ funnelInternal: true })
+      .where(eq(users.id, team.id));
+    await server.request(team, "DELETE", "/me");
+    expect(await report()).toContain("удалили профиль: 0");
+  });
+
+  it("«вошли через Telegram» — из счётчиков дня, а не из привязок", async () => {
+    await database.db.insert(funnelDaily).values([
+      { day: toDateKey(NOW), step: "telegram_linked", count: 2 },
+      { day: toDateKey(NOW), step: "telegram_restored", count: 1 },
+    ]);
+    const text = await report();
+    expect(text).toContain("вошли через Telegram: 3");
+    expect(text).toContain("вернули профиль через Telegram: 1");
+  });
+
+  it("воронка и отчёт пилота за один день дают одно «новых профилей»", async () => {
+    await newVia("feed", "Айгерим");
+    const gone = await newVia("santa_invite", "Азамат");
+    await server.newUser({ name: "Нурай" });
+    await server.request(gone, "DELETE", "/me");
+    const funnel = await readFunnel(database.db, 1, clock.now());
+    const created = funnel
+      .filter((row) => row.step === "profile_created")
+      .reduce((sum, row) => sum + row.count, 0);
+    expect(created).toBe(3);
+    const pilot = await readPilot(database.db, {
+      since: toDateKey(NOW),
+      now: clock.now(),
+      timeZone: "Asia/Bishkek",
+    });
+    if (!pilot.ok) throw new Error(pilot.message);
+    expect(pilot.data.people.created).toBe(created);
+    expect(pilot.data.people.deleted).toBe(1);
+    expect(formatFunnel(funnel, 1)).toMatch(
+      /удалили профиль\s+1\s+1 {2}\(profile_deleted\)/,
+    );
+  });
+});
+
 // Самый длинный отчёт, какой бывает: все via, все причины бота, сбои каждый
 // день месяца, снимок и шаги M10.
 const longest: PilotData = {
@@ -258,6 +590,7 @@ const longest: PilotData = {
       null,
       "something_new",
     ].map((via, index) => ({ via, count: 1000 + index })),
+    created: 9999,
     idle: 9999,
     deleted: 9999,
     telegram: 9999,
@@ -280,7 +613,9 @@ const longest: PilotData = {
     bought: 9999,
     boughtBeforeExchange: 9999,
     boughtFromWishlist: 9999,
-    emptyWishlist: 9999,
+    noWishlistNow: 9999,
+    atOpen: { opened: 9999, enough: 9999, none: 9999 },
+    returnedAfterExchange: { any: 9999, week: 9999 },
     removed: 9999,
     snapshot: {
       members: 9999,
@@ -351,6 +686,8 @@ describe("текст отчёта пилота", () => {
     expect(text).not.toMatch(/[a-z0-9]+_[a-z0-9_]+/i);
     expect(text).toContain("к жеребьёвке: с вишлистом");
     expect(text).toContain("из вишлиста подопечного 9999");
+    expect(text).toContain("участники игры, заходившие после обмена");
+    expect(text).toContain("Новые и удалённые профили, Telegram");
     expect(text).toContain(
       "пустые дубли, брошенные при входе через Telegram: 9999",
     );

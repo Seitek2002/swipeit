@@ -11,6 +11,9 @@ import { runRehearsal } from "../rehearsal/run";
 //
 // --ops-token — проверить шаг 10 (отчёт GET /v1/ops/report); можно и через
 // переменную OPS_TOKEN. --keep — не удалять профили после прогона.
+// --multi-wishlists — шаг 10.1 (metrics-2 M17): вторая игра с несколькими
+// вишлистами; функция выключена на сервере — «пропущено». После включения
+// FEATURE_MULTI_WISHLISTS — прогон с этим флагом.
 // --inject-leak — проверка проверки: подложить чужого подопечного в ответ,
 // шаг 7 обязан упасть. Выход: 0 — всё прошло, 1 — упала проверка, 2 —
 // неверные аргументы.
@@ -55,6 +58,7 @@ const result = await runRehearsal({
   usersPerMinute,
   opsToken: valueOf("--ops-token") ?? process.env.OPS_TOKEN,
   keep: args.includes("--keep"),
+  multiWishlists: args.includes("--multi-wishlists"),
   injectLeak: args.includes("--inject-leak"),
   log: (line) => console.log(line),
 });

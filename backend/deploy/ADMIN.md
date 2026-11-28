@@ -351,7 +351,8 @@ docker compose exec api node dist/funnel-team.js --help
 docker compose exec api node dist/funnel-team.js <код ссылки на свой вишлист>
 ```
 
-- Тестовый телефон без вишлиста: открой приложение, затем `--recent` (последние 10 профилей, без имён и id) и `--pick 1` (самый новый).
+- Тестовый телефон без вишлиста: открой приложение, затем `--recent` (последние 10 профилей, без имён и id; свои уже скрыты, `--all` — со своими) и `--pick 1 --created ЧЧ:ММ` — номер и время из той же строки. Пока читал список, коллега мог открыть приложение: время не совпадёт — команда никого не пометит и попросит `--recent` ещё раз.
+- После пометки команда печатает, как снять: `--undo --pick N --created ЧЧ:ММ` (номер — в списке со своими).
 - `--list` — сколько помечено; `--undo` — снять пометку.
 - Не помечай профиль, которым ведёшь живую игру: команда откажется без `--force`. Код приглашения в игру пометит организатора — для этого нужен `--invite-owner`.
 
@@ -517,5 +518,6 @@ curl -s -X POST https://swipeit.example.kg/v1/auth/telegram/nonce
 1. В `.env` сервера — `FEATURE_MULTI_WISHLISTS=1`.
 2. Сборка web — с `--build-arg MULTI_WISHLISTS=1`; в CI — переменная репозитория `MULTI_WISHLISTS=1` (Settings → Secrets and variables → Actions → Variables).
 3. `docker compose pull && docker compose up -d`.
+4. Дымовой тест с вишлистами **[CI]**: `docker compose exec api sh -c 'node dist/rehearsal.js --api https://swipeit.example.kg --people 10 --ops-token "$OPS_TOKEN" --multi-wishlists'`. Вторая игра проверяет Санту по выбранному вишлисту, копии и брони. Пока переключатель выключен, шаг пишет «пропущено: функция выключена на сервере».
 
 Выключить — вернуть пустое значение и пересобрать web. Уже созданные вишлисты остаются в базе; при выключенном переключателе новые не создать.

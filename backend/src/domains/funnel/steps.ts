@@ -9,6 +9,9 @@ import { funnelDaily, plans, users } from "../../db/schema";
 // люди отваливаются. Шаги планов и Санты подключают B10 и B11.
 export const FUNNEL_STEPS = [
   "profile_created",
+  // metrics-2 M19: удалил профиль — и физически, и строкой без личного.
+  // Счётчик дня без id: удалённых иначе не видно вовсе.
+  "profile_deleted",
   "first_swipe",
   "share_unlocked",
   "wishlist_shared",

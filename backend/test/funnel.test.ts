@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { funnelDaily, santaGames, users } from "../src/db/schema";
 import { makeFriends } from "../src/domains/friends/handlers";
+import { formatLive, readLive } from "../src/domains/funnel/live";
 import {
   countCompanies,
   formatFunnel,
@@ -206,7 +207,7 @@ describe("воронка P09", () => {
     expect(byVia.find((r) => r.via === "—")).toBeUndefined();
     expect(byVia.find((r) => r.via === "santa_invite")).toBeUndefined();
     const report = formatFunnel([], 14, byVia);
-    expect(report).toContain("удалили профиль: 1");
+    expect(report).toContain("удалили профиль (строка осталась): 1");
     expect(report).not.toContain("не указано");
   });
 
@@ -863,6 +864,184 @@ describe("возвраты M06", () => {
   });
 });
 
+// metrics-2 M16: вишлист собран до игры — шаг при вступлении и создании.
+describe("santa_member_wishlist при вступлении и создании (metrics-2 M16)", () => {
+  const newGame = (owner: TestUser) =>
+    server.request(owner, "POST", "/santa", {
+      title: "Офис",
+      budget: 5000,
+      exchangeDate: "2026-12-25",
+      participantIds: [],
+    });
+  const likes = async (user: TestUser, count: number) => {
+    const { products } = await testCatalog();
+    for (const product of products.slice(0, count)) {
+      await swipe(user, product.id);
+    }
+  };
+
+  it("3 желания в «Общем» → вступил → шаг +1", async () => {
+    const owner = await server.newUser({ name: "Айгерим" });
+    const { game } = (await newGame(owner)).json() as { game: { id: string } };
+    const member = await server.newUser({ name: "Азамат" });
+    await likes(member, 3);
+    expect((await counts()).santa_member_wishlist).toBeUndefined();
+    await server.request(member, "POST", `/santa/${game.id}/join`);
+    expect((await counts()).santa_member_wishlist).toBe(1);
+  });
+
+  it("выбран пустой «Новый год», в «Общем» 3 → шага нет", async () => {
+    const owner = await server.newUser({ name: "Айгерим" });
+    const { game } = (await newGame(owner)).json() as { game: { id: string } };
+    const member = await server.newUser({ name: "Азамат" });
+    await likes(member, 3);
+    const list = (
+      await server.request(member, "POST", "/wishlists", { name: "Новый год" })
+    ).json() as { id: string };
+    const join = await server.request(
+      member,
+      "POST",
+      `/santa/${game.id}/join`,
+      {
+        wishlistId: list.id,
+      },
+    );
+    expect(join.statusCode).toBe(200);
+    expect((await counts()).santa_member_wishlist).toBeUndefined();
+  });
+
+  it("организатор с 3 желаниями создал игру → шаг +1", async () => {
+    const owner = await server.newUser({ name: "Айгерим" });
+    await likes(owner, 3);
+    expect((await newGame(owner)).statusCode).toBe(200);
+    expect((await counts()).santa_member_wishlist).toBe(1);
+  });
+});
+
+// metrics-2 M18: раздел за переключателем и спрос на несколько вишлистов.
+describe("несколько вишлистов в отчётах (metrics-2 M18)", () => {
+  it("выключено — одна строка вместо раздела, без «0%»", () => {
+    const rows = FUNNEL_STEPS.map((step) => ({
+      day: "2026-11-28",
+      step,
+      count: 3,
+    }));
+    const off = formatFunnel(rows, 7, [], { multiWishlists: false });
+    expect(off).toContain("Несколько вишлистов: выключено на сервере");
+    expect(off).not.toContain("отправили не «Общий»");
+    expect(off).not.toContain("(wishlist_list_created)");
+    const section = off.slice(
+      off.indexOf("Несколько вишлистов"),
+      off.indexOf("Гость и петля"),
+    );
+    expect(section).not.toContain("%");
+    // Включено или неизвестно — раздел как был.
+    for (const on of [true, undefined]) {
+      expect(formatFunnel(rows, 7, [], { multiWishlists: on })).toContain(
+        "отправили вишлист → отправили не «Общий»",
+      );
+    }
+  });
+
+  it("включено — «людей с 2+ непустыми вишлистами: 2» и выбор в Санте; без названий", async () => {
+    const { products } = await testCatalog();
+    const catalog = await testCatalog();
+    const twoLists = async (name: string) => {
+      const user = await server.newUser({ name });
+      await swipe(user, products[0]?.id ?? "");
+      const list = (
+        await server.request(user, "POST", "/wishlists", {
+          name: "Секретный список",
+        })
+      ).json() as { id: string };
+      await server.request(user, "POST", "/swipes", {
+        productId: products[1]?.id ?? "",
+        decision: "like",
+        context: { kind: "self" },
+        wishlistId: list.id,
+      });
+      return { user, list };
+    };
+    const first = await twoLists("Айгерим");
+    const second = await twoLists("Азамат");
+    // Два вишлиста, но второй пустой — не в счёт.
+    const lonely = await server.newUser({ name: "Нурай" });
+    await swipe(lonely, products[0]?.id ?? "");
+    await server.request(lonely, "POST", "/wishlists", { name: "Пустой" });
+
+    const { game } = (
+      await server.request(first.user, "POST", "/santa", {
+        title: "Офис",
+        budget: 5000,
+        exchangeDate: "2026-12-25",
+        participantIds: [],
+        wishlistId: first.list.id,
+      })
+    ).json() as { game: { id: string } };
+    await server.request(second.user, "POST", `/santa/${game.id}/join`, {
+      wishlistId: (
+        (await server.request(second.user, "GET", "/wishlists")).json() as {
+          lists: { id: string; isDefault: boolean }[];
+        }
+      ).lists.find((list) => list.isDefault)?.id,
+    });
+    await server.request(lonely, "POST", `/santa/${game.id}/join`);
+
+    const on = formatLive(
+      await readLive(database.db, catalog, NOW, { multiWishlists: true }),
+    );
+    expect(on).toContain(
+      "Несколько вишлистов: людей с 2+ непустыми вишлистами: 2; в играх Санты выбран не «Общий»: 1 из 3 участников",
+    );
+    for (const secret of ["Секретный список", "Пустой", game.id]) {
+      expect(on).not.toContain(secret);
+    }
+    const off = formatLive(
+      await readLive(database.db, catalog, NOW, { multiWishlists: false }),
+    );
+    expect(off).toContain("Несколько вишлистов: выключено на сервере");
+    expect(off).not.toContain("непустыми");
+    expect(formatLive(await readLive(database.db, catalog, NOW))).not.toContain(
+      "Несколько вишлистов",
+    );
+  });
+
+  it("share_with_birthday: «Общий» без даты, потом вишлист с поводом — засчитано", async () => {
+    const { products } = await testCatalog();
+    const owner = await server.newUser({ name: "Айгерим" });
+    for (const product of products.slice(0, 5)) await swipe(owner, product.id);
+    expect(
+      (await server.request(owner, "POST", "/wishlist/share")).statusCode,
+    ).toBe(200);
+    expect((await counts()).share_with_birthday).toBeUndefined();
+    const list = (
+      await server.request(owner, "POST", "/wishlists", {
+        name: "Новый год",
+        occasion: { kind: "new_year" },
+      })
+    ).json() as { id: string };
+    await server.request(owner, "POST", "/swipes", {
+      productId: products[6]?.id ?? "",
+      decision: "like",
+      context: { kind: "self" },
+      wishlistId: list.id,
+    });
+    for (let round = 0; round < 2; round += 1) {
+      expect(
+        (
+          await server.request(owner, "POST", "/wishlist/share", {
+            wishlistId: list.id,
+          })
+        ).statusCode,
+      ).toBe(200);
+    }
+    expect(await counts()).toMatchObject({
+      wishlist_shared: 1,
+      share_with_birthday: 1,
+    });
+  });
+});
+
 // M07: русские подписи, разделы и честные знаменатели.
 describe("отчёт воронки M07", () => {
   const deadlinePlan = (owner: TestUser) =>
@@ -1019,17 +1198,18 @@ describe("отчёт воронки M07", () => {
       Люди — первый раз у человека; планы, игры и сообщения — каждый раз.
 
       Вишлист
-                                     27.11  28.11  всего
-        новые профили                    3      2      5  (profile_created)
-        первый свайп                     3      1      4  (first_swipe)
-        собрали 5 «Хочу»                 0      0      0  (share_unlocked)
-        отправили вишлист                0      0      0  (wishlist_shared)
-        через «Поделиться»               0      0      0  (share_channel_system)
-        скопировали ссылку               0      0      0  (share_channel_copy)
-        показали QR-код                  0      0      0  (share_channel_qr)
-        ссылку открыл другой             0      0      0  (share_reached)
-        у них забронировали              0      0      0  (reservation_received)
-        подарили по брони                0      0      0  (gift_given_reserved)
+                                          27.11  28.11  всего
+        новые профили                         3      2      5  (profile_created)
+        удалили профиль                       0      0      0  (profile_deleted)
+        первый свайп                          3      1      4  (first_swipe)
+        собрали 5 «Хочу»                      0      0      0  (share_unlocked)
+        отправили вишлист                     0      0      0  (wishlist_shared)
+        через «Поделиться»                    0      0      0  (share_channel_system)
+        скопировали ссылку                    0      0      0  (share_channel_copy)
+        показали QR-код                       0      0      0  (share_channel_qr)
+        ссылку открыл другой                  0      0      0  (share_reached)
+        у них забронировали                   0      0      0  (reservation_received)
+        подарили по брони                     0      0      0  (gift_given_reserved)
         новые профили → первый свайп: 80% (4 из 5)
         первый свайп → собрали 5 «Хочу»: 0% (0 из 4)
         собрали 5 «Хочу» → отправили вишлист: — (0 из 0)
@@ -1041,57 +1221,57 @@ describe("отчёт воронки M07", () => {
         отправили вишлист → показали QR-код: — (0 из 0)
 
       Несколько вишлистов
-                                     27.11  28.11  всего
-        создали свой вишлист             0      0      0  (wishlist_list_created)
-        отправили не «Общий»             0      0      0  (wishlist_list_shared)
-        из меню карточки в другой        0      0      0  (deck_menu_to_list)
-        перенесли или скопировали        0      0      0  (wishlist_item_moved)
+                                          27.11  28.11  всего
+        создали свой вишлист                  0      0      0  (wishlist_list_created)
+        отправили не «Общий»                  0      0      0  (wishlist_list_shared)
+        из меню карточки в другой             0      0      0  (deck_menu_to_list)
+        перенесли или скопировали             0      0      0  (wishlist_item_moved)
         создали свой вишлист → отправили не «Общий»: — (0 из 0)
         отправили вишлист → отправили не «Общий»: — (0 из 0)
 
       Гость и петля
-                                     27.11  28.11  всего
-        открыли чужой вишлист            0      1      1  (guest_opened)
-        забронировали подарок            0      2      2  (reservation_created)
-        гость свайпает себе              0      0      0  (guest_first_swipe)
-        гость отправил свой              0      0      0  (guest_shared)
+                                          27.11  28.11  всего
+        открыли чужой вишлист                 0      1      1  (guest_opened)
+        забронировали подарок                 0      2      2  (reservation_created)
+        гость свайпает себе                   0      0      0  (guest_first_swipe)
+        гость отправил свой                   0      0      0  (guest_shared)
         открыли чужой вишлист → забронировали подарок: > 100% — шаги из разных дней, смотри больший период (2 из 1)
         открыли чужой вишлист → гость свайпает себе: 0% (0 из 1)
         гость свайпает себе → гость отправил свой: — (0 из 0)
 
       «Выбери подарок сам»
-                                     27.11  28.11  всего
-        создали подборку                 0      0      0  (pick_created)
-        друг открыл подборку             0      0      0  (pick_opened)
-        друг ответил                     0      0      0  (pick_answered)
+                                          27.11  28.11  всего
+        создали подборку                      0      0      0  (pick_created)
+        друг открыл подборку                  0      0      0  (pick_opened)
+        друг ответил                          0      0      0  (pick_answered)
         создали подборку → друг открыл подборку: — (0 из 0)
         друг открыл подборку → друг ответил: — (0 из 0)
 
       Планы
-                                     27.11  28.11  всего
-        создали план                     0      1      1  (plan_created)
-        вступили в план                  0      0      0  (plan_joined)
-        нажали «Решено»                  0      0      0  (plan_decided)
+                                          27.11  28.11  всего
+        создали план                          0      1      1  (plan_created)
+        вступили в план                       0      0      0  (plan_joined)
+        нажали «Решено»                       0      0      0  (plan_decided)
         планов начато: 2  (plan_started_group)
         планов на 3+ дошли до «Решено»: 0  (plan_decided_group)
         создали план → нажали «Решено»: 0% (0 из 1)
         планов начато → планов на 3+ дошли до «Решено»: 0% (0 из 2)
 
       Санта
-                                     27.11  28.11  всего
-        создали игру                     0      1      1  (santa_created)
-        вступили в игру                  0      4      4  (santa_joined)
-        собрали 3+ желания               0      0      0  (santa_member_wishlist)
-        открыли письмо                   0      2      2  (envelope_opened)
-        у подопечного пусто              0      0      0  (ward_empty)
-        отметили «Купил»                 0      0      0  (santa_bought)
-        купили из вишлиста               0      0      0  (santa_bought_from_wishlist)
+                                          27.11  28.11  всего
+        создали игру                          0      1      1  (santa_created)
+        вступили в игру                       0      4      4  (santa_joined)
+        в выбранном вишлисте 3+ желания       0      0      0  (santa_member_wishlist)
+        открыли письмо                        0      2      2  (envelope_opened)
+        у подопечного меньше 3 в бюджете      0      0      0  (ward_empty)
+        отметили «Купил»                      0      0      0  (santa_bought)
+        купили из вишлиста                    0      0      0  (santa_bought_from_wishlist)
         разыграно игр: 1  (santa_drawn_group)
         разыграно игр с тёзками: 0  (santa_drawn_with_namesakes)
         жеребьёвка по дате не прошла: 0 раз  (santa_draw_failed)
         убрали участника после жеребьёвки: 0 раз  (santa_removed_after_draw)
-        вступили в игру → собрали 3+ желания: 0% (0 из 4)
-        открыли письмо → у подопечного пусто: 0% (0 из 2)
+        вступили в игру → в выбранном вишлисте 3+ желания: 0% (0 из 4)
+        открыли письмо → у подопечного меньше 3 в бюджете: 0% (0 из 2)
         открыли письмо → отметили «Купил»: 0% (0 из 2)
         отметили «Купил» → купили из вишлиста: — (0 из 0)
 
@@ -1099,48 +1279,48 @@ describe("отчёт воронки M07", () => {
         бот отправил сообщений: 0  (notification_sent)
 
       Возвраты
-                                     27.11  28.11  всего
-        заходили (людей за день)         0      0      0  (active_day)
-        вернулись на другой день         0      0      0  (returned_d1)
-        вернулись через неделю           0      0      0  (returned_d7)
+                                          27.11  28.11  всего
+        заходили (людей за день)              0      0      0  (active_day)
+        вернулись на другой день              0      0      0  (returned_d1)
+        вернулись через неделю                0      0      0  (returned_d7)
         новые профили → вернулись на другой день: 0% (0 из 5)
         вернулись на другой день → вернулись через неделю: — (0 из 0)
 
       Вход через Telegram
-                                     27.11  28.11  всего
-        привязали Telegram               0      0      0  (telegram_linked)
-        вернули профиль (Telegram)       0      0      0  (telegram_restored)
-        пустой дубль при входе           0      0      0  (profile_merged)
+                                          27.11  28.11  всего
+        привязали Telegram                    0      0      0  (telegram_linked)
+        вернули профиль (Telegram)            0      0      0  (telegram_restored)
+        пустой дубль при входе                0      0      0  (profile_merged)
         новые профили → привязали Telegram: 0% (0 из 5)
 
       Цели PRD
-                                     27.11  28.11  всего
-        первый свайп из ленты            0      4      4  (first_swipe_feed)
-        из них за 10 секунд              0      3      3  (first_swipe_10s)
-        прошли 20 карточек               0      0      0  (swipes_20)
-        отправили с днём рождения        0      0      0  (share_with_birthday)
+                                          27.11  28.11  всего
+        первый свайп из ленты                 0      4      4  (first_swipe_feed)
+        из них за 10 секунд                   0      3      3  (first_swipe_10s)
+        прошли 20 карточек                    0      0      0  (swipes_20)
+        отправили с днём рождения             0      0      0  (share_with_birthday)
         компаний (3+ не своих человека дошли до «Решено» или жеребьёвки): 1
         первый свайп из ленты → из них за 10 секунд: 75% (3 из 4)
         первый свайп → прошли 20 карточек: 0% (0 из 4)
         отправили вишлист → отправили с днём рождения: — (0 из 0)
 
       Как открывают
-                                     27.11  28.11  всего
-        во встроенном браузере           0      0      0  (in_app_browser_seen)
-        как приложение с экрана          0      0      0  (pwa_standalone)
+                                          27.11  28.11  всего
+        во встроенном браузере                0      0      0  (in_app_browser_seen)
+        как приложение с экрана               0      0      0  (pwa_standalone)
         новые профили → во встроенном браузере: 0% (0 из 5)
         новые профили → как приложение с экрана: 0% (0 из 5)
 
       Ошибки у людей
-                                     27.11  28.11  всего
-        видели «Сессия закончилась»      0      0      0  (session_expired_seen)
-        видели «Нет сети»                0      0      0  (offline_seen)
-        видели «Слишком часто»           0      0      0  (rate_limited_seen)
+                                          27.11  28.11  всего
+        видели «Сессия закончилась»           0      0      0  (session_expired_seen)
+        видели «Нет сети»                     0      0      0  (offline_seen)
+        видели «Слишком часто»                0      0      0  (rate_limited_seen)
         новые профили → видели «Сессия закончилась»: 0% (0 из 5)
         новые профили → видели «Нет сети»: 0% (0 из 5)
         новые профили → видели «Слишком часто»: 0% (0 из 5)
 
-      Откуда новые профили:
+      Откуда новые профили (из оставшихся в базе):
         из ленты: 3
         не указано: 2"
     `);

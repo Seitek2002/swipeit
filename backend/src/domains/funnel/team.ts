@@ -1,5 +1,5 @@
 import { toDateKey } from "@swipeit/core/format";
-import { count, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
 import { shareLinks, users } from "../../db/schema";
@@ -14,8 +14,11 @@ export const TEAM_HELP = `Пометить свой профиль команд�
 
   npm run funnel:team -- <код ссылки>       пометить автора ссылки на вишлист
                                             или ссылки-фильтра
-  npm run funnel:team -- --recent [10]      последние профили, без имён и id
-  npm run funnel:team -- --pick <номер>     пометить профиль из --recent
+  npm run funnel:team -- --recent [10]      последние профили, без имён и id;
+                                            свои скрыты, --all — со своими
+  npm run funnel:team -- --pick <номер> --created <ЧЧ:ММ>
+                                            пометить профиль из --recent:
+                                            номер и время из той же строки
   npm run funnel:team -- --list             сколько профилей помечено своими
   npm run funnel:team -- --user <id>        пометить по id (из базы)
   …и --undo — снять пометку.
@@ -29,17 +32,27 @@ export const TEAM_HELP = `Пометить свой профиль команд�
 без --invite-owner. Уже набранные счётчики остаются как есть.
 
 Тестовый телефон: открой приложение (профиль создастся сам), потом
---recent и --pick 1 — это самый новый профиль.`;
+--recent и --pick 1 --created <время из строки 1> — это самый новый
+профиль. Пока ты читал список, мог появиться чужой профиль: время не
+совпадёт — команда откажется и попросит --recent ещё раз. Снять пометку:
+--undo --pick … — номер из --recent --all (команда напишет его сама).`;
 
 export type TeamCommand =
   | { kind: "help" }
   | { kind: "list" }
   | { kind: "mark"; target: TeamTarget; flags: TeamFlags }
-  | { kind: "recent"; limit: number };
+  | { all: boolean; kind: "recent"; limit: number };
 
 type TeamTarget =
   | { code: string; kind: "code" }
-  | { kind: "pick"; limit: number; position: number }
+  // created — «ЧЧ:ММ» или «ДД.ММ ЧЧ:ММ» из строки --recent (metrics-2 M20).
+  | {
+      all: boolean;
+      created: string;
+      kind: "pick";
+      limit: number;
+      position: number;
+    }
   | { id: string; kind: "user" };
 
 type TeamFlags = { force: boolean; inviteOwner: boolean; undo: boolean };
@@ -47,7 +60,8 @@ type TeamFlags = { force: boolean; inviteOwner: boolean; undo: boolean };
 const DEFAULT_RECENT = 10;
 const MAX_RECENT = 50;
 
-const FLAGS_WITH_VALUE = new Set(["--pick", "--recent", "--user"]);
+const FLAGS_WITH_VALUE = new Set(["--created", "--pick", "--recent", "--user"]);
+const CREATED = /^(\d{2}\.\d{2} )?\d{2}:\d{2}$/;
 
 export const parseTeamArgs = (
   args: readonly string[],
@@ -60,6 +74,7 @@ export const parseTeamArgs = (
   };
   const known = new Set([
     ...FLAGS_WITH_VALUE,
+    "--all",
     "--force",
     "--help",
     "--invite-owner",
@@ -101,6 +116,9 @@ export const parseTeamArgs = (
     undo: has("--undo"),
   };
 
+  // Свои профили в списке (M20): по умолчанию скрыты — после репетиции
+  // иначе весь список «свой: да». Снять пометку — из списка со своими.
+  const all = has("--all") || flags.undo;
   if (has("--pick")) {
     const position = number("--pick", 1, limit ?? DEFAULT_RECENT);
     if (position === undefined || position === null) {
@@ -109,11 +127,27 @@ export const parseTeamArgs = (
         message: `--pick: номер из списка --recent (от 1 до ${limit ?? DEFAULT_RECENT})`,
       };
     }
+    // Без времени из строки список мог сдвинуться: пометился бы тот, кто
+    // открыл приложение между --recent и --pick.
+    const created = valueOf("--created");
+    if (!created || !CREATED.test(created)) {
+      return {
+        ok: false,
+        message:
+          "--pick: добавь --created ЧЧ:ММ — время из той же строки --recent",
+      };
+    }
     return {
       ok: true,
       command: {
         kind: "mark",
-        target: { kind: "pick", position, limit: limit ?? DEFAULT_RECENT },
+        target: {
+          kind: "pick",
+          position,
+          limit: limit ?? DEFAULT_RECENT,
+          created,
+          all,
+        },
         flags,
       },
     };
@@ -121,7 +155,7 @@ export const parseTeamArgs = (
   if (has("--recent")) {
     return {
       ok: true,
-      command: { kind: "recent", limit: limit ?? DEFAULT_RECENT },
+      command: { kind: "recent", limit: limit ?? DEFAULT_RECENT, all },
     };
   }
   if (has("--user")) {
@@ -161,7 +195,11 @@ const pad = (n: number) => String(n).padStart(2, "0");
 export const shortTime = (at: Date) =>
   `${pad(at.getDate())}.${pad(at.getMonth() + 1)} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
 
-const recentProfiles = (db: Database, limit: number): Promise<ProfileRow[]> =>
+const recentProfiles = (
+  db: Database,
+  limit: number,
+  all: boolean,
+): Promise<ProfileRow[]> =>
   db
     .select({
       id: users.id,
@@ -171,9 +209,31 @@ const recentProfiles = (db: Database, limit: number): Promise<ProfileRow[]> =>
       funnelSteps: users.funnelSteps,
     })
     .from(users)
-    .where(isNull(users.deletedAt))
+    .where(
+      all
+        ? isNull(users.deletedAt)
+        : and(isNull(users.deletedAt), eq(users.funnelInternal, false)),
+    )
     .orderBy(desc(users.createdAt), desc(users.id))
     .limit(limit);
+
+// Время из строки --recent совпало с профилем под этим номером: «ЧЧ:ММ» —
+// по времени, «ДД.ММ ЧЧ:ММ» — целиком.
+const sameCreated = (at: Date, created: string) => {
+  const shown = shortTime(at);
+  return created.includes(".")
+    ? shown === created
+    : shown.endsWith(` ${created}`);
+};
+
+// Как снять пометку: номер в списке со своими (M20).
+const undoHint = async (db: Database, id: string, at: Date) => {
+  const list = await recentProfiles(db, MAX_RECENT, true);
+  const position = list.findIndex((profile) => profile.id === id) + 1;
+  if (position === 0) return "Снять пометку: --undo --user <id> (из базы).";
+  const recent = position > DEFAULT_RECENT ? ` --recent ${position}` : "";
+  return `Снять пометку: --undo --pick ${position}${recent} --created ${shortTime(at).slice(6)}`;
+};
 
 // Живые игры и планы, которые профиль ведёт, а в них есть не свои люди.
 // Игра живая, пока не прошёл обмен; план — пока не «Решено».
@@ -215,11 +275,17 @@ const resolveTarget = async (
 ): Promise<{ id: string } | { message: string }> => {
   if (target.kind === "user") return { id: target.id };
   if (target.kind === "pick") {
-    const list = await recentProfiles(db, target.limit);
+    const list = await recentProfiles(db, target.limit, target.all);
     const picked = list[target.position - 1];
-    return picked
-      ? { id: picked.id }
-      : { message: `В списке нет профиля № ${target.position}` };
+    if (!picked) {
+      return { message: `В списке нет профиля № ${target.position}` };
+    }
+    if (!sameCreated(picked.createdAt, target.created)) {
+      return {
+        message: `Список изменился: № ${target.position} теперь создан ${shortTime(picked.createdAt)}, а не ${target.created}. Никого не пометил — запусти --recent ещё раз.`,
+      };
+    }
+    return { id: picked.id };
   }
   const [link] = await db
     .select({ kind: shareLinks.kind, ownerId: shareLinks.ownerId })
@@ -263,8 +329,13 @@ export const runTeamCommand = async (
   }
 
   if (command.kind === "recent") {
-    const list = await recentProfiles(db, command.limit);
-    if (list.length === 0) return { exitCode: 0, text: "Профилей нет." };
+    const list = await recentProfiles(db, command.limit, command.all);
+    const hidden = command.all
+      ? []
+      : ["Свои профили скрыты: --all — со своими."];
+    if (list.length === 0) {
+      return { exitCode: 0, text: ["Профилей нет.", ...hidden].join("\n") };
+    }
     return {
       exitCode: 0,
       text: [
@@ -273,7 +344,8 @@ export const runTeamCommand = async (
           (profile, index) =>
             `  ${index + 1}. создан ${shortTime(profile.createdAt)}, откуда: ${viaLabel(profile.createdVia)}, шагов: ${profile.funnelSteps.length}, свой: ${profile.funnelInternal ? "да" : "нет"}`,
         ),
-        "Пометить своим: --pick <номер>.",
+        "Пометить своим: --pick <номер> --created <ЧЧ:ММ из той же строки>.",
+        ...hidden,
       ].join("\n"),
     };
   }
@@ -321,6 +393,9 @@ export const runTeamCommand = async (
         ? "Пометка снята: шаги профиля снова считаются."
         : "Профиль помечен своим: дальше его шаги не считаются. Уже набранные счётчики остаются как есть.",
       profileLine(profile, led),
+      ...(flags.undo
+        ? []
+        : [await undoHint(db, profile.id, profile.createdAt)]),
     ].join("\n"),
   };
 };

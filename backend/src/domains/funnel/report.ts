@@ -23,6 +23,7 @@ export const STEP_LABELS: Record<
   { label: string; unit: StepUnit }
 > = {
   profile_created: { label: "новые профили", unit: "чел." },
+  profile_deleted: { label: "удалили профиль", unit: "чел." },
   first_swipe: { label: "первый свайп", unit: "чел." },
   share_unlocked: { label: "собрали 5 «Хочу»", unit: "чел." },
   wishlist_shared: { label: "отправили вишлист", unit: "чел." },
@@ -49,9 +50,12 @@ export const STEP_LABELS: Record<
   },
   santa_created: { label: "создали игру", unit: "чел." },
   santa_joined: { label: "вступили в игру", unit: "чел." },
-  santa_member_wishlist: { label: "собрали 3+ желания", unit: "чел." },
+  santa_member_wishlist: {
+    label: "в выбранном вишлисте 3+ желания",
+    unit: "чел.",
+  },
   envelope_opened: { label: "открыли письмо", unit: "чел." },
-  ward_empty: { label: "у подопечного пусто", unit: "чел." },
+  ward_empty: { label: "у подопечного меньше 3 в бюджете", unit: "чел." },
   santa_bought: { label: "отметили «Купил»", unit: "чел." },
   santa_bought_from_wishlist: {
     label: "купили из вишлиста",
@@ -89,6 +93,10 @@ export const STEP_LABELS: Record<
   rate_limited_seen: { label: "видели «Слишком часто»", unit: "чел." },
 };
 
+// Раздел функции за переключателем (metrics-2 M18): выключена на сервере —
+// одна строка вместо нулей, иначе «0%» читается как «не нужно».
+const MULTI_WISHLISTS_SECTION = "Несколько вишлистов";
+
 // Разделы отчёта (M07). Каждый шаг — ровно в одном разделе (тест).
 export const FUNNEL_SECTIONS: ReadonlyArray<{
   steps: readonly FunnelStep[];
@@ -98,6 +106,7 @@ export const FUNNEL_SECTIONS: ReadonlyArray<{
     title: "Вишлист",
     steps: [
       "profile_created",
+      "profile_deleted",
       "first_swipe",
       "share_unlocked",
       "wishlist_shared",
@@ -110,7 +119,7 @@ export const FUNNEL_SECTIONS: ReadonlyArray<{
     ],
   },
   {
-    title: "Несколько вишлистов",
+    title: MULTI_WISHLISTS_SECTION,
     steps: [
       "wishlist_list_created",
       "wishlist_list_shared",
@@ -237,13 +246,15 @@ export const VIA_LABELS: Readonly<Record<string, string>> = {
   santa_invite: "по приглашению в Санту",
   plan_invite: "по приглашению в план",
   pick_link: "по ссылке-фильтру",
+  telegram: "через вход Telegram",
 };
 // Удалённые профили периода (M02 п. 2): отдельной строкой, а не в «—» —
 // у строки удалённого created_via обнулён.
 export const DELETED_VIA = "deleted";
 export const viaLabel = (via: null | string) => {
   if (via === null || via === "—") return "не указано";
-  if (via === DELETED_VIA) return "удалили профиль";
+  // В «Вишлист» есть и «удалили профиль» — все удаления (metrics-2 M19).
+  if (via === DELETED_VIA) return "удалили профиль (строка осталась)";
   return VIA_LABELS[via] ?? "другое";
 };
 
@@ -394,12 +405,13 @@ const shortDay = (day: string) => `${day.slice(8, 10)}.${day.slice(5, 7)}`;
 
 // Таблица «день × шаг» разделами, итоги по планам и играм, конверсии —
 // текстом для терминала и /v1/ops/report. Ключ шага — в скобках в конце
-// строки: по нему ищут в коде.
+// строки: по нему ищут в коде. multiWishlists: false — FEATURE_MULTI_WISHLISTS
+// выключен; нет поля — неизвестно, раздел как есть.
 export const formatFunnel = (
   rows: FunnelRow[],
   days: number,
   byVia: ReadonlyArray<{ count: number; via: string }> = [],
-  extra: { companies?: number } = {},
+  extra: { companies?: number; multiWishlists?: boolean } = {},
 ): string => {
   const dayKeys = [...new Set(rows.map((row) => row.day))].sort();
   const countOf = (day: string, step: string) =>
@@ -425,6 +437,13 @@ export const formatFunnel = (
     "Люди — первый раз у человека; планы, игры и сообщения — каждый раз.",
   ];
   for (const section of FUNNEL_SECTIONS) {
+    if (
+      section.title === MULTI_WISHLISTS_SECTION &&
+      extra.multiWishlists === false
+    ) {
+      lines.push("", `${MULTI_WISHLISTS_SECTION}: выключено на сервере`);
+      continue;
+    }
     const people = section.steps.filter(inTable);
     const things = section.steps.filter((step) => !inTable(step));
     const conversions = FUNNEL_CONVERSIONS.filter(([, to]) =>
@@ -461,7 +480,7 @@ export const formatFunnel = (
   if (byVia.length > 0) {
     lines.push(
       "",
-      "Откуда новые профили:",
+      "Откуда новые профили (из оставшихся в базе):",
       ...byVia.map(({ via, count: n }) => `  ${viaLabel(via)}: ${n}`),
     );
   }

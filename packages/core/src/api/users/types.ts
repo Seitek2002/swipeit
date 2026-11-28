@@ -210,6 +210,9 @@ export const USER_VIA = [
   "plan_invite",
   "santa_invite",
   "pick_link",
+  // Вход через Telegram на телефоне без профиля (metrics-2 M19): ставит
+  // сервер сам.
+  "telegram",
 ] as const;
 
 export const NewUserInputSchema = z.object({

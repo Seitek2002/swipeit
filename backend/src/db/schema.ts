@@ -18,6 +18,7 @@ import {
   jsonb,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -609,6 +610,11 @@ export const santaMembers = pgTable(
     wishlistId: text("wishlist_id").references(() => wishlists.id, {
       onDelete: "set null",
     }),
+    // Сколько желаний подопечного этого участника было в бюджете, когда он
+    // вскрыл письмо (auto-tasks-metrics-2 M14): только число, для отчёта
+    // пилота. Повторное вскрытие не меняет, новое письмо после «Убрать» —
+    // перезаписывает.
+    wardInBudgetAtOpen: smallint("ward_in_budget_at_open"),
     // Порядок участников: организатор, позванные, вступившие (B11).
     seq: bigserial("seq", { mode: "number" }).notNull(),
   },

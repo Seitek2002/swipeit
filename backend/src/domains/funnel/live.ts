@@ -49,6 +49,19 @@ export type LiveBotKind = {
   reasons: Record<string, number>;
   sent: number;
 };
+// Несколько вишлистов (metrics-2 M18): спрос — сколько людей держат 2+
+// непустых вишлиста и что выбирают в Санте. Выключено — только это.
+export type LiveMultiWishlists =
+  | { enabled: false }
+  | {
+      enabled: true;
+      // Вступившие в показанных играх Санты и из них — с выбранным не
+      // «Общим».
+      santaMembers: number;
+      santaNotDefault: number;
+      twoOrMore: number;
+    };
+
 export type LiveReport = {
   bot: {
     // false — TELEGRAM_BOT_TOKEN не задан; нет поля — неизвестно (CLI).
@@ -58,6 +71,8 @@ export type LiveReport = {
   drawFailed: number;
   // Скрытые служебные игры и планы (M01); с includeInternal — 0.
   hidden: { plans: number; santa: number };
+  // Нет поля — неизвестно (переключатель не передали).
+  multiWishlists?: LiveMultiWishlists;
   plans: { avgSize: number; byStatus: Record<string, number> };
   santaDrawn: LiveSantaDrawn[];
   santaGathering: LiveSantaGathering[];
@@ -66,6 +81,8 @@ export type LiveReport = {
 export type LiveOptions = {
   botEnabled?: boolean;
   includeInternal?: boolean;
+  // FEATURE_MULTI_WISHLISTS на сервере (metrics-2 M18).
+  multiWishlists?: boolean;
 };
 
 type WishRow = {
@@ -88,7 +105,7 @@ export const readLive = async (
   db: Database,
   catalog: ServerCatalog,
   now: number,
-  { botEnabled, includeInternal = false }: LiveOptions = {},
+  { botEnabled, includeInternal = false, multiWishlists }: LiveOptions = {},
 ): Promise<LiveReport> => {
   const since = new Date(now - QUIET_DAYS * DAY_MS);
   const today = toDateKey(now - QUIET_DAYS * DAY_MS);
@@ -213,6 +230,9 @@ export const readLive = async (
   const santaDrawn: LiveSantaDrawn[] = [];
   let hiddenSanta = 0;
   let drawFailed = 0;
+  // Вступившие в показанных играх и с выбранным не «Общим» (M18).
+  let santaMembers = 0;
+  let santaNotDefault = 0;
   for (const game of games) {
     const mine = members.filter((member) => member.game_id === game.id);
     const joined = mine.filter((member) => member.state === "joined");
@@ -224,6 +244,12 @@ export const readLive = async (
       continue;
     }
     if (game.draw_failed) drawFailed += 1;
+    santaMembers += joined.length;
+    santaNotDefault += joined.filter(
+      (member) =>
+        member.wishlist_id !== null &&
+        member.wishlist_id !== defaultListOf.get(member.user_id),
+    ).length;
     const botReachable = joined.filter((member) =>
       botPeople.has(member.user_id),
     ).length;
@@ -298,6 +324,18 @@ export const readLive = async (
     santaGathering,
     santaDrawn,
     drawFailed,
+    ...(multiWishlists === undefined
+      ? {}
+      : {
+          multiWishlists: multiWishlists
+            ? {
+                enabled: true,
+                twoOrMore: await countTwoOrMoreLists(db, includeInternal),
+                santaMembers,
+                santaNotDefault,
+              }
+            : { enabled: false },
+        }),
     hidden: { santa: hiddenSanta, plans: allPlanRows.length - planRows.length },
     plans: { byStatus, avgSize },
     bot: {
@@ -305,6 +343,24 @@ export const readLive = async (
       kinds: await readBotKinds(db, since, includeInternal),
     },
   };
+};
+
+// Люди с 2+ непустыми вишлистами (M18): активное желание без вишлиста —
+// в «Общем». Только число.
+const countTwoOrMoreLists = async (db: Database, includeInternal: boolean) => {
+  const { rows } = await db.execute<{ n: number }>(sql`
+    select count(*)::int as n from (
+      select i.owner_id
+      from wishlist_items i
+      join users u on u.id = i.owner_id
+      left join wishlists d on d.owner_id = i.owner_id and d.is_default
+      where i.status = 'active' and i.deleted_at is null
+        and (${includeInternal}::boolean or not u.funnel_internal)
+      group by i.owner_id
+      having count(distinct coalesce(i.wishlist_id, d.id)) >= 2
+    ) people
+  `);
+  return rows[0]?.n ?? 0;
 };
 
 // Сообщения бота за 14 дней по видам (M09): только числа и метки причин.
@@ -415,6 +471,14 @@ export const formatLive = (live: LiveReport): string => {
   lines.push(
     `Планы: лобби ${byStatus.lobby ?? 0}, колода ${byStatus.swiping ?? 0}, итоги ${byStatus.results ?? 0}, решено ${byStatus.decided ?? 0}; средний размер ${avgSize.toFixed(1)}`,
   );
+  const multi = live.multiWishlists;
+  if (multi && !multi.enabled) {
+    lines.push("Несколько вишлистов: выключено на сервере");
+  } else if (multi) {
+    lines.push(
+      `Несколько вишлистов: людей с 2+ непустыми вишлистами: ${multi.twoOrMore}; в играх Санты выбран не «Общий»: ${multi.santaNotDefault} из ${multi.santaMembers} участников`,
+    );
+  }
   lines.push("", ...formatBot(live.bot));
   // Служебные (M01): репетиция и телефоны команды — только число.
   lines.push(

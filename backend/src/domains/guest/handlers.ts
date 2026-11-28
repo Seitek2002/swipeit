@@ -79,6 +79,7 @@ import {
 import {
   ensureShareLink,
   ensureWishlistLink,
+  liveWishlistLinksOf,
   resolveShareLink,
   wishlistOfCode,
   wishlistOfLink,
@@ -301,6 +302,11 @@ export const shareWishlist: ServerHandler = async (ctx, { body }) => {
     : await ensureDefaultList(ctx.tx, me.id);
   assertCanShareWishlist((await guestItemsOf(ctx.tx, me.id, list)).length);
   if (!me.name) throw nameRequired();
+  // Живой ссылки ещё нет — этот вишлист отправляют впервые («Общий» мог
+  // уйти и старой ссылкой «u_…»).
+  const links = await liveWishlistLinksOf(ctx.tx, me.id);
+  const firstOfList =
+    !links.has(list.id) && !(list.isDefault && links.has(me.id));
   const link = await ensureWishlistLink(ctx, list);
   const firstShare = await reachStep(
     ctx.tx,
@@ -309,9 +315,11 @@ export const shareWishlist: ServerHandler = async (ctx, { body }) => {
     ctx.clock.now(),
   );
   // «Назовут день рождения при отправке» (PRD §7.4; Q03): при первой
-  // отправке в профиле есть день рождения или у повода есть дата.
+  // отправке в профиле есть день рождения; или при первой отправке
+  // вишлиста у его повода есть дата (metrics-2 M18: «День рождения» после
+  // «Общего» без даты). Шаг — раз на человека.
   const occasion = (await metaOf(ctx.tx, me.id, list)).occasion;
-  if (firstShare && (me.birthday || occasion?.date)) {
+  if ((firstShare && me.birthday) || (firstOfList && occasion?.date)) {
     await reachStep(ctx.tx, me.id, "share_with_birthday", ctx.clock.now());
   }
   // Отправил не «Общий» (spec-multi-wishlists §5.5).

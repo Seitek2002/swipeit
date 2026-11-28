@@ -81,9 +81,19 @@ describe("разбор аргументов", () => {
     });
     expect(parseTeamArgs(["--hepl"])).toMatchObject({ ok: false });
     expect(parseTeamArgs(["--pick", "11"])).toMatchObject({ ok: false });
-    expect(parseTeamArgs(["--pick", "15", "--recent", "20"])).toMatchObject({
+    expect(
+      parseTeamArgs(["--pick", "15", "--recent", "20", "--created", "14:05"]),
+    ).toMatchObject({
       ok: true,
-      command: { target: { kind: "pick", position: 15, limit: 20 } },
+      command: {
+        target: {
+          kind: "pick",
+          position: 15,
+          limit: 20,
+          created: "14:05",
+          all: false,
+        },
+      },
     });
     expect(parseTeamArgs([])).toMatchObject({ ok: false });
     expect(parseTeamArgs(["ABC123", "--undo"])).toMatchObject({
@@ -192,13 +202,84 @@ describe("funnel:team (M08)", () => {
       expect(recent.text).not.toContain(secret);
     }
 
-    const picked = await team("--pick", "1");
+    const picked = await team("--pick", "1", "--created", "12:02");
     expect(picked.exitCode).toBe(0);
     expect(picked.text).toContain("создан 28.11 12:02, откуда: из ленты");
+    // Как снять: номер в списке со своими (M20).
+    expect(picked.text).toContain(
+      "Снять пометку: --undo --pick 1 --created 12:02",
+    );
     expect(await isInternal({ id: phone.me.id, token: "" })).toBe(true);
     expect(await isInternal(first)).toBe(false);
     expect(await isInternal(second)).toBe(false);
-    expect((await team("--recent", "1")).text).toContain("свой: да");
+    expect((await team("--recent", "1", "--all")).text).toContain("свой: да");
+    // Свой профиль без --all не виден: первым — следующий.
+    expect((await team("--recent", "1")).text).toContain("создан 28.11 12:01");
+
+    const undone = await team("--undo", "--pick", "1", "--created", "12:02");
+    expect(undone.exitCode).toBe(0);
+    expect(undone.text).toContain("Пометка снята");
+    expect(await isInternal({ id: phone.me.id, token: "" })).toBe(false);
+  });
+
+  it("--recent, новый профиль, --pick 1 --created <старое время> → выход 1, никого не пометили", async () => {
+    const phone = await server.newUser({ name: "Тестовый" });
+    const recent = await team("--recent");
+    expect(recent.text.split("\n")[1]).toContain("1. создан 28.11 12:00");
+    // Пока читали список, коллега открыл приложение.
+    clock.advance(60_000);
+    const colleague = await server.newUser({ name: "Азамат" });
+    const picked = await team("--pick", "1", "--created", "12:00");
+    expect(picked.exitCode).toBe(1);
+    expect(picked.text).toContain("Список изменился");
+    expect(picked.text).toContain("запусти --recent ещё раз");
+    expect(await isInternal(colleague)).toBe(false);
+    expect(await isInternal(phone)).toBe(false);
+    // Со свежим списком — тот, кого видели: № 2, 12:00.
+    const fresh = await team("--pick", "2", "--created", "28.11 12:00");
+    expect(fresh.exitCode).toBe(0);
+    expect(await isInternal(phone)).toBe(true);
+    expect(await isInternal(colleague)).toBe(false);
+  });
+
+  it("--pick без --created — отказ с подсказкой", async () => {
+    await server.newUser({ name: "Тестовый" });
+    const result = await team("--pick", "1");
+    expect(result.exitCode).toBe(1);
+    expect(result.text).toContain("--created ЧЧ:ММ");
+    expect(parseTeamArgs(["--pick", "1", "--created", "9:5"])).toMatchObject({
+      ok: false,
+    });
+  });
+
+  it("свои профили в --recent не видны без --all", async () => {
+    const team1 = await server.newUser({ name: "Репетиция" });
+    await database.db
+      .update(users)
+      .set({ funnelInternal: true })
+      .where(eq(users.id, team1.id));
+    clock.advance(60_000);
+    const live = await server.newUser({ name: "Азамат" });
+    clock.advance(60_000);
+    const team2 = await server.newUser({ name: "Репетиция" });
+    await database.db
+      .update(users)
+      .set({ funnelInternal: true })
+      .where(eq(users.id, team2.id));
+
+    const plain = await team("--recent");
+    expect(plain.text).not.toContain("свой: да");
+    expect(plain.text).toContain("1. создан 28.11 12:01");
+    expect(plain.text).not.toContain("2. создан");
+    expect(plain.text).toContain("Свои профили скрыты: --all — со своими.");
+    const all = await team("--recent", "--all");
+    expect(all.text).toContain("1. создан 28.11 12:02");
+    expect(all.text).toContain("свой: да");
+    expect(all.text).not.toContain("Свои профили скрыты");
+    for (const secret of [team1.id, team2.id, live.id, "Репетиция", "Азамат"]) {
+      expect(plain.text).not.toContain(secret);
+      expect(all.text).not.toContain(secret);
+    }
   });
 
   it("--list — одно число; неизвестный код — выход 1", async () => {

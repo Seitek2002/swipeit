@@ -91,3 +91,32 @@ export const findPairLeaks = (data: ViewerData): PairLeak[] => {
   });
   return leaks;
 };
+
+// Названия чужих вишлистов (auto-tasks-metrics-2 M17): своё название
+// человек видит только сам (SantaMe.wishlist), другим участникам оно не
+// уходит. Ищем строки ответов, где есть чужое название.
+export const findNameLeaks = (
+  responses: ReadonlyArray<{ body: unknown; route: string }>,
+  names: readonly string[],
+): PairLeak[] => {
+  const leaks: PairLeak[] = [];
+  const look = (value: unknown, path: string) => {
+    if (typeof value === "string") {
+      if (names.some((name) => value.includes(name))) {
+        leaks.push({ path, reason: "название чужого вишлиста" });
+      }
+      return;
+    }
+    if (Array.isArray(value)) {
+      value.forEach((item, index) => look(item, `${path}[${index}]`));
+      return;
+    }
+    if (isObject(value)) {
+      for (const [key, child] of Object.entries(value)) {
+        look(child, `${path}.${key}`);
+      }
+    }
+  };
+  for (const { body, route } of responses) look(body, route);
+  return leaks;
+};

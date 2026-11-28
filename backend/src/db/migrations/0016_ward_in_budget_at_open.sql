@@ -1,0 +1,1 @@
+ALTER TABLE "santa_members" ADD COLUMN "ward_in_budget_at_open" smallint;

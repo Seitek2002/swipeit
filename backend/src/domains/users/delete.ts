@@ -24,6 +24,7 @@ import {
   wishlists,
   wishlistViews,
 } from "../../db/schema";
+import { countEvent } from "../funnel/steps";
 import { repairAfterRemoval } from "../santa/repair";
 import { lockMe } from "./queries";
 
@@ -229,6 +230,9 @@ export const deleteMe: ServerHandler = async (ctx) => {
   const id = me.id;
   // Кому «перечитай» в конце — друзья и соучастники; считаем до удаления.
   const audience = await audienceOf(tx, id);
+  // Ушёл (metrics-2 M19): +1 за день, пока строка ещё есть — свой профиль
+  // не считаем. Физически удалённого потом не найти, а счётчик остаётся.
+  await countEvent(tx, "profile_deleted", ctx.clock.now(), id);
 
   await deleteLonelyOwned(tx, id);
   await handOverPlans(ctx, id);

@@ -254,6 +254,8 @@ export const buildApp = ({
       token: config.OPS_TOKEN,
       // Без токена бота сообщения только в журнале (S10, M09).
       botEnabled: Boolean(config.TELEGRAM_BOT_TOKEN),
+      // Раздел «Несколько вишлистов» — «выключено» или спрос (metrics-2 M18).
+      multiWishlists: multiWishlistsEnabled(config),
     });
     registerUploads(app, {
       db,

@@ -234,7 +234,7 @@ export const repairPairsAfterDelete = async (
       .update(santaMembers)
       .set(
         id === repair.rewired
-          ? { openedAt: null, boughtAt: null }
+          ? { openedAt: null, boughtAt: null, wardInBudgetAtOpen: null }
           : { boughtAt: null },
       )
       .where(memberWhere(gameId, id));

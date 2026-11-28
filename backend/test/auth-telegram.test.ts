@@ -361,6 +361,12 @@ describe("вход через Telegram: привязка и второй тел�
       .from(wishlists)
       .where(eq(wishlists.ownerId, body.me.id));
     expect(lists).toEqual([{ name: "Общий", isDefault: true }]);
+    // Откуда пришёл — «через вход Telegram», не «не указано» (metrics-2 M19).
+    const [row] = await database.db
+      .select({ via: users.createdVia })
+      .from(users)
+      .where(eq(users.id, body.me.id));
+    expect(row?.via).toBe("telegram");
   });
 
   it("профиль уже привязан к другому Telegram — 409", async () => {
