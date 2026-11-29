@@ -1,4 +1,4 @@
-import { toDateKey } from "@swipeit/core/format";
+import { plural, toDateKey } from "@swipeit/core/format";
 import { and, count, eq, gte, sql } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
@@ -476,7 +476,9 @@ export const formatFunnel = (
     }
     for (const step of things) {
       const { label, unit } = STEP_LABELS[step];
-      const suffix = unit === "раз" ? " раз" : "";
+      // «24 раза», а не «24 раз» (metrics-4 M28).
+      const suffix =
+        unit === "раз" ? ` ${plural(total(step), ["раз", "раза", "раз"])}` : "";
       lines.push(`  ${label}: ${total(step)}${suffix}  (${step})`);
     }
     if (section.title === "Цели PRD" && extra.companies !== undefined) {

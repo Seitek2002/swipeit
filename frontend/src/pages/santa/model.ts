@@ -2,19 +2,32 @@ import {
   ALL_IN,
   DRAW_FAILED_STATUS,
   type SantaSummary,
+  type SantaWishesGap,
   drawFailedNow,
   drawLabel,
   drawScheduledAhead,
   gatheringStatus,
+  santaWishesHint,
 } from "@/entities/santa-game";
 
 export type SantaCardStatus = { accent: boolean; text: string };
 
+// Мне мало желаний в бюджете игры (R06) — тот же текст по состоянию, что в
+// своей строке игры (auto-tasks-ux-8 WM03): «Собери вишлист» при пяти
+// желаниях дороже бюджета — неправда. Пусто — «Собери вишлист»: «Пока
+// пусто» в карточке без «Санта увидит: …» непонятно о чём.
+const wishesText = (gap: SantaWishesGap, budget: number) =>
+  gap === "empty"
+    ? "Собери вишлист"
+    : santaWishesHint(gap, budget, { short: true });
+
 // Статус игры в списке. Подопечного называем, только когда конверт вскрыт —
-// список не должен испортить сюрприз.
+// список не должен испортить сюрприз. wishes — чего не хватает моему
+// вишлисту в этой игре (плашка Санты, SantaNudge.gap); null — хватает или
+// подсказка про другую игру.
 export const santaCardStatus = (
   summary: SantaSummary,
-  needWishes: boolean,
+  wishes: null | SantaWishesGap,
   now: number,
 ): SantaCardStatus => {
   if (summary.game.status === "gathering") {
@@ -26,7 +39,9 @@ export const santaCardStatus = (
       return { text: DRAW_FAILED_STATUS, accent: summary.role === "owner" };
     }
     // Мне мало желаний в бюджете игры (R06): Санте будет не из чего выбрать.
-    if (needWishes) return { text: "Собери вишлист", accent: true };
+    if (wishes) {
+      return { text: wishesText(wishes, summary.game.budget), accent: true };
+    }
     // Та же строка, что под конвертом (W09). Все в сборе — организатору
     // пора тянуть пары (V09): выделяем.
     const text = gatheringStatus(summary);
@@ -43,7 +58,9 @@ export const santaCardStatus = (
   const me = summary.me;
   if (me?.envelope === "ready")
     return { text: "Письмо ждёт тебя", accent: true };
-  if (needWishes) return { text: "Собери вишлист", accent: true };
+  if (wishes) {
+    return { text: wishesText(wishes, summary.game.budget), accent: true };
+  }
   // Без падежа (auto-tasks-ux-8 OS07): «Ты Санта для Алина» — имя не
   // склонить без пола. «Даришь: Алина» — как «Вишлист / Имя» (NG02).
   if (me?.ward) return { text: `Даришь: ${me.ward.name}`, accent: false };

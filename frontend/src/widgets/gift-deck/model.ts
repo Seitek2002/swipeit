@@ -9,6 +9,7 @@ import {
   type SwipeDecision,
   type SwipeResponse,
   createSwipe,
+  restartSwipes,
 } from "@/shared/api";
 import { ROUTES } from "@/shared/config";
 import { pluralize } from "@/shared/lib/format";
@@ -192,4 +193,22 @@ export const sendDeckSwipe = (input: {
   const named =
     wishlistId && input.decision !== "pass" && input.context.kind === "self";
   return createSwipe(named ? { ...rest, wishlistId } : rest);
+};
+
+// «Начать заново» колоды. unpick — «Выбрать заново» на пределе ссылки-фильтра
+// (ux-9 NJ02): рестарт возвращает только «Мимо», а «Хочу» остаются — и колода
+// снова стояла бы на «Выбрано N из N». Поэтому сначала «Мимо» по каждому
+// выбранному (повторный свайп той же карточки заменяет прошлый — и в моке, и
+// на сервере), потом рестарт. Запросы — по одному, по порядку: так же, как
+// свайпы колоды.
+export const restartDeckSwipes = async (
+  context: SwipeContext,
+  unpick: readonly string[] = [],
+) => {
+  await unpick.reduce<Promise<unknown>>(
+    (chain, productId) =>
+      chain.then(() => createSwipe({ productId, decision: "pass", context })),
+    Promise.resolve(),
+  );
+  return restartSwipes(context);
 };

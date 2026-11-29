@@ -26,6 +26,7 @@ const summary = (patch: {
     me: patch.me ?? null,
     game: {
       id: "sg_1",
+      budget: 2000,
       status: patch.status ?? "gathering",
       drawAt: patch.drawAt,
       participantIds: members.map((member) => member.id),
@@ -40,7 +41,7 @@ describe("статус карточки игры (auto-tasks-ux-8 OS07, OS01)", 
       role: "participant",
       me: { envelope: "opened", ward: { id: "u_alina", name: "Алина" } },
     });
-    expect(santaCardStatus(drawn, false, now)).toEqual({
+    expect(santaCardStatus(drawn, null, now)).toEqual({
       text: "Даришь: Алина",
       accent: false,
     });
@@ -51,17 +52,48 @@ describe("статус карточки игры (auto-tasks-ux-8 OS07, OS01)", 
       status: "drawn",
       me: { envelope: "ready", ward: null },
     });
-    expect(santaCardStatus(ready, false, now).text).toBe("Письмо ждёт тебя");
+    expect(santaCardStatus(ready, null, now).text).toBe("Письмо ждёт тебя");
   });
 
   it("все в сборе: «Когда все соберутся» — выделено, «По дате» до даты — дата без выделения", () => {
-    expect(santaCardStatus(summary({}), false, now)).toEqual({
+    expect(santaCardStatus(summary({}), null, now)).toEqual({
       text: "Все в сборе — можно тянуть пары",
       accent: true,
     });
     const dated = summary({ drawAt: new Date(2026, 11, 6, 20).toISOString() });
-    const status = santaCardStatus(dated, false, now);
+    const status = santaCardStatus(dated, null, now);
     expect(status.accent).toBe(false);
     expect(status.text.replace(/ /g, " ")).toBe("Жеребьёвка 6 декабря, 20:00");
+  });
+});
+
+describe("«Собери вишлист» в карточке — по состоянию вишлиста (как WM03)", () => {
+  const text = (gap: "empty" | "few" | "over-budget", status?: "drawn") =>
+    santaCardStatus(
+      summary(
+        status
+          ? { status, role: "participant", me: { envelope: "opened" } }
+          : {},
+      ),
+      gap,
+      now,
+    );
+
+  it("пусто — «Собери вишлист», мало — «Мало желаний в бюджете»", () => {
+    expect(text("empty")).toEqual({ text: "Собери вишлист", accent: true });
+    expect(text("few")).toEqual({
+      text: "Мало желаний в бюджете",
+      accent: true,
+    });
+  });
+
+  it("желания есть, но все дороже — «Ничего в бюджете 2 000 сом», и после жеребьёвки", () => {
+    expect(text("over-budget").text.replace(/ /g, " ")).toBe(
+      "Ничего в бюджете 2 000 сом",
+    );
+    expect(text("over-budget", "drawn").text.replace(/ /g, " ")).toBe(
+      "Ничего в бюджете 2 000 сом",
+    );
+    expect(text("empty", "drawn").text).toBe("Собери вишлист");
   });
 });

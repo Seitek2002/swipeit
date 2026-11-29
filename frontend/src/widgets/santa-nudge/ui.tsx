@@ -1,16 +1,25 @@
 "use client";
 
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import { Gift, X } from "lucide-react";
 
 import { useProducts } from "@/entities/product";
 import {
+  SANTA_COLLECT_PARAM,
   type SantaNudge,
   santaNudgeListId,
   santaWishlistNudge,
+  useSantaGame,
   useSantaGames,
 } from "@/entities/santa-game";
 import {
@@ -26,7 +35,12 @@ import { formatPrice } from "@/shared/lib/format";
 import { useSessionStore } from "@/shared/store";
 import { Chip, IconButton, toast } from "@/shared/ui";
 
-import { santaCollectToast } from "./model";
+import {
+  type SantaCollect,
+  santaBudgetToast,
+  santaCollectOf,
+  santaCollectToast,
+} from "./model";
 
 type NudgeState = {
   // Данные ещё не пришли (игры, ряд, желания выбранных вишлистов): плашку не
@@ -142,6 +156,80 @@ type SantaNudgeBannerApi = {
   collapse: () => void;
   // Иконка в шапке, пока плашка свёрнута.
   headerAction: ReactNode;
+  // Действие по ссылке «Собрать вишлист» из игры (?santa=, OT01): разметки
+  // нет — экран ставит его куда угодно.
+  linkAction: ReactNode;
+};
+
+// «Собрать» для Санты (auto-tasks-ux-8 OS03, auto-tasks-ux-9 OT01) — одно
+// действие для плашки и для кнопки в своей строке игры: остаёмся в ленте,
+// «Хочу» летят в выбранный в игре вишлист (как переключатель над колодой),
+// фильтр «до 2 000 сом». «Вернуть» в тосте — прежний главный и прежний
+// фильтр. Раньше кнопки уводили в «Мой вишлист», где собирать нечем, или в
+// ленту без фильтра.
+const useSantaCollect = ({ budgetMax, onBudget }: Options) => {
+  const lists = useActiveWishlist();
+  const activate = useActivateWishlist();
+  const collect = ({ budget, list }: SantaCollect) => {
+    const previousId = lists.activeId;
+    const previousMax = budgetMax;
+    // Фильтр уже не дороже бюджета игры — не трогаем.
+    const budgetOn = budgetMax !== null && budgetMax <= budget;
+    const price = formatPrice(budget);
+    const done = () => {
+      if (!budgetOn) onBudget(budget);
+      toast(
+        list ? santaCollectToast(list.name, price) : santaBudgetToast(price),
+        {
+          action: {
+            label: "Вернуть",
+            onClick: () => {
+              if (list && previousId && previousId !== list.id) {
+                activate.mutate(previousId);
+              }
+              onBudget(previousMax);
+            },
+          },
+        },
+      );
+    };
+    if (!list || list.id === previousId) {
+      done();
+      return;
+    }
+    activate.mutate(list.id, {
+      onSuccess: done,
+      onError: () =>
+        toast("Не получилось. Попробуй ещё раз", { tone: "error" }),
+    });
+  };
+  return { collect, pending: activate.isPending };
+};
+
+// ?santa=<игра> от «Собрать вишлист» в своей строке игры (OT01): ждём игру
+// и ряд вишлистов, выполняем один раз и убираем параметр — перезагрузка и
+// «Назад» его не повторят. Игра — из кэша экрана игры, откуда пришли (не из
+// списка: он мог устареть до вступления). Не нашлась — просто лента.
+const SantaCollectFromLink = ({
+  collect,
+}: {
+  collect: (target: SantaCollect) => void;
+}) => {
+  const router = useRouter();
+  const gameId = useSearchParams()?.get(SANTA_COLLECT_PARAM) || undefined;
+  const game = useSantaGame(gameId);
+  const lists = useActiveWishlist();
+  const handled = useRef<string | undefined>(undefined);
+  const ready =
+    Boolean(gameId) && (Boolean(game.data) || game.isError) && lists.isLoaded;
+  useEffect(() => {
+    if (!gameId || !ready || handled.current === gameId) return;
+    handled.current = gameId;
+    router.replace(ROUTES.GIFTS, { scroll: false });
+    const view = game.data;
+    if (view?.me) collect(santaCollectOf(view, lists.lists));
+  }, [collect, game.data, gameId, lists.lists, ready, router]);
+  return null;
 };
 
 // Плашка Санты над колодой «Подарков» (R06, UX-аудит Y03): одна строка
@@ -158,8 +246,13 @@ export const useSantaNudgeBanner = ({
 }: Options): SantaNudgeBannerApi => {
   const router = useRouter();
   const { loading, nudge } = useSantaNudgeState();
-  const lists = useActiveWishlist();
-  const activate = useActivateWishlist();
+  const santaCollect = useSantaCollect({ budgetMax, onBudget });
+  // useSearchParams в статической сборке — только под Suspense.
+  const linkAction = (
+    <Suspense fallback={null}>
+      <SantaCollectFromLink collect={santaCollect.collect} />
+    </Suspense>
+  );
   const fullId = useId();
   const [hidden, setHidden] = useState<null | string>(() =>
     typeof window === "undefined" ? null : readHidden(),
@@ -225,7 +318,7 @@ export const useSantaNudgeBanner = ({
   };
 
   if (!nudge || !visible) {
-    return { banner: null, collapse, headerAction: null };
+    return { banner: null, collapse, headerAction: null, linkAction };
   }
 
   const budget = formatPrice(nudge.budget);
@@ -235,34 +328,6 @@ export const useSantaNudgeBanner = ({
   // Фильтр уже не дороже бюджета игры — чип продублировал бы пилюлю
   // «до 2 000 сом ×» под плашкой.
   const budgetOn = budgetMax !== null && budgetMax <= nudge.budget;
-
-  // «Собрать «День рождения»» (auto-tasks-ux-8 OS03): остаёмся в ленте —
-  // «Хочу» теперь летят в выбранный в игре вишлист (как переключатель над
-  // колодой), и фильтр «до 2 000 сом». «Вернуть» в тосте — прежний главный
-  // и прежний фильтр. Раньше кнопка уводила в «Мой вишлист», где собирать
-  // нечем, а свайп вправо по-прежнему уходил в главный.
-  const collect = (list: { id: string; name: string }) => {
-    const previousId = lists.activeId;
-    const previousMax = budgetMax;
-    activate.mutate(list.id, {
-      onSuccess: () => {
-        if (!budgetOn) onBudget(nudge.budget);
-        toast(santaCollectToast(list.name, budget), {
-          action: {
-            label: "Вернуть",
-            onClick: () => {
-              if (previousId && previousId !== list.id) {
-                activate.mutate(previousId);
-              }
-              onBudget(previousMax);
-            },
-          },
-        });
-      },
-      onError: () =>
-        toast("Не получилось. Попробуй ещё раз", { tone: "error" }),
-    });
-  };
 
   const hide = () => {
     try {
@@ -318,8 +383,10 @@ export const useSantaNudgeBanner = ({
           <Chip
             className="h-8 min-w-0 flex-initial"
             aria-label={`Собрать «${chosen.name}» для Санты: «Хочу» — туда, подарки до ${budget}`}
-            disabled={activate.isPending}
-            onClick={() => collect(chosen)}
+            disabled={santaCollect.pending}
+            onClick={() =>
+              santaCollect.collect({ budget: nudge.budget, list: chosen })
+            }
           >
             <span className="min-w-0 truncate">Собрать «{chosen.name}»</span>
           </Chip>
@@ -357,5 +424,5 @@ export const useSantaNudgeBanner = ({
     </div>
   );
 
-  return { banner, collapse, headerAction };
+  return { banner, collapse, headerAction, linkAction };
 };

@@ -3,6 +3,10 @@
 // превью строится на серверах мессенджера, ноутбук в домашней Wi-Fi им не виден.
 export const SITE_URL = "https://seitek2002.github.io/swipeit";
 
+// Заголовок вкладки всего приложения (metadata.title в app/layout.tsx).
+// Гостевая страница ставит свой и, уходя, возвращает этот (ux-9 NJ01).
+export const APP_TITLE = "SwipeIt";
+
 // Тексты без рода (UX-аудит G07): ссылку открывает кто угодно.
 export const SITE_TITLE = "SwipeIt — свайпай подарки, которые хочется тебе";
 export const SITE_DESCRIPTION =

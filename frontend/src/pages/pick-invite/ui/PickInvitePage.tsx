@@ -8,7 +8,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft } from "lucide-react";
 
-import { GiftDeck } from "@/widgets/gift-deck";
+import { GiftDeck, type StoppedDeck } from "@/widgets/gift-deck";
 
 import { useRequireName } from "@/features/ask-name";
 import { ActiveFilterChips, describeFilters } from "@/features/product-filters";
@@ -43,10 +43,11 @@ import {
 
 import {
   type PickOverrides,
-  countPicks,
   deckEndSendText,
+  pickFullText,
   pickGoalText,
   pickProgress,
+  pickedIds,
   progressText,
   startButtonText,
 } from "../model";
@@ -176,17 +177,26 @@ const PickSwipe = ({
   const [overrides, setOverrides] = useState<PickOverrides>(() => new Map());
   const mark = (productId: string, liked: boolean) =>
     setOverrides((current) => new Map(current).set(productId, liked));
-  const progress = pickProgress(
-    countPicks(
-      (picks.data?.picks ?? []).map((pick) => pick.productId),
-      overrides,
-    ),
-    request.maxPicks,
+  const picked = pickedIds(
+    (picks.data?.picks ?? []).map((pick) => pick.productId),
+    overrides,
   );
+  const progress = pickProgress(picked.length, request.maxPicks);
   const { count, maxPicks } = progress;
   const openSend = () => requireName.run(() => setSendOpen(true));
   // Конец колоды с 1–2 «Хочу» без лимита — главная кнопка отправки (NG01).
   const endText = deckEndSendText(progress);
+  // «Выбрать заново» (ux-9 NJ02): выбор снят на сервере — счётчик сразу 0,
+  // не дожидаясь перечитанного списка.
+  const [restarting, setRestarting] = useState(false);
+  const chooseAgain = (restart: StoppedDeck["restart"]) => {
+    const ids = picked;
+    setRestarting(true);
+    void restart(ids).then((ok) => {
+      setRestarting(false);
+      if (ok) setOverrides(new Map(ids.map((id) => [id, false])));
+    });
+  };
 
   return (
     <>
@@ -214,19 +224,34 @@ const PickSwipe = ({
         onLike={(product) => mark(product.id, true)}
         onUnlike={(product) => mark(product.id, false)}
         // Лимит выбран — колода кончается шагом отправки: больше «Хочу» не
-        // поставить, заменить подарок — через «Вернуть».
+        // поставить, заменить подарок — через «Вернуть». Вернуть нечего
+        // (перезагрузка, повторное открытие ссылки) — «Выбрать заново»: колода
+        // с начала без выбора (ux-9 NJ02).
         stopped={
-          progress.full ? (
-            <EmptyState
-              title={`Выбрано ${count} из ${maxPicks}`}
-              description="Больше выбрать нельзя. Отправь выбор — или верни карточку, чтобы заменить подарок."
-              action={
-                <Button size="lg" onClick={openSend}>
-                  Отправить выбор
-                </Button>
-              }
-            />
-          ) : undefined
+          progress.full
+            ? ({ canUndo, restart }) => (
+                <EmptyState
+                  title={`Выбрано ${count} из ${maxPicks}`}
+                  description={pickFullText(canUndo)}
+                  action={
+                    <>
+                      <Button size="lg" onClick={openSend}>
+                        Отправить выбор
+                      </Button>
+                      {!canUndo && (
+                        <Button
+                          variant="secondary"
+                          loading={restarting}
+                          onClick={() => chooseAgain(restart)}
+                        >
+                          Выбрать заново
+                        </Button>
+                      )}
+                    </>
+                  }
+                />
+              )
+            : undefined
         }
       />
       <div className="flex min-h-[72px] flex-none flex-col justify-center px-5 pb-[calc(env(safe-area-inset-bottom)+12px)]">

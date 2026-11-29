@@ -24,6 +24,7 @@ import {
   gatheringIssue,
   needsMoreMembers,
   ownerName,
+  santaCollectHref,
   santaInviteText,
   santaMainAction,
   santaTerms,
@@ -68,7 +69,6 @@ import {
   type MemberStatus,
   memberStatus,
   ownWishesHint,
-  ownWishesHref,
 } from "../model/member-status";
 import {
   STALE_LETTERS_HINT,
@@ -100,8 +100,10 @@ const MemberStatusCell = ({
   // Сколько дней письмо не открыто — у организатора (S04).
   staleDays?: number;
   status: MemberStatus;
-  // Куда ведут «Собрать вишлист» и «Добавить желание»: в выбранный в игре
-  // вишлист или в ленту (ownWishesHref).
+  // «Собрать вишлист» и «Добавить желание» — в ленту с действием плашки
+  // Санты (auto-tasks-ux-9 OT01, santaCollectHref): «Хочу» — в выбранный в
+  // игре вишлист, фильтр «до бюджета». Раньше вели в «Мой вишлист», где
+  // собирать нечем, или в ленту без фильтра.
   wishesHref: string;
 }) => {
   switch (status) {
@@ -210,7 +212,7 @@ const Members = ({
             <MemberStatusCell
               status={memberStatus(member, { drawn, isMe })}
               staleDays={stale.get(member.id)}
-              wishesHref={ownWishesHref(chosen)}
+              wishesHref={santaCollectHref(view.game.id)}
             />
           );
           const avatar = (

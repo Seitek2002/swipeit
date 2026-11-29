@@ -8,6 +8,7 @@ import {
   guestNextStep,
   guestTabTitle,
   isDeletedWishlistError,
+  showGuestTabTitle,
 } from "./model";
 
 describe("следующий шаг гостя после брони (P01)", () => {
@@ -120,5 +121,37 @@ describe("вкладка гостя (NH06)", () => {
       "Вишлист: Тимур, «Новый год» — SwipeIt",
     );
     expect(guestTabTitle(" ", " ")).toBe("Вишлист — SwipeIt");
+  });
+
+  // Порядок эффектов React: колода ссылки (LongLinkGuest) ставит заголовок
+  // первой, вишлист внутри неё — вторым, и его «прежний» — уже гостевой. При
+  // уходе на /gifts/ родитель чистится раньше ребёнка (ux-9 NJ01).
+  it("уход со страницы — снова «SwipeIt», даже из вложенных заголовков", () => {
+    const page = { title: "SwipeIt" };
+    const title = guestTabTitle("Тимур");
+    const outer = showGuestTabTitle(page, title);
+    const inner = showGuestTabTitle(page, title);
+    expect(page.title).toBe("Вишлист: Тимур — SwipeIt");
+    outer();
+    inner();
+    expect(page.title).toBe("SwipeIt");
+  });
+
+  it("«Назад» на /w/ — заголовок гостя снова, уход — снова «SwipeIt»", () => {
+    const page = { title: "SwipeIt" };
+    showGuestTabTitle(page, guestTabTitle("Тимур"))();
+    const again = showGuestTabTitle(page, guestTabTitle("Тимур"));
+    expect(page.title).toBe("Вишлист: Тимур — SwipeIt");
+    again();
+    expect(page.title).toBe("SwipeIt");
+  });
+
+  it("другая ссылка в той же вкладке — свой заголовок, а не прошлый", () => {
+    const page = { title: "SwipeIt" };
+    const timur = showGuestTabTitle(page, guestTabTitle("Тимур"));
+    // Смена title в эффекте: сначала очистка старого, потом новый.
+    timur();
+    showGuestTabTitle(page, guestTabTitle("Тимур", "Новый год"));
+    expect(page.title).toBe("Вишлист: Тимур, «Новый год» — SwipeIt");
   });
 });

@@ -10,6 +10,7 @@ import { useSantaNudge } from "@/widgets/santa-nudge";
 import {
   InviteFriendsButton,
   type SantaSummary,
+  type SantaWishesGap,
   santaMainAction,
   santaTerms,
   useSantaGames,
@@ -32,13 +33,14 @@ import { santaCardStatus } from "./model";
 
 const GameCard = ({
   summary,
-  needWishes,
+  wishes,
 }: {
-  needWishes: boolean;
   summary: SantaSummary;
+  // Чего не хватает моему вишлисту в этой игре (SantaNudge.gap).
+  wishes: null | SantaWishesGap;
 }) => {
   const now = clock.now();
-  const status = santaCardStatus(summary, needWishes, now);
+  const status = santaCardStatus(summary, wishes, now);
   // Вступивших меньше трёх (Y06) или игра «По дате» до даты у организатора
   // (OS01) — «Позвать» прямо в карточке: первое, что нужно новой игре, —
   // ссылка в чат. Кнопка вне ссылки на игру: кнопка в ссылке — недопустимая
@@ -143,7 +145,7 @@ export const SantaPage = () => {
               <GameCard
                 key={summary.game.id}
                 summary={summary}
-                needWishes={nudge?.gameId === summary.game.id}
+                wishes={nudge?.gameId === summary.game.id ? nudge.gap : null}
               />
             ))}
           </ul>

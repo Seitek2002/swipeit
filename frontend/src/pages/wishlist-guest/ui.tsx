@@ -59,6 +59,7 @@ import {
   guestNextStep,
   guestTabTitle,
   isDeletedWishlistError,
+  showGuestTabTitle,
 } from "./model";
 
 // Пока вишлист не пришёл: аватар владельца, заголовок, бумажный лист.
@@ -190,16 +191,12 @@ const NextStepPlaque = ({
 
 // Вкладка гостя — «Вишлист: Тимур — SwipeIt» (ux-8 NH06): статичный экспорт
 // знает только общий «SwipeIt», имя приходит из ссылки. Ушли со страницы —
-// заголовок прежний. null — ссылка битая: вкладка как была.
+// снова «SwipeIt» (ux-9 NJ01). null — ссылка битая: вкладка как была.
 const useGuestTabTitle = (ownerName: null | string, listName?: string) => {
   const title = ownerName === null ? null : guestTabTitle(ownerName, listName);
   useEffect(() => {
     if (title === null) return;
-    const previous = document.title;
-    document.title = title;
-    return () => {
-      document.title = previous;
-    };
+    return showGuestTabTitle(document, title);
   }, [title]);
 };
 

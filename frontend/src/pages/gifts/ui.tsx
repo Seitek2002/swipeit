@@ -130,6 +130,8 @@ export const GiftsPage = () => {
       />
       {requireName.sheet}
       {target.sheets}
+      {/* «Собрать вишлист» из своей строки игры Санты (?santa=, OT01). */}
+      {santa.linkAction}
     </Screen>
   );
 };

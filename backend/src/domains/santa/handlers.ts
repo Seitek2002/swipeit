@@ -95,6 +95,7 @@ import {
   rowToWishlist,
   type WishlistRow,
 } from "../wishlists/queries";
+import { recordProfileInviteOpen } from "./invite-opens";
 import { repairAfterRemoval } from "./repair";
 import {
   insertGame,
@@ -671,11 +672,23 @@ export const listSantaGames: ServerHandler = async (ctx) => {
 export const getSantaGame: ServerHandler = async (ctx, { params }) => {
   // Без профиля — гость по приглашению (X07): роль guest, «моего» нет.
   const me = ctx.userId ? await readMe(ctx) : null;
-  return viewOf(
-    ctx,
-    await loadGame(ctx.tx, params.id ?? "", { lock: false }),
-    me?.id ?? "",
-  );
+  const game = await loadGame(ctx.tx, params.id ?? "", { lock: false });
+  // Экран вступления (metrics-4 M28): новичок открыл ссылку без профиля, а
+  // профиль создал «Вступить» — и сразу читает игру. Это и есть его
+  // открытие приглашения с профилем; первое на человека, как у ссылки.
+  // Организатор, участник, убранный, игра после жеребьёвки и фоновое
+  // перечитывание — не открытие.
+  if (
+    me &&
+    !ctx.isRefetch &&
+    game.status === "gathering" &&
+    game.ownerId !== me.id &&
+    !game.participantIds.includes(me.id) &&
+    !game.removedIds.includes(me.id)
+  ) {
+    await recordProfileInviteOpen(ctx.tx, game.id, me.id, ctx.clock.now());
+  }
+  return viewOf(ctx, game, me?.id ?? "");
 };
 
 // POST /santa — организатор вступил сразу, друзья — «позваны».

@@ -7,20 +7,25 @@ import { Preloader } from "@/app/preloader";
 import { Providers } from "@/app/providers";
 import { shareMetadata } from "@/app/share-metadata";
 
-import { COLORS, SITE_DESCRIPTION, SITE_TITLE } from "@/shared/config";
+import {
+  APP_TITLE,
+  COLORS,
+  SITE_DESCRIPTION,
+  SITE_TITLE,
+} from "@/shared/config";
 
 // Превью ссылки в Telegram и WhatsApp (TECH_SPEC §13) — на всё приложение.
 // У гостевого вишлиста /w/ и «Выбери подарок сам» /pick/ — свои (G02):
 // собрать превью под каждую ссылку с данными (?d=…) статический сайт не
 // может, но сказать, что это за ссылка, — может.
 export const metadata: Metadata = {
-  title: "SwipeIt",
+  title: APP_TITLE,
   description: SITE_DESCRIPTION,
   // Установка на iOS: «На экран „Домой“» открывает без панелей Safari
   // (TECH_SPEC §11). Иконка — app/apple-icon.png.
   appleWebApp: {
     capable: true,
-    title: "SwipeIt",
+    title: APP_TITLE,
     statusBarStyle: "black-translucent",
   },
   ...shareMetadata({

@@ -9,7 +9,9 @@ import { plural, pluralize } from "@/shared/lib/format";
 // свежие «Хочу» и отмены: true — выбран, false — отменён («Вернуть»).
 export type PickOverrides = ReadonlyMap<string, boolean>;
 
-export const countPicks = (
+// Выбранные сейчас товары: с сервера и свои свежие поверх — их снимает
+// «Выбрать заново» (ux-9 NJ02).
+export const pickedIds = (
   serverIds: readonly string[],
   overrides: PickOverrides,
 ) => {
@@ -18,8 +20,22 @@ export const countPicks = (
     if (liked) picked.add(id);
     else picked.delete(id);
   });
-  return picked.size;
+  return [...picked];
 };
+
+export const countPicks = (
+  serverIds: readonly string[],
+  overrides: PickOverrides,
+) => pickedIds(serverIds, overrides).length;
+
+// Экран «Выбрано N из N» (лимит выбран): пока есть что вернуть — заменить
+// подарок через «Вернуть», как раньше. После перезагрузки истории «Вернуть»
+// нет (она только в памяти) — «Выбрать заново» снимает выбор и кладёт колоду
+// с начала (ux-9 NJ02), а текст не обещает кнопку, которой нет.
+export const pickFullText = (canUndo: boolean) =>
+  canUndo
+    ? "Больше выбрать нельзя. Отправь выбор — или верни карточку, чтобы заменить подарок."
+    : "Больше выбрать нельзя. Отправь выбор — или выбери заново.";
 
 export type PickProgress = {
   // Можно отправить выбор кнопкой под колодой.

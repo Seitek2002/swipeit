@@ -34,6 +34,9 @@ export {
   type SantaWishlistStatus,
   santaNudgeHref,
   santaNudgeListId,
+  type SantaWishesGap,
+  santaWishesGap,
+  santaWishesHint,
   santaWishlistNudge,
 } from "./nudge";
 export { drawIsDue, santaTabDot } from "./tab-dot";
@@ -70,4 +73,9 @@ export {
   defaultSantaWishlistId,
   santaListCaption,
 } from "./wishlist-choice";
-export { SANTA_WISHLIST_PARAM, santaWishlistChoiceHref } from "./wishlist-link";
+export {
+  SANTA_COLLECT_PARAM,
+  SANTA_WISHLIST_PARAM,
+  santaCollectHref,
+  santaWishlistChoiceHref,
+} from "./wishlist-link";

@@ -1,7 +1,7 @@
 import { isWishlistDeleted } from "@/entities/wishlist";
 
 import { WISHLIST_ERRORS, isApiError } from "@/shared/api";
-import { REMOTE_COPY, ROUTES } from "@/shared/config";
+import { APP_TITLE, REMOTE_COPY, ROUTES } from "@/shared/config";
 import { knownGenitive, wishlistTitleText } from "@/shared/lib/format";
 
 // Следующий шаг гостя после брони и внизу страницы (auto-tasks P01, виральная
@@ -70,4 +70,17 @@ export const deletedWishlistMineText = (defaultName: string) =>
 export const guestTabTitle = (ownerName: string, listName?: string) => {
   const name = listName?.trim();
   return `${wishlistTitleText(ownerName)}${name ? `, «${name}»` : ""} — SwipeIt`;
+};
+
+// Вкладка гостя на время страницы (ux-9 NJ01). Уходя, возвращаем общий
+// заголовок приложения, а не «прежний»: заголовок ставят и колода ссылки, и
+// сам вишлист внутри неё, и прежний у вложенного — уже чужое имя. Next при
+// клиентском переходе на /gifts/ свой «SwipeIt» заново не ставит, так что
+// иначе «Вишлист: Тимур» оставался над своей лентой. Возвращает очистку для
+// useEffect.
+export const showGuestTabTitle = (page: { title: string }, title: string) => {
+  page.title = title;
+  return () => {
+    page.title = APP_TITLE;
+  };
 };

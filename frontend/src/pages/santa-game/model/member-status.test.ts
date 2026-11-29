@@ -4,7 +4,6 @@ import {
   memberStatus,
   needsWishes,
   ownWishesHint,
-  ownWishesHref,
   santaSeesLine,
   santaSeesToast,
 } from "./member-status";
@@ -95,20 +94,6 @@ describe("статус участника Санты (X08, Z03)", () => {
 });
 
 describe("выбранный вишлист в игре (spec-multi-wishlists §4.8)", () => {
-  it("«Собрать вишлист» и «Добавить желание» ведут в выбранный вишлист", () => {
-    expect(ownWishesHref({ id: "wl_ny", name: "Новый год" })).toBe(
-      "/wishlist/?list=wl_ny",
-    );
-    expect(ownWishesHref({ id: "wl a&b", name: "Офис" })).toBe(
-      "/wishlist/?list=wl%20a%26b",
-    );
-  });
-
-  it("выбора нет (один вишлист) — в ленту, как раньше", () => {
-    expect(ownWishesHref(undefined)).toBe("/gifts/");
-    expect(ownWishesHref(null)).toBe("/gifts/");
-  });
-
   it("статус и подсказка — по выбранному вишлисту: их считает сервер", () => {
     // В «Общем» много, в выбранном «Новом годе» — два в бюджете: строка
     // приходит уже по выбранному, и статус — «мало», не «готов».

@@ -1,4 +1,4 @@
-import { toDateKey } from "@swipeit/core/format";
+import { pluralize, toDateKey } from "@swipeit/core/format";
 import { eq, gte, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -90,9 +90,10 @@ export type PilotSanta = {
   exchangeDate: string;
   exchangePassed: boolean;
   gamesInPeriod: number;
-  // Приглашение по ссылке (metrics-3 M22): открыли с профилем (и из них
-  // вступили), без профиля — раз; профили «по приглашению в Санту» за
-  // период и из них вступившие в эту игру.
+  // Приглашение по ссылке (metrics-3 M22, metrics-4 M28): открыли с
+  // профилем — по ссылке или на экране вступления (и из них вступили), без
+  // профиля — раз, с повторами; из открывших — новые профили «по
+  // приглашению в Санту» этой игры и из них вступившие.
   invite: {
     anonOpens: number;
     created: number;
@@ -428,15 +429,29 @@ const readSanta = async (
       where o.game_id = ${gameId} and (${internalOk} or not u.funnel_internal)
     `)
   ).rows;
-  // Профили «по приглашению в Санту» за период и из них — в этой игре.
+  // Новички этой игры (metrics-4 M28): из открывших с профилем — профили
+  // «по приглашению в Санту», созданные после игры, для которых эта игра —
+  // первое открытое приглашение (в один и тот же миг — по id игры: человек
+  // считается в одной игре). Открытие на экране вступления пишет сам
+  // GET /santa/:id, поэтому новичок сюда попадает, даже если ссылку открыл
+  // без профиля. Знаменатель и числитель — одни и те же люди этой игры:
+  // вторая игра того же периода («Семья») числа офиса не меняет.
   const [created] = (
     await db.execute<{ created: number; joined: number }>(sql`
       select count(*)::int as created,
-        count(*) filter (where ${inGame(sql`u.id`)})::int as joined
-      from users u
-      where u.created_via = 'santa_invite'
-        and u.created_at >= ${dayStart(options.since)}
+        count(*) filter (where ${inGame(sql`o.user_id`)})::int as joined
+      from santa_invite_opens o
+      join users u on u.id = o.user_id
+      join santa_games g on g.id = o.game_id
+      where o.game_id = ${gameId}
+        and u.created_via = 'santa_invite'
+        and u.created_at >= g.created_at
         and (${internalOk} or not u.funnel_internal)
+        and not exists (
+          select 1 from santa_invite_opens e
+          where e.user_id = o.user_id and e.game_id <> o.game_id
+            and (e.opened_at, e.game_id) < (o.opened_at, o.game_id)
+        )
     `)
   ).rows;
 
@@ -769,8 +784,8 @@ const formatSanta = (
     );
   }
   lines.push(
-    `  открыли приглашение: с профилем ${invite.opened}, из них не вступили ${invite.opened - invite.openedJoined}; без профиля ${invite.anonOpens} раз`,
-    `  по приглашению в Санту за период создали профиль: ${invite.created}, из них вступили в эту игру: ${share(invite.createdJoined, invite.created)}`,
+    `  открыли приглашение: с профилем ${invite.opened}, из них не вступили ${invite.opened - invite.openedJoined}; без профиля открыли ${pluralize(invite.anonOpens, ["раз", "раза", "раз"])} (с повторами; вступившие тоже сначала открывают без профиля)`,
+    `  из открывших — новых профилей по приглашению: ${invite.created}, из них вступили ${invite.createdJoined}${invite.created >= MIN_GROUP ? ` (${percent(invite.createdJoined, invite.created)})` : ""}`,
   );
   if (santa.snapshot) {
     const s = santa.snapshot;

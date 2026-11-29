@@ -10,6 +10,7 @@ import {
   addedToast,
   cardMenuOf,
   readySheetOf,
+  restartDeckSwipes,
   sendDeckSwipe,
   targetPillLabel,
   tasteToastTiming,
@@ -319,5 +320,49 @@ describe("свайп колоды на сервер", () => {
     expect(calls.map((call) => call.body)).not.toContainEqual(
       expect.objectContaining({ wishlistId: "home" }),
     );
+  });
+  it("«Начать заново» — один запрос, выбор не трогает", async () => {
+    const calls = record();
+    await restartDeckSwipes({ kind: "self" });
+    expect(calls).toEqual([
+      {
+        method: "POST",
+        path: "/swipes/restart",
+        body: { context: { kind: "self" } },
+      },
+    ]);
+  });
+
+  it("«Выбрать заново» (NJ02): «Мимо» по каждому выбранному по порядку, потом рестарт", async () => {
+    const calls = record();
+    const context = { kind: "pick", requestId: "r1" } as const;
+    await restartDeckSwipes(context, ["p_0001", "p_0002"]);
+    expect(calls).toEqual([
+      {
+        method: "POST",
+        path: "/swipes",
+        body: { productId: "p_0001", decision: "pass", context },
+      },
+      {
+        method: "POST",
+        path: "/swipes",
+        body: { productId: "p_0002", decision: "pass", context },
+      },
+      { method: "POST", path: "/swipes/restart", body: { context } },
+    ]);
+  });
+
+  it("«Мимо» не дошло — рестарта нет, ошибка наверх", async () => {
+    const calls: string[] = [];
+    setTransport({
+      request: async (_method: string, path: string) => {
+        calls.push(path);
+        throw new Error("нет связи");
+      },
+    });
+    await expect(
+      restartDeckSwipes({ kind: "pick", requestId: "r1" }, ["p_0001"]),
+    ).rejects.toThrow("нет связи");
+    expect(calls).toEqual(["/swipes"]);
   });
 });

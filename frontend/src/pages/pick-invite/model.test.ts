@@ -4,8 +4,10 @@ import {
   answerShareText,
   countPicks,
   deckEndSendText,
+  pickFullText,
   pickGoalText,
   pickProgress,
+  pickedIds,
   progressText,
   startButtonText,
 } from "./model";
@@ -36,6 +38,32 @@ describe("счётчик выбора по ссылке-фильтру", () => {
     expect(pickProgress(countPicks(["a", "b", "c"], overrides), 3).full).toBe(
       false,
     );
+  });
+
+  it("«Выбрать заново» (NJ02): снимает весь выбор — и с сервера, и свежий", () => {
+    const overrides = new Map([
+      ["c", true],
+      ["a", false],
+    ]);
+    const picked = pickedIds(["a", "b"], overrides);
+    expect(picked).toEqual(["b", "c"]);
+    expect(pickProgress(picked.length, 2).full).toBe(true);
+    // Рестарт удался: всё выбранное — «отменено», пока список не перечитан.
+    const cleared = new Map(picked.map((id) => [id, false]));
+    expect(pickProgress(countPicks(["b", "c"], cleared), 2)).toMatchObject({
+      count: 0,
+      full: false,
+    });
+  });
+
+  it("предел: «верни карточку» — только когда «Вернуть» есть (NJ02)", () => {
+    expect(pickFullText(true)).toBe(
+      "Больше выбрать нельзя. Отправь выбор — или верни карточку, чтобы заменить подарок.",
+    );
+    expect(pickFullText(false)).toBe(
+      "Больше выбрать нельзя. Отправь выбор — или выбери заново.",
+    );
+    expect(pickFullText(false)).not.toContain("верни");
   });
 
   it("лимит 5: стоп на 5; лимит 1 — отправить с первым", () => {

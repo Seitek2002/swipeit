@@ -7,6 +7,8 @@ import {
   memberWishlistStatus,
   santaNudgeHref,
   santaNudgeListId,
+  santaWishesGap,
+  santaWishesHint,
   santaWishlistNudge,
 } from "./nudge";
 
@@ -43,6 +45,7 @@ describe("santaWishlistNudge (R06)", () => {
       gameId: "Офис",
       title: "Офис",
       budget: 2000,
+      gap: "few",
     });
     expect(
       santaWishlistNudge([office], "me", main([500, 1500, 2000])),
@@ -135,6 +138,7 @@ describe("подсказка Санты — по выбранному вишли
       gameId: "Офис",
       title: "Офис",
       budget: 2000,
+      gap: "few",
       list: { id: "wl_ny", name: "Новый год" },
     });
     expect(nudge && santaNudgeHref(nudge)).toBe("/wishlist/?list=wl_ny");
@@ -223,5 +227,41 @@ describe("подсказка Санты — по выбранному вишли
         pricesOf: (id) => ready[id ?? ""] ?? [],
       }),
     ).not.toBeNull();
+  });
+});
+
+describe("чего не хватает вишлисту (WM03, auto-tasks-ux-9)", () => {
+  it("пусто, мало в бюджете, всё дороже; готов — null", () => {
+    expect(santaWishesGap({ hasWishlist: false, wishesInBudget: 0 })).toBe(
+      "empty",
+    );
+    expect(santaWishesGap({ hasWishlist: true, wishesInBudget: 2 })).toBe(
+      "few",
+    );
+    expect(santaWishesGap({ hasWishlist: true, wishesInBudget: 0 })).toBe(
+      "over-budget",
+    );
+    expect(santaWishesGap({ hasWishlist: true, wishesInBudget: 3 })).toBeNull();
+  });
+
+  it("подсказка плашки знает состояние: для карточки списка игр", () => {
+    const office = game("Офис", 2000, "2026-12-25");
+    expect(santaWishlistNudge([office], "me", main([]))?.gap).toBe("empty");
+    expect(santaWishlistNudge([office], "me", main([2500, 9000]))?.gap).toBe(
+      "over-budget",
+    );
+  });
+
+  it("тексты: короткий и полный", () => {
+    const nbsp = (text: string) => text.replace(/ /g, " ");
+    expect(nbsp(santaWishesHint("over-budget", 2000, { short: true }))).toBe(
+      "Ничего в бюджете 2 000 сом",
+    );
+    expect(nbsp(santaWishesHint("few", 2000))).toBe(
+      "Мало желаний в бюджете 2 000 сом — добавь пару",
+    );
+    expect(santaWishesHint("empty", 2000)).toBe(
+      "Собери вишлист, чтобы твоему Санте было проще",
+    );
   });
 });

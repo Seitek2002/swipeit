@@ -37,6 +37,7 @@ export { GUEST_REFETCH_MS } from "./refetch";
 export { REMOTE_COPY } from "./remote-copy";
 export { shareScreenPath } from "./share-screens";
 export {
+  APP_TITLE,
   PICK_LINK_DESCRIPTION,
   PICK_LINK_TITLE,
   SITE_DESCRIPTION,

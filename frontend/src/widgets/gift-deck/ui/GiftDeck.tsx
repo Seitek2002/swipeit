@@ -43,7 +43,6 @@ import {
   getMe,
   markHintSeen,
   pickKeys,
-  restartSwipes,
   undoSwipe,
   userKeys,
   wishlistKeys,
@@ -66,6 +65,7 @@ import {
   addedToast,
   cardMenuOf,
   readySheetOf,
+  restartDeckSwipes,
   sendDeckSwipe,
   tasteToastTiming,
   wishTargetNotice,
@@ -74,6 +74,14 @@ import { CardMenuSheet } from "./CardMenu";
 import { GiftCard } from "./GiftCard";
 import { RIBBON_HEIGHT, RIBBON_SEGMENTS, WishRibbon } from "./WishRibbon";
 import { WishlistReadySheet } from "./WishlistReadySheet";
+
+// Что экран остановленной колоды может сделать сам (ux-9 NJ02): есть ли что
+// вернуть «Вернуть» и «Выбрать заново» — колода с начала, а unpick сначала
+// уходят в «Мимо». true — колода начата заново.
+export type StoppedDeck = {
+  canUndo: boolean;
+  restart: (unpick: readonly string[]) => Promise<boolean>;
+};
 
 type Props = {
   context?: SwipeContext;
@@ -97,8 +105,9 @@ type Props = {
   ribbonPill?: ReactNode;
   // Колода остановлена — вместо карточек этот экран, свайпать нечего (лимит
   // «Сколько можно выбрать» в ссылке-фильтре). «Вернуть» остаётся: вернул
-  // карточку — колода снова идёт, если родитель снял остановку.
-  stopped?: ReactNode;
+  // карточку — колода снова идёт, если родитель снял остановку. Функция —
+  // экрану нужно знать, есть ли «Вернуть», и уметь начать заново (NJ02).
+  stopped?: ((deck: StoppedDeck) => ReactNode) | ReactNode;
 };
 
 const DECISIONS: Record<SwipeDirection, SwipeDecision> = {
@@ -118,6 +127,13 @@ const SHEET_EXIT_MS = 230;
 const TARGET_TTL_MS = 2000;
 
 type ListTarget = { id: string; name: string };
+
+// Экран остановки из функции родителя — отдельным компонентом: функция
+// получает обработчики колоды, а вызывать её прямо в рендере колоды нельзя.
+const StoppedSlot = ({
+  render,
+  ...deck
+}: StoppedDeck & { render: (deck: StoppedDeck) => ReactNode }) => render(deck);
 
 const contextKeyOf = (context: SwipeContext) =>
   context.kind === "self" ? "self" : `pick:${context.requestId}`;
@@ -386,7 +402,7 @@ export const GiftDeck = ({
   };
 
   const handleNeedMore = () => {
-    if (status === "idle" && !stopped) void loadMore(queue);
+    if (status === "idle" && !stoppedScreen) void loadMore(queue);
   };
 
   // Первый «Хочу» после смены главного — тост один раз на устройстве
@@ -563,23 +579,44 @@ export const GiftDeck = ({
     );
   };
 
-  const handleRestart = () => {
+  // unpick — «Выбрать заново» на пределе выбора (NJ02): эти «Хочу» тоже
+  // снимаются. Не вышло — статус прежний: на столе то, что было.
+  const handleRestart = (unpick: readonly string[] = []) => {
+    const before = status;
     setStatus("loading");
-    enqueue(() => restartSwipes(context)).then(
+    return enqueue(() => restartDeckSwipes(context, unpick)).then(
       () => {
         epoch.current += 1;
         setHistory([]);
+        // Колода — с начала: и остаток стола под экраном остановки тоже.
+        setQueue([]);
         // Иначе лента исключила бы всё, что свайпнули в этой колоде, и
         // «Начать заново» вернуло бы пустой стол.
         swipedRef.current = [];
+        if (unpick.length > 0) refreshAfterSwipe();
         void loadMore([], true);
+        return true;
       },
       () => {
-        setStatus("exhausted");
+        setStatus(before);
+        // Часть «Мимо» могла дойти — счётчик выбора перечитаем.
+        if (unpick.length > 0) refreshAfterSwipe();
         toast("Не получилось начать заново", { tone: "error" });
+        return false;
       },
     );
   };
+
+  const stoppedScreen =
+    typeof stopped === "function" ? (
+      <StoppedSlot
+        render={stopped}
+        canUndo={history.length > 0}
+        restart={handleRestart}
+      />
+    ) : (
+      stopped
+    );
 
   const empty =
     status === "loading" || status === "idle" ? (
@@ -612,7 +649,7 @@ export const GiftDeck = ({
             )}
             <Button
               variant={endAction ? "secondary" : "ghost"}
-              onClick={handleRestart}
+              onClick={() => void handleRestart()}
             >
               Начать заново
             </Button>
@@ -637,8 +674,8 @@ export const GiftDeck = ({
     </div>
   );
   const deckEmpty =
-    stopped !== undefined && stopped !== null
-      ? aboveUndo(stopped)
+    stoppedScreen !== undefined && stoppedScreen !== null
+      ? aboveUndo(stoppedScreen)
       : status === "loading" || status === "idle"
         ? empty
         : aboveUndo(empty);
@@ -661,7 +698,7 @@ export const GiftDeck = ({
       )}
       <SwipeDeck
         handleRef={deckRef}
-        items={stopped ? [] : queue}
+        items={stoppedScreen ? [] : queue}
         getKey={(product) => product.id}
         getLabel={(product) =>
           hidePrices

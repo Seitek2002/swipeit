@@ -49,6 +49,8 @@ const TOAST_WAIT_MS = 4_000;
 // MIN_GROUP отчёта пилота (domains/funnel/pilot.ts): меньше — «мало данных».
 // Репетиция к базе не ходит, поэтому число здесь, а не импортом.
 const PILOT_MIN_GROUP = 5;
+// Создали профиль по ссылке и бросили шторку имени (metrics-4 M28).
+const DROPPED = 2;
 
 // Имена офиса; двое «Азамат» — тёзки (R04).
 const NAMES = [
@@ -144,6 +146,8 @@ export const runRehearsal = async (
     log(`ВНИМАНИЕ: ${warning}`);
   }
   const people: Person[] = [];
+  // Бросили шторку имени (шаг 2): профиль есть, в игре нет.
+  const dropped: Person[] = [];
   const sockets = new Map<string, Socket>();
   let step = "0. сервер";
 
@@ -161,35 +165,36 @@ export const runRehearsal = async (
     log(`\n${name}`);
   };
 
-  // Отчёт пилота после M22–M26 (metrics-3 M25): вступили по ссылке, кто
-  // открыл приглашение, когорта «Вокруг Санты», бот и строки после обмена.
-  // Один участник убран после жеребьёвки (шаг 9) — он тоже «дошёл до игры».
-  // Когорта и «создали профиль» — за период: прошлые репетиции того же дня
-  // туда тоже попадают, поэтому «не меньше».
+  // Отчёт пилота после M22–M26 (metrics-3 M25, metrics-4 M28): вступили
+  // по ссылке, кто открыл приглашение, новые профили этой игры, когорта
+  // «Вокруг Санты», бот и строки после обмена. Один участник убран после
+  // жеребьёвки (шаг 9) — он тоже «дошёл до игры». Открытия и новые профили
+  // — по этой игре, поэтому точно; когорта — за период: прошлые репетиции
+  // того же дня туда тоже попадают, поэтому «не меньше».
   const checkPilotM25 = (text: string, people: number) => {
     const invited = people - 1;
+    const opened = invited + DROPPED;
+    const share =
+      opened >= PILOT_MIN_GROUP
+        ? ` (${Math.round((invited / opened) * 100)}%)`
+        : "";
     const exact = [
       `вступили: ${people - 1} (организатор и ${people - 2} по ссылке)`,
-      `открыли приглашение: с профилем ${invited}, из них не вступили 0; без профиля 0 раз`,
+      // Открытия без профиля у репетиции не считаются (M01).
+      `открыли приглашение: с профилем ${opened}, из них не вступили ${DROPPED}; без профиля открыли 0 раз`,
+      `из открывших — новых профилей по приглашению: ${opened}, из них вступили ${invited}${share}\n`,
       // Репетиция не входит через Telegram: боту писать некому.
       `бот: могут получать 0 из ${people - 1} участников`,
       "заходили после обмена: обмен ещё не прошёл",
     ];
     for (const line of exact) {
-      check(`в отчёте пилота «${line}»`, text.includes(line));
+      check(`в отчёте пилота «${line.trim()}»`, text.includes(line));
     }
     check(
-      "в отчёте пилота нет «позванных»",
-      !text.includes("позванных") && !text.includes("позваны"),
-    );
-    const created =
-      /создали профиль: (\d+), из них вступили в эту игру: (\d+)/.exec(text);
-    check(
-      `в отчёте пилота «создали профиль: ≥ ${invited}, из них вступили в эту игру: ${invited}»`,
-      Boolean(created) &&
-        Number(created?.[1]) >= invited &&
-        Number(created?.[2]) === invited,
-      created?.[0] ?? "строки нет",
+      "в отчёте пилота нет «позванных» и «за период создали профиль»",
+      !text.includes("позванных") &&
+        !text.includes("позваны") &&
+        !text.includes("за период создали профиль"),
     );
     const cohort = /\n {2}пришли: (\d+)\n/.exec(text);
     check(
@@ -226,77 +231,35 @@ export const runRehearsal = async (
     tomorrow = bishkekDay(serverNow + DAY_MS);
     const exchangeDate = bishkekDay(serverNow + 10 * DAY_MS);
 
-    // ── 1. Профили ─────────────────────────────────────────────────
-    begin(
-      `1. Профили: ${n} человек, не больше ${options.usersPerMinute} в минуту`,
-    );
+    // ── 1. Организатор и игра ──────────────────────────────────────
+    begin("1. Организатор: профиль, игра, ссылка");
+    // Темп POST /users — и у организатора: лимит R01 считает его вместе с
+    // новичками шага 2.
     const interval = Math.ceil(60_000 / options.usersPerMinute) + 50;
-    let rateLimited = 0;
-    for (let index = 0; index < n; index += 1) {
-      const started = Date.now();
-      // Вступающие — «по приглашению в Санту», как у фронта по ссылке
-      // (metrics-3 M25): иначе когорта отчёта пилота всегда пуста.
-      const created = await api.call<{ me: { id: string }; token: string }>(
-        null,
-        "POST",
-        "/users",
-        { body: index === 0 ? {} : { via: "santa_invite" } },
-      );
-      if (created.status === 429) rateLimited += 1;
-      if (created.ok) {
-        const name = NAMES[index] ?? `Коллега ${index + 1}`;
-        const person = {
-          id: created.body.me.id,
-          token: created.body.token,
-          name,
-        };
-        people.push(person);
-        await api.call(person, "PATCH", "/me", { body: { name } });
-      }
-      if (index < n - 1) {
-        await sleep(Math.max(0, interval - (Date.now() - started)));
-      }
-    }
-    check(
-      "лимит R01: ни одного 429 на POST /users",
-      rateLimited === 0,
-      `429: ${rateLimited}`,
+    let lastUserAt = 0;
+    const paceUsers = async () => {
+      await sleep(Math.max(0, lastUserAt + interval - Date.now()));
+      lastUserAt = Date.now();
+    };
+    await paceUsers();
+    const ownerReply = await api.call<{ me: { id: string }; token: string }>(
+      null,
+      "POST",
+      "/users",
+      { body: {} },
     );
     must(
-      `создано ${n} профилей`,
-      people.length === n,
-      `${people.length} из ${n}`,
+      "POST /users — профиль организатора",
+      ownerReply.ok,
+      `статус ${ownerReply.status}`,
     );
-    const named = await Promise.all(
-      people.map((person) => api.call<{ name?: string }>(person, "GET", "/me")),
-    );
-    check(
-      "у всех имя, двое «Азамат»",
-      named.every((reply, index) => reply.body.name === people[index]?.name) &&
-        people.filter((person) => person.name === "Азамат").length === 2,
-    );
-
-    // Сокеты всех — с самого начала: события копятся для проверки
-    // приватности (шаг 7) и тостов (шаг 5).
-    await inBatches(people, 5, async (person) => {
-      try {
-        sockets.set(person.id, await openSocket(base, person));
-      } catch (error) {
-        warnings.push(`сокет ${person.name}: ${String(error)}`);
-      }
-    });
-    check(
-      "сокеты открыты у всех",
-      sockets.size === n,
-      `${sockets.size} из ${n}`,
-    );
-
-    const owner = people[0] as Person;
-    const others = people.slice(1);
-    const byId = new Map(people.map((person) => [person.id, person]));
-
-    // ── 2. Игра ────────────────────────────────────────────────────
-    begin("2. Игра: создать, ссылка, вступления по коду");
+    const owner: Person = {
+      id: ownerReply.body.me.id,
+      token: ownerReply.body.token,
+      name: NAMES[0] ?? "Коллега 1",
+    };
+    people.push(owner);
+    await api.call(owner, "PATCH", "/me", { body: { name: owner.name } });
     const created = await api.call<SantaView>(owner, "POST", "/santa", {
       body: {
         title: TITLE,
@@ -323,11 +286,21 @@ export const runRehearsal = async (
     );
     must("POST /share-links — код ссылки", link.ok && Boolean(link.body.code));
     const code = link.body.code;
+
+    // ── 2. Новички по ссылке ───────────────────────────────────────
+    // Как фронт (metrics-4 M28): useInviteCode открывает ссылку без
+    // профиля, «Вступить» создаёт профиль «по приглашению в Санту» и сразу
+    // читает игру, потом шторка имени. Вступают ниже, пачками. Ещё двое
+    // создали профиль и бросили шторку имени — в игру не входят.
+    begin(
+      `2. Новички по ссылке: ${n - 1} и ещё ${DROPPED} бросили шторку имени, не больше ${options.usersPerMinute} профилей в минуту`,
+    );
+    let rateLimited = 0;
     let resolved = 0;
-    let joined = 0;
-    await inBatches(others, 5, async (person) => {
+    let previewed = 0;
+    for (let index = 1; index < n + DROPPED; index += 1) {
       const share = await api.call<{ gameId?: string; kind?: string }>(
-        person,
+        null,
         "GET",
         "/share/:code",
         { params: { code } },
@@ -335,21 +308,89 @@ export const runRehearsal = async (
       if (share.body.kind === "santa" && share.body.gameId === gameId) {
         resolved += 1;
       }
+      await paceUsers();
+      const reply = await api.call<{ me: { id: string }; token: string }>(
+        null,
+        "POST",
+        "/users",
+        { body: { via: "santa_invite" } },
+      );
+      if (reply.status === 429) rateLimited += 1;
+      if (reply.ok) {
+        const joining = index < n;
+        const name = joining
+          ? (NAMES[index] ?? `Коллега ${index + 1}`)
+          : `Бросил ${index - n + 1}`;
+        const person = { id: reply.body.me.id, token: reply.body.token, name };
+        const preview = await api.call<SantaView>(person, "GET", "/santa/:id", {
+          params: { id: share.body.gameId ?? gameId },
+        });
+        if (preview.ok && preview.body.role === "guest") previewed += 1;
+        if (joining) {
+          people.push(person);
+          await api.call(person, "PATCH", "/me", { body: { name } });
+        } else {
+          dropped.push(person);
+        }
+      }
+    }
+    check(
+      "лимит R01: ни одного 429 на POST /users",
+      rateLimited === 0,
+      `429: ${rateLimited}`,
+    );
+    must(
+      `создано ${n} профилей участников и ${DROPPED} бросивших`,
+      people.length === n && dropped.length === DROPPED,
+      `${people.length} из ${n}, ${dropped.length} из ${DROPPED}`,
+    );
+    check(
+      "GET /share/:code без профиля ведёт в игру",
+      resolved === n - 1 + DROPPED,
+      `${resolved} из ${n - 1 + DROPPED}`,
+    );
+    check(
+      "новый профиль читает игру гостем — до вступления",
+      previewed === n - 1 + DROPPED,
+      `${previewed} из ${n - 1 + DROPPED}`,
+    );
+    const named = await Promise.all(
+      people.map((person) => api.call<{ name?: string }>(person, "GET", "/me")),
+    );
+    check(
+      "у всех имя, двое «Азамат»",
+      named.every((reply, index) => reply.body.name === people[index]?.name) &&
+        people.filter((person) => person.name === "Азамат").length === 2,
+    );
+
+    // Сокеты всех — до вступлений: события копятся для проверки
+    // приватности (шаг 7) и тостов (шаг 5).
+    await inBatches(people, 5, async (person) => {
+      try {
+        sockets.set(person.id, await openSocket(base, person));
+      } catch (error) {
+        warnings.push(`сокет ${person.name}: ${String(error)}`);
+      }
+    });
+    check(
+      "сокеты открыты у всех",
+      sockets.size === n,
+      `${sockets.size} из ${n}`,
+    );
+
+    const others = people.slice(1);
+    const byId = new Map(people.map((person) => [person.id, person]));
+
+    let joined = 0;
+    await inBatches(others, 5, async (person) => {
       const join = await api.call<SantaView>(
         person,
         "POST",
         "/santa/:id/join",
-        {
-          params: { id: share.body.gameId ?? gameId },
-        },
+        { params },
       );
       if (join.ok && join.body.role === "participant") joined += 1;
     });
-    check(
-      "GET /share/:code ведёт в игру",
-      resolved === others.length,
-      `${resolved} из ${others.length}`,
-    );
     const afterJoin = await api.call<SantaView>(owner, "GET", "/santa/:id", {
       params,
     });
@@ -897,21 +938,22 @@ export const runRehearsal = async (
   } finally {
     // ── 12. Уборка ────────────────────────────────────────────────
     for (const socket of sockets.values()) socket.close();
+    const everyone = [...people, ...dropped];
     if (options.keep) {
       log(
-        `\n12. Уборка пропущена (--keep): ${people.length} профилей остались`,
+        `\n12. Уборка пропущена (--keep): ${everyone.length} профилей остались`,
       );
-    } else if (people.length > 0) {
-      begin(`12. Уборка: DELETE /me у ${people.length}`);
+    } else if (everyone.length > 0) {
+      begin(`12. Уборка: DELETE /me у ${everyone.length}`);
       let deleted = 0;
-      for (const person of [...people].reverse()) {
+      for (const person of [...everyone].reverse()) {
         const reply = await api.call(person, "DELETE", "/me");
         if (reply.ok) deleted += 1;
       }
       check(
         "профили удалены",
-        deleted === people.length,
-        `${deleted} из ${people.length}`,
+        deleted === everyone.length,
+        `${deleted} из ${everyone.length}`,
       );
     }
   }

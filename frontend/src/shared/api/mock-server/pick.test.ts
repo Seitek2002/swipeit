@@ -302,6 +302,44 @@ describe("«Сколько можно выбрать»", () => {
   });
 });
 
+describe("«Выбрать заново» на пределе (ux-9 NJ02)", () => {
+  // Так колода снимает выбор после перезагрузки (restartDeckSwipes): «Мимо»
+  // по каждому выбранному, потом «Начать заново».
+  it("предел 1 → «Мимо» по выбранному и рестарт: выбора нет, колода с начала, «Хочу» снова ставится", async () => {
+    const friend = await newFriend();
+    const requestId = "pk_test";
+    const context = { kind: "pick", requestId };
+    const picks = async () =>
+      (
+        await call<{ picks: PickAnswer["picks"] }>(
+          "GET",
+          `/pick-requests/${requestId}/picks`,
+          friend.id,
+        )
+      ).picks.map((pick) => pick.productId);
+    const before = await feed(friend.id, requestId);
+    const [first, second] = before.items;
+    if (!first || !second) throw new Error("пустая лента");
+    await swipe(friend.id, requestId, first.id, "pass");
+    await swipe(friend.id, requestId, second.id, "like");
+    expect(await picks()).toEqual([second.id]);
+
+    // Одного «Начать заново» мало: «Хочу» остаётся — колода стояла бы.
+    await call("POST", "/swipes/restart", friend.id, { context });
+    expect(await picks()).toEqual([second.id]);
+
+    await swipe(friend.id, requestId, second.id, "pass");
+    await call("POST", "/swipes/restart", friend.id, { context });
+    expect(await picks()).toEqual([]);
+    const after = await feed(friend.id, requestId);
+    expect(after.items.map((product) => product.id)).toEqual(
+      before.items.map((product) => product.id),
+    );
+    await swipe(friend.id, requestId, first.id, "like");
+    expect(await picks()).toEqual([first.id]);
+  });
+});
+
 describe("ссылка-ответ на новом устройстве (auto-tasks-ux-6 G01)", () => {
   it("без профиля и без сохранённой сессии: ответ разбирается, подарки отдаются", async () => {
     // Свежая вкладка: базы ещё нет, userId пуст — как во встроенном
