@@ -489,7 +489,7 @@ export type ApiMode = "local" | "lan";
 export function getTransport(mode: ApiMode): Transport; // выбирается один раз при запуске (см. ниже)
 ```
 
-**Определение режима при запуске** (`shared/api/mode.ts`): до первого рендера данных приложение делает `GET /api/health` на своём же адресе с таймаутом 800 ms.
+**Определение режима при запуске** (`shared/api/mode.ts`): до первого рендера данных приложение делает `GET /api/health` на своём же адресе с таймаутом 800 ms — **только если страница открыта по `http`** (LAN-сервер, `next dev`). По `https` (Pages, Cloudflare) запроса нет: сразу `local` (T29, 29.11.2026). Запуск начинается при загрузке модуля, параллельно с гидратацией.
 - Ответил `{ app: "swipeit", mode: "lan", serverId, now }` → режим `lan`, транспорт `httpTransport` на `/api/*`, шина — WebSocket.
 - Не ответил (статический хостинг, `next dev`, Capacitor) → режим `local`, транспорт `mockTransport`.
 - Одна и та же сборка `out/` работает в обоих режимах. Переменная `NEXT_PUBLIC_API_ORIGIN` позволяет при разработке направить `next dev` на запущенный LAN-сервер (тогда сервер отдаёт CORS-заголовки).
@@ -911,7 +911,8 @@ lan/
 - **Все** пути к своим файлам строятся через хелпер `withBasePath(path)` из `shared/lib`: каталог, картинки каталога (в JSON они от корня: `/catalog/...`), иконки, манифест, `sw.js`, ссылки для шеринга. Захардкоженный путь, начинающийся с `/`, без хелпера — баг (на Pages он ведёт на `seitek2002.github.io/catalog/...` и даёт 404).
 - В `out/` должен лежать пустой файл `.nojekyll`, иначе GitHub Pages не отдаст папку `_next/`. Класть его в `public/`.
 - В CI: `npm ci` → `npm run catalog:sync` → `npm run check` → `npm run build`. Если `check` упал — деплоя нет.
-- `/api/health` на Pages отвечает 404 → приложение само работает в режиме `local` (так и должно быть).
+- На Pages (`https`) `/api/health` не запрашивается — сразу режим `local` (T29).
+- **Браузеры:** iOS Safari ≥ 16.4 (его требует Tailwind v4), Chrome / Chrome Android / Edge ≥ 131, Firefox ≥ 133, Samsung Internet ≥ 27. Полифилы Next остаются: iPhone 8 и X не обновляются дальше iOS 16 (решение PM 29.11.2026, T32).
 - Pages — это HTTPS, поэтому системное «Поделиться», буфер обмена и service worker там работают. Манифест и service worker — со `scope` и `start_url` под `basePath`.
 
 ### Превью ссылки
