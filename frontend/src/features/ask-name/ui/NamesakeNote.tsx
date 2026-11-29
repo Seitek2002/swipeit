@@ -4,10 +4,11 @@ import { useState } from "react";
 
 import { useMe } from "@/entities/user";
 
+import { usePreloadOnFirstAction } from "@/shared/lib/preloader";
 import { Button } from "@/shared/ui";
 
 import { NAME_CAPTIONS, namesakeText } from "../model";
-import { NameSheet } from "./NameSheet";
+import { NameSheet } from "./lazy";
 
 // Подпись под «Вступить», когда в игре или плане уже есть человек с моим
 // именем (auto-tasks-pm-3 R04), и «Изменить имя» — та же NameSheet с
@@ -22,6 +23,7 @@ export const NamesakeNote = ({
 }) => {
   const me = useMe();
   const [editing, setEditing] = useState(false);
+  usePreloadOnFirstAction(NameSheet.preload);
   return (
     <div className="flex flex-col items-center gap-1">
       <p className="text-caption text-rose text-center">

@@ -1,1 +1,2 @@
-export { WishlistGuestPage, WishlistGuestPageSkeleton } from "./ui";
+export { WishlistGuestPage } from "./ui";
+export { WishlistGuestPageSkeleton } from "./skeleton";

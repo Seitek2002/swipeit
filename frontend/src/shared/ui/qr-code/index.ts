@@ -1,1 +1,1 @@
-export { QrCode } from "./ui";
+export { QrCode, preloadQrCode } from "./ui";

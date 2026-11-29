@@ -2,14 +2,10 @@
 
 import { type ReactNode, useEffect, useRef } from "react";
 
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 
-import {
-  TelegramLoginButton,
-  startAnonymousAgain,
-  useCreateUser,
-  useMe,
-} from "@/entities/user";
+import { startAnonymousAgain, useCreateUser, useMe } from "@/entities/user";
 
 import {
   errorCodeOf,
@@ -30,6 +26,14 @@ import { Button, EmptyState, ErrorCode, toast } from "@/shared/ui";
 
 import { isWaitingForProfile, shouldCreateProfile } from "./profile-gate";
 import { RouteSkeleton } from "./route-skeleton";
+
+// Кнопка Telegram с диалогом «Войти в другой профиль?» нужна только на экране
+// «Сессия закончилась» в remote — отдельным чанком, не в стартовом бандле
+// (T31).
+const TelegramLoginButton = dynamic(
+  () => import("@/entities/user").then((module) => module.TelegramLoginButton),
+  { ssr: false },
+);
 
 // Режим remote: сервер ответил 401 — токен неверный или сессия закрыта
 // (BACKEND.md §3.2). Новый профиль поверх старого молча не создаём, а

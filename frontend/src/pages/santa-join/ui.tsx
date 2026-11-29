@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -44,14 +44,11 @@ import { useSessionStore } from "@/shared/store";
 import {
   AvatarStack,
   BottomSheet,
-  Brand,
   Button,
   ContentSkeleton,
   EmptyState,
   IN_APP_JOIN_NOTE_KEY,
   InAppBrowserNote,
-  Screen,
-  ScreenBody,
   TextField,
   buttonClassName,
   toast,
@@ -69,6 +66,7 @@ import {
   lostProfileMessage,
   showWishlistChoice,
 } from "./model";
+import { Frame } from "./skeleton";
 
 // Длинная подпись кнопки переносится, а не упирается в края на 360 px.
 const WRAP = "h-auto min-h-12 whitespace-normal py-3 text-center leading-5";
@@ -501,34 +499,10 @@ const JoinContent = () => {
   );
 };
 
-// Приглашение в Тайного Санту по ссылке (TECH_SPEC §8): без таб-бара.
-const Frame = ({ children }: { children: ReactNode }) => (
-  <Screen>
-    <div className="flex h-[52px] flex-none items-center px-5">
-      <Link
-        href={ROUTES.HOME}
-        aria-label="SwipeIt"
-        className="inline-flex min-h-11 items-center"
-      >
-        <Brand size="sm" />
-      </Link>
-    </div>
-    <ScreenBody>{children}</ScreenBody>
-  </Screen>
-);
-
 export const SantaJoinPage = () => (
   <Frame>
     <Suspense fallback={<ContentSkeleton />}>
       <JoinContent />
     </Suspense>
-  </Frame>
-);
-
-// Тот же экран до запуска вкладки (app/route-skeleton.tsx): шапка и скелетон
-// вместо логотипа после прелоадера (DESIGN.md §6 «Прелоадер»).
-export const SantaJoinPageSkeleton = () => (
-  <Frame>
-    <ContentSkeleton />
   </Frame>
 );

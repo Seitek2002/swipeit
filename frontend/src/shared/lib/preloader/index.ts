@@ -1,4 +1,4 @@
-import { useLayoutEffect, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 
 import { PRELOADER_ID } from "./constants";
 import {
@@ -92,4 +92,55 @@ export const usePreloaderHold = (key: string, active: boolean) => {
     holdPreloader(key);
     return () => releasePreloader(key);
   }, [key, active]);
+};
+
+// Чанки «на потом» (шторки — T31) грузим при первом действии человека после
+// ухода прелоадера: касание, клавиша, движение мыши. До этого первому экрану
+// они не нужны и не делят с ним сеть и процессор. От касания до нажатия
+// кнопки шторки обычно проходит больше времени, чем грузится её чанк, — так
+// шторка открывается с первого тапа.
+const ACTION_EVENTS = ["pointerdown", "pointermove", "keydown"] as const;
+let acted = false;
+const actionListeners = new Set<() => void>();
+
+const onFirstAction = (event: Event) => {
+  // Мышь над страницей — уже намерение; палец «движется» только касаясь.
+  if (
+    event.type === "pointermove" &&
+    (event as PointerEvent).pointerType !== "mouse"
+  )
+    return;
+  acted = true;
+  for (const type of ACTION_EVENTS)
+    window.removeEventListener(type, onFirstAction, true);
+  const listeners = [...actionListeners];
+  actionListeners.clear();
+  listeners.forEach((listener) => listener());
+};
+
+const waitFirstAction = (listener: () => void) => {
+  if (actionListeners.size === 0) {
+    for (const type of ACTION_EVENTS) {
+      window.addEventListener(type, onFirstAction, {
+        capture: true,
+        passive: true,
+      });
+    }
+  }
+  actionListeners.add(listener);
+  return () => {
+    actionListeners.delete(listener);
+  };
+};
+
+export const usePreloadOnFirstAction = (preload: () => void) => {
+  const done = usePreloaderDone();
+  useEffect(() => {
+    if (!done) return;
+    if (acted) {
+      preload();
+      return;
+    }
+    return waitFirstAction(preload);
+  }, [done, preload]);
 };

@@ -2,7 +2,7 @@
 
 import type { CSSProperties, ReactNode } from "react";
 
-import { type MotionValue, motion, useTransform } from "motion/react";
+import { type MotionValue, m, useTransform } from "motion/react";
 
 import { usePreloaderDone } from "@/shared/lib/preloader";
 
@@ -42,7 +42,7 @@ export const DeckGuide = ({ x, onMore, plaque }: Props) => {
   const shown = usePreloaderDone();
 
   return (
-    <motion.div
+    <m.div
       aria-hidden
       style={{ opacity }}
       className="text-paper pointer-events-none absolute inset-0 z-[2]"
@@ -97,6 +97,6 @@ export const DeckGuide = ({ x, onMore, plaque }: Props) => {
           </button>
         </div>
       )}
-    </motion.div>
+    </m.div>
   );
 };

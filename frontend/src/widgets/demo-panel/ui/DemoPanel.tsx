@@ -2,13 +2,12 @@
 
 import { useId, useState, useSyncExternalStore } from "react";
 
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
 
-import { ResetDemoButton } from "@/features/demo-reset";
-import { LoadNewYearButton } from "@/features/demo-scenario";
 import { useMyDates } from "@/features/important-dates";
 
 import { type User, useLoginDemo, useMe, usePresence } from "@/entities/user";
@@ -30,13 +29,36 @@ import {
 import { ROUTES } from "@/shared/config";
 import { clock, useClockOffset } from "@/shared/lib/clock";
 import { formatDayMonth, pluralize, toDateKey } from "@/shared/lib/format";
+import { usePreloadOnFirstAction } from "@/shared/lib/preloader";
 import { cn } from "@/shared/lib/utils";
 import { useDemoSettingsStore, useSessionStore } from "@/shared/store";
-import { Avatar, BottomSheet, Button, Chip, Switch, toast } from "@/shared/ui";
+import {
+  Avatar,
+  Button,
+  Chip,
+  LazyBottomSheet,
+  Switch,
+  toast,
+} from "@/shared/ui";
 
 import { useBotLog, useBotLogFeed } from "../model";
 
 const DAY = 24 * 60 * 60 * 1000;
+
+// Шторка панели и кнопки внутри неё (с диалогами подтверждения на полном
+// motion) — отдельными чанками (T31): язычок «Демо» виден сразу после
+// прелоадера, а шторку открывают редко. Чанки берём при первом касании.
+const loadReset = () =>
+  import("@/features/demo-reset").then((module) => module.ResetDemoButton);
+const loadNewYear = () =>
+  import("@/features/demo-scenario").then((module) => module.LoadNewYearButton);
+const ResetDemoButton = dynamic(loadReset, { ssr: false });
+const LoadNewYearButton = dynamic(loadNewYear, { ssr: false });
+const preloadPanel = () => {
+  LazyBottomSheet.preload();
+  void loadReset().catch(() => undefined);
+  void loadNewYear().catch(() => undefined);
+};
 
 const SPEEDS: Array<{ label: string; value: DemoSettings["botSpeed"] }> = [
   { value: "slow", label: "Медленно" },
@@ -154,6 +176,7 @@ export const DemoPanel = () => {
     () => false,
   );
   const [open, setOpen] = useState(false);
+  usePreloadOnFirstAction(preloadPanel);
   const router = useRouter();
   const loginDemo = useLoginDemo();
   const [hintsPending, setHintsPending] = useState(false);
@@ -246,7 +269,7 @@ export const DemoPanel = () => {
       >
         <Sparkles aria-hidden size={14} strokeWidth={1.75} />
       </button>
-      <BottomSheet
+      <LazyBottomSheet
         open={open}
         onClose={() => setOpen(false)}
         title="Демо-панель"
@@ -392,7 +415,7 @@ export const DemoPanel = () => {
           <LoadNewYearButton network={isLan} onDone={() => setOpen(false)} />
           <ResetDemoButton label="Сбросить всё" network={isLan} />
         </div>
-      </BottomSheet>
+      </LazyBottomSheet>
     </>
   );
 };

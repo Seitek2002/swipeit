@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, Suspense, useEffect } from "react";
+import { Suspense, useEffect } from "react";
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -37,14 +37,11 @@ import {
 import { decodeWishlist } from "@/shared/lib/share-codec";
 import { rememberLinkVia, useGuestStore } from "@/shared/store";
 import {
-  Brand,
   BrokenLink,
   Button,
   EmptyState,
   IconButton,
   InAppBrowserText,
-  Screen,
-  ScreenBody,
   Skeleton,
   buttonClassName,
   copyPageLink,
@@ -61,19 +58,7 @@ import {
   isDeletedWishlistError,
   showGuestTabTitle,
 } from "./model";
-
-// Пока вишлист не пришёл: аватар владельца, заголовок, бумажный лист.
-const GuestSkeleton = () => (
-  <div
-    role="status"
-    aria-label="Загружаем вишлист"
-    className="flex flex-col gap-4 px-5 pt-6"
-  >
-    <Skeleton className="size-14 rounded-full" />
-    <Skeleton className="h-9 w-3/4" />
-    <Skeleton tone="paper" className="h-72 rounded-[22px]" />
-  </div>
-);
+import { Frame, GuestSkeleton } from "./skeleton";
 
 // После первой брони — под карточкой, ниже «Купить на …»: следующий шаг
 // гостя, на шаг «купить» не наступает (auto-tasks P01). Тексты без рода и
@@ -455,34 +440,11 @@ const GuestContent = () => {
   return <LongLinkGuest encoded={encoded} />;
 };
 
-const Frame = ({ children }: { children: ReactNode }) => (
-  <Screen>
-    <div className="flex h-[52px] flex-none items-center px-5">
-      <Link
-        href={ROUTES.HOME}
-        aria-label="SwipeIt"
-        className="inline-flex min-h-11 items-center"
-      >
-        <Brand size="sm" />
-      </Link>
-    </div>
-    <ScreenBody>{children}</ScreenBody>
-  </Screen>
-);
-
 // Чужой вишлист по ссылке (DESIGN.md §8.5): без таб-бара и без регистрации.
 export const WishlistGuestPage = () => (
   <Frame>
     <Suspense fallback={<GuestSkeleton />}>
       <GuestContent />
     </Suspense>
-  </Frame>
-);
-
-// Тот же экран до запуска вкладки (app/route-skeleton.tsx): скелетон
-// гостевого вишлиста вместо логотипа после прелоадера (DESIGN.md §6).
-export const WishlistGuestPageSkeleton = () => (
-  <Frame>
-    <GuestSkeleton />
   </Frame>
 );

@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { Heart, Star, Undo2, X } from "lucide-react";
-import { type MotionValue, motion, useTransform } from "motion/react";
+import { type MotionValue, m, useTransform } from "motion/react";
 
 import { DeckGuide, GuidePlaque } from "@/features/deck-guide";
 import {
@@ -180,13 +180,13 @@ const GiftCardActions = ({ state }: { state: PhotoCardState }) => {
 
   return (
     <div className="sticky bottom-0 z-[3] px-5 pb-4">
-      <motion.div
+      <m.div
         aria-hidden
         style={{ opacity: p }}
         className="pointer-events-none absolute inset-x-0 -top-6 bottom-0 bg-linear-to-t from-[rgb(42_16_36/0.7)] via-[rgb(42_16_36/0.4)] via-55% to-[rgb(42_16_36/0)] backdrop-blur-[3px]"
       />
       <div className="relative flex items-center justify-between">
-        <motion.button
+        <m.button
           type="button"
           aria-label="Вернуть"
           disabled={undoDisabled}
@@ -203,9 +203,9 @@ const GiftCardActions = ({ state }: { state: PhotoCardState }) => {
           className="grid size-11 place-items-center rounded-full disabled:opacity-40"
         >
           <Undo2 aria-hidden size={20} strokeWidth={2} />
-        </motion.button>
+        </m.button>
         <div className="flex gap-5">
-          <motion.button
+          <m.button
             type="button"
             aria-label="Мимо"
             disabled={disabled}
@@ -214,8 +214,8 @@ const GiftCardActions = ({ state }: { state: PhotoCardState }) => {
             className="grid size-14 place-items-center rounded-full shadow-[inset_2px_-1px_2px_rgb(255_255_255/0.16)] backdrop-blur-[30px]"
           >
             <X aria-hidden size={30} strokeWidth={2.4} />
-          </motion.button>
-          <motion.button
+          </m.button>
+          <m.button
             type="button"
             aria-label="Хочу"
             disabled={disabled}
@@ -229,9 +229,9 @@ const GiftCardActions = ({ state }: { state: PhotoCardState }) => {
               strokeWidth={1.5}
               className="fill-current"
             />
-          </motion.button>
+          </m.button>
         </div>
-        <motion.button
+        <m.button
           type="button"
           aria-label="Очень хочу"
           disabled={disabled}
@@ -245,7 +245,7 @@ const GiftCardActions = ({ state }: { state: PhotoCardState }) => {
             strokeWidth={1.4}
             className="fill-champagne text-mandarin-ink"
           />
-        </motion.button>
+        </m.button>
       </div>
     </div>
   );

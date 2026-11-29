@@ -1,1 +1,2 @@
-export { PickInvitePage, PickInvitePageSkeleton } from "./ui/PickInvitePage";
+export { PickInvitePage } from "./ui/PickInvitePage";
+export { PickInvitePageSkeleton } from "./ui/PickSkeleton";

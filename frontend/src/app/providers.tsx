@@ -10,6 +10,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
+import { LazyMotion, domAnimation } from "motion/react";
 
 import {
   SCOPE_KEYS,
@@ -28,6 +29,7 @@ import {
   releasePreloader,
   settlePreloaderApp,
   startPreloader,
+  usePreloadOnFirstAction,
   usePreloaderDone,
 } from "@/shared/lib/preloader";
 import {
@@ -41,13 +43,25 @@ import { toast, useCurrentToast } from "@/shared/ui";
 
 import { startEnvironment } from "./environment";
 
-// Тосты появляются только по событию — их UI с motion (≈50 КБ) грузим после
-// первого кадра, а не в стартовом бандле (Lighthouse, T20). Очередь тостов
+// Тосты появляются только по событию — их UI с полным motion грузим не в
+// стартовом бандле (Lighthouse, T20), а при первом действии человека или
+// первом тосте (T31): до того он первому экрану не нужен. Очередь тостов
 // живёт в сторе: показанный до загрузки тост не потеряется.
-const Toaster = dynamic(
-  () => import("@/shared/ui/toast").then((module) => module.Toaster),
-  { ssr: false },
-);
+const loadToaster = () =>
+  import("@/shared/ui/toast").then((module) => module.Toaster);
+const Toaster = dynamic(loadToaster, { ssr: false });
+const preloadToaster = () => {
+  void loadToaster().catch(() => undefined);
+};
+
+const ToasterHost = () => {
+  const current = useCurrentToast();
+  const [shown, setShown] = useState(false);
+  // Производное состояние: после первого тоста Toaster остаётся на месте.
+  if (current && !shown) setShown(true);
+  usePreloadOnFirstAction(preloadToaster);
+  return shown ? <Toaster /> : null;
+};
 
 // Подписчик шины реального времени (TECH_SPEC §7): по db:changed перечитывает
 // нужные запросы, по toast показывает тост. Компоненты сами на шину не
@@ -310,8 +324,12 @@ export const Providers = ({ children }: { children: ReactNode }) => {
     <QueryClientProvider client={queryClient}>
       <EnvironmentStarter />
       <ReadyBridges />
-      {children}
-      <Toaster />
+      {/* Колода, лента прогресса и гайд первого экрана рисуются через m.*
+          с набором domAnimation (T31): без перетаскивания и layout-анимаций
+          motion весит вдвое меньше. Шторки, тосты и строки со свайпом
+          работают на полном motion — он приходит с их чанками. */}
+      <LazyMotion features={domAnimation}>{children}</LazyMotion>
+      <ToasterHost />
       {/* Кнопка devtools висит поверх экрана телефона и мешает проверять
           вёрстку — включается только по NEXT_PUBLIC_RQ_DEVTOOLS=1. */}
       {process.env.NEXT_PUBLIC_RQ_DEVTOOLS === "1" && (

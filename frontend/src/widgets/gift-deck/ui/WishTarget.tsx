@@ -2,23 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { Check, ChevronDown, Heart, Plus } from "lucide-react";
+import { ChevronDown, Heart } from "lucide-react";
 
-import { WishlistCreateSheet } from "@/features/wishlist-edit";
+import { useActivateWishlist, useActiveWishlist } from "@/entities/wishlist";
 
-import {
-  ListCover,
-  useActivateWishlist,
-  useActiveWishlist,
-} from "@/entities/wishlist";
-
-import { pluralize } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
-import { BottomSheet, toast } from "@/shared/ui";
+import { toast } from "@/shared/ui";
 
 import { activatedToast, targetPillLabel } from "../model";
+import { WishTargetSheet, WishlistCreateSheet } from "./lazy-sheets";
 
-const WISHES = ["желание", "желания", "желаний"] as const;
 // Шторка уезжает 220 мс (DESIGN.md §6 sheet) — следующая после неё.
 const SHEET_EXIT_MS = 230;
 
@@ -96,65 +89,13 @@ export const useWishTargetBanner = () => {
 
   const sheets = state.enabled ? (
     <>
-      <BottomSheet
+      <WishTargetSheet
         open={open && state.hasMany}
+        state={state}
         onClose={() => setOpen(false)}
-        title="Куда попадают «Хочу»"
-      >
-        <div
-          role="radiogroup"
-          aria-label="Куда попадают «Хочу»"
-          className="flex flex-col"
-        >
-          {state.lists.map((list) => {
-            const selected = list.id === state.activeId;
-            return (
-              <button
-                key={list.id}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                onClick={() => choose(list.id, list.name)}
-                className="border-line flex h-14 w-full items-center gap-3 border-b px-1 text-left"
-              >
-                <ListCover cover={list.cover[0]} />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="text-paper truncate text-[16px] leading-[22px] font-medium">
-                    {list.name}
-                  </span>
-                  <span className="text-caption text-rose">
-                    {pluralize(list.activeCount, WISHES)}
-                  </span>
-                </span>
-                {/* Радио: выбранный — бумажный круг с галочкой. */}
-                <span
-                  aria-hidden
-                  className={cn(
-                    "grid size-6 flex-none place-items-center rounded-full",
-                    selected
-                      ? "bg-paper text-ink"
-                      : "border-[1.5px] border-[rgb(255_241_243/0.4)]",
-                  )}
-                >
-                  {selected && <Check size={16} strokeWidth={2.4} />}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        {state.canCreate && (
-          <button
-            type="button"
-            onClick={startCreate}
-            className="text-rose flex h-14 w-full items-center gap-3 px-1 text-left text-[16px] leading-[22px] font-semibold"
-          >
-            <span className="grid size-10 flex-none place-items-center rounded-[10px] border-[1.5px] border-dashed border-[rgb(255_241_243/0.28)]">
-              <Plus aria-hidden size={20} strokeWidth={1.75} />
-            </span>
-            Новый вишлист
-          </button>
-        )}
-      </BottomSheet>
+        onChoose={choose}
+        onCreate={startCreate}
+      />
       <WishlistCreateSheet
         open={createOpen}
         // Из плашки над колодой новый — сразу главный (решение В7): ради

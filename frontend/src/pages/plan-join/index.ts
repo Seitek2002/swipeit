@@ -1,1 +1,2 @@
-export { PlanJoinPage, PlanJoinPageSkeleton } from "./ui";
+export { PlanJoinPage } from "./ui";
+export { PlanJoinPageSkeleton } from "./skeleton";

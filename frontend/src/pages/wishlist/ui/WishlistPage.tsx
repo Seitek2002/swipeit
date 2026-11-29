@@ -9,10 +9,8 @@ import { ChevronRight, Gift, MoreVertical, Plus, Share2 } from "lucide-react";
 import { Reorder, motion, useReducedMotion } from "motion/react";
 
 import { AppHeader } from "@/widgets/app-header";
-import { FriendPickSheet } from "@/widgets/friend-pick-sheet";
 
 import { NAME_CAPTIONS, NameForm, useRequireName } from "@/features/ask-name";
-import { CustomWishSheet } from "@/features/custom-wish";
 import {
   FriendBirthdayCard,
   ReminderBanner,
@@ -25,7 +23,6 @@ import {
   type ItemDisplay,
   NoteSheet,
   VariantSheet,
-  WishlistCreateSheet,
   type WishlistPick,
   WishlistPickSheet,
   useDeleteItem,
@@ -33,11 +30,7 @@ import {
   useRestoreItem,
   useUpdateItem,
 } from "@/features/wishlist-edit";
-import {
-  WishlistShareSheet,
-  useSentReminder,
-  useWasSent,
-} from "@/features/wishlist-share";
+import { useSentReminder, useWasSent } from "@/features/wishlist-share";
 
 import type { Product } from "@/entities/product";
 import { useSantaGames } from "@/entities/santa-game";
@@ -65,6 +58,7 @@ import { ROUTES } from "@/shared/config";
 import { useAppMode } from "@/shared/lib/app-status";
 import { clock, useClockOffset } from "@/shared/lib/clock";
 import { isPastDate, occasionLabel, pluralize } from "@/shared/lib/format";
+import { usePreloadOnFirstAction } from "@/shared/lib/preloader";
 import { cn } from "@/shared/lib/utils";
 import {
   Button,
@@ -76,6 +70,7 @@ import {
   SegmentedControl,
   Skeleton,
   buttonClassName,
+  lazySheet,
   toast,
 } from "@/shared/ui";
 
@@ -98,6 +93,35 @@ import { ThanksSheet } from "./ThanksSheet";
 import { WishRow, useItemDisplay } from "./WishRow";
 import { WishlistSettingsSheet } from "./WishlistSettingsSheet";
 import { NewListChip, WishlistTabs } from "./WishlistTabs";
+
+// Шторки отправки, своего желания, нового вишлиста и «Предложить выбрать
+// подарок» — отдельными чанками (T31): до первого тапа они не нужны. Чанки
+// подтягиваются при первом касании экрана (preloadSheets), так что шторки
+// открываются с первого тапа.
+const WishlistShareSheet = lazySheet(() =>
+  import("@/features/wishlist-share").then(
+    (module) => module.WishlistShareSheet,
+  ),
+);
+const CustomWishSheet = lazySheet(() =>
+  import("@/features/custom-wish").then((module) => module.CustomWishSheet),
+);
+const WishlistCreateSheet = lazySheet(() =>
+  import("@/features/wishlist-edit").then(
+    (module) => module.WishlistCreateSheet,
+  ),
+);
+const FriendPickSheet = lazySheet(() =>
+  import("@/widgets/friend-pick-sheet").then(
+    (module) => module.FriendPickSheet,
+  ),
+);
+const preloadSheets = () => {
+  WishlistShareSheet.preload();
+  CustomWishSheet.preload();
+  WishlistCreateSheet.preload();
+  FriendPickSheet.preload();
+};
 
 // Порог отправки: 5 желаний в «Хочу», свои тоже (TECH_SPEC §6).
 const UNLOCK_WISHES = 5;
@@ -192,6 +216,7 @@ export const WishlistPage = () => {
   // Имя увидят друзья (DESIGN.md §8.4 шаг 1): нет его — NameSheet первым
   // шагом шторки отправки; NAME_REQUIRED от сервера — поверх и повтор.
   const requireName = useRequireName(NAME_CAPTIONS.wishlist);
+  usePreloadOnFirstAction(preloadSheets);
   // «Да, подарили» из подсказки после повода — та же шторка, что в меню.
   const [hintItem, setHintItem] = useState<null | WishlistItem>(null);
   // Порядок во время перетаскивания — локально; с «сервера» — когда не тащим.

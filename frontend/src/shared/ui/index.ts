@@ -1,5 +1,5 @@
 export { Avatar, AvatarStack, getInitial } from "./avatar";
-export { BottomSheet } from "./bottom-sheet";
+export { BottomSheet, LazyBottomSheet, lazySheet } from "./bottom-sheet";
 export { Bow } from "./bow";
 export { Brand } from "./brand";
 export { BrokenLink } from "./broken-link";

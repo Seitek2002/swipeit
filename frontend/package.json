@@ -76,11 +76,13 @@
   },
   "browserslist": {
     "production": [
-      "chrome >= 109",
-      "edge >= 109",
-      "firefox >= 115",
-      "safari >= 15.4",
-      "ios_saf >= 15.4"
+      "chrome >= 131",
+      "and_chr >= 131",
+      "edge >= 131",
+      "firefox >= 133",
+      "safari >= 18",
+      "ios_saf >= 18",
+      "samsung >= 27"
     ],
     "development": [
       "last 1 chrome version",

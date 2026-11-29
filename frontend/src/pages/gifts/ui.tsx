@@ -13,11 +13,9 @@ import {
 import { useSantaNudgeBanner } from "@/widgets/santa-nudge";
 
 import { NAME_CAPTIONS, NameForm, useRequireName } from "@/features/ask-name";
-import { PickRequestSheet } from "@/features/pick-request-create";
 import {
   ActiveFilterChips,
   FiltersButton,
-  FiltersSheet,
   countActiveFilters,
   describeFilters,
 } from "@/features/product-filters";
@@ -26,8 +24,31 @@ import { EMPTY_FILTERS, type ProductFilters } from "@/entities/product";
 import { useWishlistSummary } from "@/entities/wishlist";
 
 import { ROUTES } from "@/shared/config";
+import { usePreloadOnFirstAction } from "@/shared/lib/preloader";
 import { useGiftFiltersStore } from "@/shared/store";
-import { Bow, Screen } from "@/shared/ui";
+import { Bow, Screen, lazySheet } from "@/shared/ui";
+
+// Шторки фильтров и «Отправить фильтр другу» — отдельными чанками (T31): до
+// первого тапа они не нужны. Чанки подтягиваются при первом касании экрана
+// после прелоадера (preloadSheets), так что открываются с первого тапа.
+const FiltersSheet = lazySheet(() =>
+  import("@/features/product-filters").then((module) => module.FiltersSheet),
+);
+const PickRequestSheet = lazySheet(() =>
+  import("@/features/pick-request-create").then(
+    (module) => module.PickRequestSheet,
+  ),
+);
+const preloadSheets = () => {
+  FiltersSheet.preload();
+  PickRequestSheet.preload();
+};
+// «Отправить» в шапке ведёт на /wishlist/?share=1 — там шторка отправки
+// открывается сразу. Её чанк берём заранее, пока человек ещё здесь.
+const preloadShareSheet = () => {
+  void import("@/features/wishlist-share").catch(() => undefined);
+};
+const noop = () => undefined;
 
 // После открытия шеринга лента прогресса превращается в маленький бант-кнопку
 // «Отправить» в шапке (DESIGN.md §7 WishRibbon). Ведёт сразу к отправке
@@ -70,6 +91,8 @@ export const GiftsPage = () => {
   // в ряду ленты прогресса, после — на её месте, а если есть фильтры —
   // первым чипом их ряда.
   const target = useWishTargetBanner();
+  usePreloadOnFirstAction(preloadSheets);
+  usePreloadOnFirstAction(summary.shareUnlocked ? preloadShareSheet : noop);
   const pillInFilters =
     summary.shareUnlocked && countActiveFilters(filters) > 0;
 

@@ -19,7 +19,6 @@ import {
   type SwipeDeckHandle,
   type SwipeDirection,
 } from "@/features/swipe-deck";
-import { WishlistCreateSheet } from "@/features/wishlist-edit";
 
 import {
   GiftCardSkeleton,
@@ -56,7 +55,11 @@ import {
   useImageStatus,
   usePreloadImages,
 } from "@/shared/lib/image-cache";
-import { usePreloaderDone, usePreloaderHold } from "@/shared/lib/preloader";
+import {
+  usePreloadOnFirstAction,
+  usePreloaderDone,
+  usePreloaderHold,
+} from "@/shared/lib/preloader";
 import { useConnectionStatus } from "@/shared/lib/realtime";
 import { cn } from "@/shared/lib/utils";
 import { Button, EmptyState, toast } from "@/shared/ui";
@@ -70,10 +73,14 @@ import {
   tasteToastTiming,
   wishTargetNotice,
 } from "../model";
-import { CardMenuSheet } from "./CardMenu";
 import { GiftCard } from "./GiftCard";
 import { RIBBON_HEIGHT, RIBBON_SEGMENTS, WishRibbon } from "./WishRibbon";
-import { WishlistReadySheet } from "./WishlistReadySheet";
+import {
+  CardMenuSheet,
+  WishlistCreateSheet,
+  WishlistReadySheet,
+  preloadDeckSheets,
+} from "./lazy-sheets";
 
 // Что экран остановленной колоды может сделать сам (ux-9 NJ02): есть ли что
 // вернуть «Вернуть» и «Выбрать заново» — колода с начала, а unpick сначала
@@ -167,6 +174,7 @@ export const GiftDeck = ({
   ribbonPill,
   stopped,
 }: Props) => {
+  usePreloadOnFirstAction(preloadDeckSheets);
   const queryClient = useQueryClient();
   const router = useRouter();
   const summary = useWishlistSummary();
@@ -756,6 +764,7 @@ export const GiftDeck = ({
       />
       {context.kind === "self" && (
         <CardMenuSheet
+          open={menuFor !== null}
           product={menuFor}
           menu={cardMenuOf(
             lists,

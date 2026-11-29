@@ -2,11 +2,9 @@
 
 import { Suspense, useEffect, useState } from "react";
 
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft } from "lucide-react";
 
 import {
   GiftDeck,
@@ -26,7 +24,7 @@ import {
   pickKeys,
   pickLimitLabel,
 } from "@/shared/api";
-import { ROUTES, shareScreenPath } from "@/shared/config";
+import { shareScreenPath } from "@/shared/config";
 import { occasionLabel } from "@/shared/lib/format";
 import {
   type SharedPickRequest,
@@ -39,12 +37,9 @@ import {
 } from "@/shared/store";
 import {
   Avatar,
-  Brand,
   BrokenLink,
   Button,
-  ContentSkeleton,
   EmptyState,
-  IconButton,
   Screen,
   ScreenBody,
   toast,
@@ -63,24 +58,8 @@ import {
   startButtonText,
 } from "../model";
 import { PickSent } from "./PickSent";
+import { PickSkeletonBody, TopBar } from "./PickSkeleton";
 import { SendPicksSheet } from "./SendPicksSheet";
-
-const TopBar = ({ onBack }: { onBack?: () => void }) => (
-  <div className="flex h-[52px] flex-none items-center gap-1 px-5">
-    {onBack && (
-      <IconButton label="Назад" className="-ml-3" onClick={onBack}>
-        <ChevronLeft aria-hidden size={26} strokeWidth={1.75} />
-      </IconButton>
-    )}
-    <Link
-      href={ROUTES.HOME}
-      aria-label="SwipeIt"
-      className="inline-flex min-h-11 items-center"
-    >
-      <Brand size="sm" />
-    </Link>
-  </div>
-);
 
 // Приглашение (DESIGN.md §8.6): «Азамат хочет подарить тебе подарок»,
 // условия курсивом, повод и сообщение.
@@ -490,23 +469,5 @@ export const PickInvitePage = () => (
     <Suspense fallback={<PickSkeletonBody />}>
       <PickContent />
     </Suspense>
-  </Screen>
-);
-
-// Пока ссылка читается или профиль загружается: шапка и скелетон, а не
-// логотип по центру (DESIGN.md §6 «Прелоадер»).
-const PickSkeletonBody = () => (
-  <>
-    <TopBar />
-    <ScreenBody>
-      <ContentSkeleton />
-    </ScreenBody>
-  </>
-);
-
-// Тот же экран до запуска вкладки (app/route-skeleton.tsx).
-export const PickInvitePageSkeleton = () => (
-  <Screen>
-    <PickSkeletonBody />
   </Screen>
 );

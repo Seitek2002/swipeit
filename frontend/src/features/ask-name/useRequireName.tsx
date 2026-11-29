@@ -7,8 +7,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type User, useMe } from "@/entities/user";
 
 import { isNameRequired, userKeys } from "@/shared/api";
+import { usePreloadOnFirstAction } from "@/shared/lib/preloader";
 
-import { NameSheet } from "./ui/NameSheet";
+import { NameSheet } from "./ui/lazy";
 
 type Action = () => unknown;
 
@@ -30,6 +31,8 @@ export const useRequireName = (
 } => {
   const me = useMe();
   const queryClient = useQueryClient();
+  // Шторка имени — отдельный чанк (T31): к первому «Вступить» он уже здесь.
+  usePreloadOnFirstAction(NameSheet.preload);
   const [pending, setPending] = useState<Action | null>(null);
   const needsName = Boolean(me.data) && !me.data?.name?.trim();
 

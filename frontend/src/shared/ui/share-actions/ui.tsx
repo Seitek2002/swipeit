@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Copy, QrCode as QrIcon, Share2 } from "lucide-react";
 
@@ -14,7 +14,7 @@ import {
 import { useMounted } from "@/shared/lib/dom";
 import { cn } from "@/shared/lib/utils";
 
-import { QrCode } from "../qr-code";
+import { QrCode, preloadQrCode } from "../qr-code";
 import { toast } from "../toast";
 
 type Props = {
@@ -120,6 +120,9 @@ export const ShareActions = ({
   const busyRef = useRef(false);
   const [qrUrl, setQrUrl] = useState<null | string>(null);
   const native = mounted && canNativeShare();
+  // Кнопки отправки на экране — чанк qrcode подтягиваем сразу: к нажатию «QR»
+  // он уже загружен (T31).
+  useEffect(preloadQrCode, []);
 
   // fail — убрать то, что нажатие успело открыть; again — как повторить
   // нажатие, когда экран разобрал ошибку сам (onError).

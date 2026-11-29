@@ -17,7 +17,7 @@ import {
   type AnimationPlaybackControls,
   type MotionValue,
   animate,
-  motion,
+  m,
   useMotionValue,
   useMotionValueEvent,
   useTransform,
@@ -341,7 +341,7 @@ export const PhotoDeckCard = ({
   };
 
   return (
-    <motion.div
+    <m.div
       ref={ref}
       inert={!isTop}
       aria-hidden={isTop ? undefined : true}
@@ -389,7 +389,7 @@ export const PhotoDeckCard = ({
       >
         {children}
       </PhotoCardContext>
-    </motion.div>
+    </m.div>
   );
 };
 
@@ -419,20 +419,20 @@ export const PhotoSwipeFeedback = ({
     "bg-paper pointer-events-none absolute top-[42%] left-1/2 -mt-8 -ml-8 grid size-16 place-items-center rounded-full shadow-[0_10px_24px_rgb(10_0_8/0.3)]";
   return (
     <>
-      <motion.div
+      <m.div
         aria-hidden
         className="pointer-events-none absolute inset-0"
         style={{ backgroundColor: tint }}
       />
-      <motion.div aria-hidden className={circle} style={{ opacity: right }}>
+      <m.div aria-hidden className={circle} style={{ opacity: right }}>
         {icons.right}
-      </motion.div>
-      <motion.div aria-hidden className={circle} style={{ opacity: left }}>
+      </m.div>
+      <m.div aria-hidden className={circle} style={{ opacity: left }}>
         {icons.left}
-      </motion.div>
-      <motion.div aria-hidden className={circle} style={{ opacity: up }}>
+      </m.div>
+      <m.div aria-hidden className={circle} style={{ opacity: up }}>
         {icons.up}
-      </motion.div>
+      </m.div>
     </>
   );
 };

@@ -5,7 +5,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { usePathname } from "next/navigation";
 
 import { hasTabBar } from "@/shared/config";
-import { useMounted } from "@/shared/lib/dom";
+import { useMediaQuery, useMounted } from "@/shared/lib/dom";
 import { Brand, QrCode } from "@/shared/ui";
 
 type Props = {
@@ -31,6 +31,10 @@ export const AppShell = ({ children, overlay, tabBar }: Props) => {
   // URL читаем в рендере после монтирования: смена пути перерисовывает
   // оболочку (usePathname), этого достаточно для QR.
   const url = mounted ? window.location.href : "";
+  // QR рядом с рамкой виден только на широком экране (wide, 60rem). На
+  // телефоне блок скрыт стилем — QrCode там не монтируем, чтобы не грузить
+  // библиотеку qrcode на первом экране (T31).
+  const wide = useMediaQuery("(min-width: 60rem)");
   const style = hasTabBar(pathname)
     ? undefined
     : ({ "--tabbar-space": NO_TAB_BAR_SPACE } as CSSProperties);
@@ -44,11 +48,15 @@ export const AppShell = ({ children, overlay, tabBar }: Props) => {
           подарком.
         </p>
         <div className="mt-4 flex items-center gap-5">
-          <QrCode
-            value={url}
-            label="QR-код этой страницы"
-            className="size-[132px] shrink-0"
-          />
+          {wide ? (
+            <QrCode
+              value={url}
+              label="QR-код этой страницы"
+              className="size-[132px] shrink-0"
+            />
+          ) : (
+            <div className="size-[132px] shrink-0" />
+          )}
           <p className="text-label text-paper">
             Открой на телефоне: наведи камеру на код
           </p>

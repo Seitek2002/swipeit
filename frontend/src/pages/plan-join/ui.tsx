@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, Suspense, useEffect } from "react";
+import { Suspense, useEffect } from "react";
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -32,17 +32,16 @@ import { inAppJoinText } from "@/shared/lib/in-app-browser";
 import { useSessionStore } from "@/shared/store";
 import {
   AvatarStack,
-  Brand,
   Button,
   ContentSkeleton,
   EmptyState,
   IN_APP_JOIN_NOTE_KEY,
   InAppBrowserNote,
-  Screen,
-  ScreenBody,
   buttonClassName,
   toast,
 } from "@/shared/ui";
+
+import { Frame } from "./skeleton";
 
 // План по ссылке не найден. В local он живёт в браузере, где его создали
 // (TECH_SPEC §8): на другом устройстве id не найдётся — объясняем и
@@ -344,34 +343,10 @@ const JoinContent = () => {
   );
 };
 
-// Приглашение в план по ссылке (TECH_SPEC §8): без таб-бара.
-const Frame = ({ children }: { children: ReactNode }) => (
-  <Screen>
-    <div className="flex h-[52px] flex-none items-center px-5">
-      <Link
-        href={ROUTES.HOME}
-        aria-label="SwipeIt"
-        className="inline-flex min-h-11 items-center"
-      >
-        <Brand size="sm" />
-      </Link>
-    </div>
-    <ScreenBody>{children}</ScreenBody>
-  </Screen>
-);
-
 export const PlanJoinPage = () => (
   <Frame>
     <Suspense fallback={<ContentSkeleton />}>
       <JoinContent />
     </Suspense>
-  </Frame>
-);
-
-// Тот же экран до запуска вкладки (app/route-skeleton.tsx): шапка и скелетон
-// вместо логотипа после прелоадера (DESIGN.md §6 «Прелоадер»).
-export const PlanJoinPageSkeleton = () => (
-  <Frame>
-    <ContentSkeleton />
   </Frame>
 );

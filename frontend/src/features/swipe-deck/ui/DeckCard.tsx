@@ -14,7 +14,7 @@ import {
   type AnimationPlaybackControls,
   type MotionValue,
   animate,
-  motion,
+  m,
   useMotionValue,
   useMotionValueEvent,
   useTransform,
@@ -376,7 +376,7 @@ export const DeckCard = ({
   };
 
   return (
-    <motion.div
+    <m.div
       ref={wrapperRef}
       aria-hidden={isTop ? undefined : true}
       role={isTop ? "group" : undefined}
@@ -438,6 +438,6 @@ export const DeckCard = ({
           )}
         </>
       )}
-    </motion.div>
+    </m.div>
   );
 };

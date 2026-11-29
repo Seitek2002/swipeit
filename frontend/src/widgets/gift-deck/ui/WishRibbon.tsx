@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 
-import { motion, useReducedMotion } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 
 import { cn } from "@/shared/lib/utils";
 
@@ -84,7 +84,7 @@ export const WishRibbon = ({
 
       {drawingBow && (
         <div className="pointer-events-none absolute inset-x-0 -inset-y-[18px] grid place-items-center">
-          <motion.svg
+          <m.svg
             viewBox="0 0 64 44"
             aria-hidden
             className="h-11 w-16 overflow-visible"
@@ -94,7 +94,7 @@ export const WishRibbon = ({
             onAnimationComplete={onBowDone}
           >
             {BOW_PATHS.map((path) => (
-              <motion.path
+              <m.path
                 key={path.d}
                 d={path.d}
                 className={cn(
@@ -114,7 +114,7 @@ export const WishRibbon = ({
                 }}
               />
             ))}
-            <motion.circle
+            <m.circle
               cx="32"
               cy="20"
               r="5"
@@ -123,7 +123,7 @@ export const WishRibbon = ({
               animate={{ scale: 1 }}
               transition={{ delay: 0.42, duration: 0.26 }}
             />
-          </motion.svg>
+          </m.svg>
         </div>
       )}
     </div>

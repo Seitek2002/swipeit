@@ -22,7 +22,22 @@ const nextConfig: NextConfig = {
   // ../node_modules, а позже и пакет packages/core. Явно, а не поиском
   // lockfile вверх по дереву: иначе корнем могла стать домашняя папка (так
   // было в imbir-nextjs).
-  turbopack: { root: path.join(__dirname, "..") },
+  turbopack: {
+    root: path.join(__dirname, ".."),
+    resolveAlias: {
+      // Полифилы Next для старых браузеров (T31) не нужны браузерам из
+      // browserslist (package.json) — подробности в src/app/no-polyfills.ts.
+      // Next подключает их относительным путём из next/dist/client
+      // (app-globals.js), поэтому и ключ — относительный.
+      "../build/polyfills/polyfill-module": "./src/app/no-polyfills.ts",
+      // motion/react — это framer-motion плюс m и motion, но через import * и
+      // обращение fm.motion: из-за этого сборщик не может выкинуть полный
+      // motion (перетаскивание, layout-анимации, ~15 КБ gzip) даже там, где
+      // нужен только m (T31). API у них одно и то же, версии motion и
+      // framer-motion выходят вместе — берём сразу framer-motion.
+      "motion/react": "framer-motion",
+    },
+  },
   // Значок Next в режиме разработки лежит в левом нижнем углу прямо поверх
   // таб-бара и мешает проверять экраны на ширине телефона.
   devIndicators: false,
