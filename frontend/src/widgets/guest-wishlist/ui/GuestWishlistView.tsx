@@ -72,8 +72,6 @@ type Props = {
   // Под шапкой вишлиста (имя, повод, сообщение): «Предложить выбрать
   // подарок» на профиле друга (DESIGN.md §8.6 «Где начать»).
   headerAction?: ReactNode;
-  // Пол для «Вишлист Азамата»; у гостя по ссылке неизвестен.
-  ownerGender?: "female" | "male";
   // Брони привязаны к id владельца (TECH_SPEC §5 Reservation.ownerId).
   ownerId: string;
   // Владелец смотрит свою ссылку «как друзья»: бронировать своё нельзя.
@@ -293,7 +291,6 @@ export const GuestWishlistView = ({
   access,
   wishlist,
   ownerId,
-  ownerGender,
   footer,
   headerAction,
   readOnly = false,
@@ -353,8 +350,6 @@ export const GuestWishlistView = ({
         listName={showListName ? guestListTitle(wishlist) : undefined}
         occasion={wishlist.meta.occasion}
         message={wishlist.meta.message}
-        // Пол — с экрана друга или из ссылки (NG02).
-        ownerGender={ownerGender ?? wishlist.owner.gender}
         titleAs={Title}
         action={headerAction}
       />

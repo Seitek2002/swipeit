@@ -81,7 +81,7 @@ describe("«Убрать» с «Отменить» до жеребьёвки (OR
   it("ничего не ждём — тот же экран; «Отменить» — тост о возвращении", () => {
     expect(withoutMember(view, null)).toBe(view);
     expect(restoredToast("Азамат")).toBe("Азамат снова в игре");
-    expect(REMOVE_UNDO_MS).toBe(5000);
+    expect(REMOVE_UNDO_MS).toBe(7000);
   });
 });
 

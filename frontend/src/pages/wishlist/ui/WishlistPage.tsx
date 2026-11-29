@@ -33,11 +33,15 @@ import {
   useRestoreItem,
   useUpdateItem,
 } from "@/features/wishlist-edit";
-import { WishlistShareSheet, useSentReminder } from "@/features/wishlist-share";
+import {
+  WishlistShareSheet,
+  useSentReminder,
+  useWasSent,
+} from "@/features/wishlist-share";
 
 import type { Product } from "@/entities/product";
 import { useSantaGames } from "@/entities/santa-game";
-import { useFriends, useMe } from "@/entities/user";
+import { useFriends } from "@/entities/user";
 import {
   type Wishlist,
   type WishlistItem,
@@ -186,11 +190,7 @@ export const WishlistPage = () => {
   const reminderShown = Boolean(reminder) && sent !== "hidden";
   // Имя увидят друзья (DESIGN.md §8.4 шаг 1): нет его — NameSheet первым
   // шагом шторки отправки; NAME_REQUIRED от сервера — поверх и повтор.
-  // Пол — для падежа имени в подсказке (NG02): «всем» — пол неизвестен.
-  const audience = useMe().data?.audience;
-  const gender = audience === "all" ? undefined : audience;
-  const nameCaption = (name: string) => NAME_CAPTIONS.wishlist(name, gender);
-  const requireName = useRequireName(nameCaption);
+  const requireName = useRequireName(NAME_CAPTIONS.wishlist);
   // «Да, подарили» из подсказки после повода — та же шторка, что в меню.
   const [hintItem, setHintItem] = useState<null | WishlistItem>(null);
   // Порядок во время перетаскивания — локально; с «сервера» — когда не тащим.
@@ -263,6 +263,8 @@ export const WishlistPage = () => {
     if (!deleting || deleteList.isPending) return;
     const target = deleting;
     const wasMain = open.activeId === target.id;
+    // Остался один вишлист — Санте выбирать не из чего (WM07).
+    const listsLeft = open.lists.filter((list) => list.id !== target.id).length;
     setRemovedId(target.id);
     deleteList.mutate(target.id, {
       onSuccess: (response) => {
@@ -278,8 +280,10 @@ export const WishlistPage = () => {
           }),
           {
             // «Поменять» — сразу выбрать, что увидит Санта (OR02).
-            action: santaChangeAction(response.santaGames ?? [], (href) =>
-              router.push(href),
+            action: santaChangeAction(
+              response.santaGames ?? [],
+              listsLeft,
+              (href) => router.push(href),
             ),
           },
         );
@@ -309,6 +313,9 @@ export const WishlistPage = () => {
   };
 
   const emptyText = emptyListText(open.isMain);
+  const deletingSent = useWasSent(
+    deleting && { id: deleting.id, isDefault: deleting.isDefault },
+  );
   const deleteText = deleting
     ? deleteListDialog({
         defaultName: defaultList?.name ?? DEFAULT_WISHLIST_NAME,
@@ -317,11 +324,19 @@ export const WishlistPage = () => {
         santaGames: santaGames
           .filter((game) => game.me?.wishlist?.id === deleting.id)
           .map((game) => game.game.title),
+        sent: deletingSent,
         snapshotLinks,
-        wishes:
-          deleting.id === openId
-            ? items.length
-            : deleting.activeCount + deleting.givenCount,
+        // Как на чипе — «Хочу»; подаренные отдельно (WM05). Открытый — по
+        // самим желаниям: счётчики сводки могли не успеть.
+        ...(deleting.id === openId
+          ? {
+              given: given.length,
+              wishes: active.length,
+            }
+          : {
+              given: deleting.givenCount,
+              wishes: deleting.activeCount,
+            }),
       })
     : null;
   const hideCount = useHideReservationCount(open.enabled ? openId : undefined);
@@ -799,7 +814,9 @@ export const WishlistPage = () => {
         wishlistId={open.enabled ? openId : undefined}
         initialOccasion={shareOccasion}
         nameStep={
-          requireName.needsName ? <NameForm caption={nameCaption} /> : undefined
+          requireName.needsName ? (
+            <NameForm caption={NAME_CAPTIONS.wishlist} />
+          ) : undefined
         }
         onShareError={requireName.handleError}
       />

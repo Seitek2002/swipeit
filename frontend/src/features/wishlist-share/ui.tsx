@@ -341,12 +341,10 @@ export const WishlistShareSheet = ({
   const shown = occasion && displayOccasion(occasion, me, myDates, now);
   const occasionLine =
     shown && shown.kind !== "just_because" ? occasionLabel(shown, now) : "";
-  // Открытка: «Вишлист Даны» или «Вишлист» над «Эрлан» (NG02); повод без
-  // повтора названия — «Новый год» / «31 декабря» (NG05). Текст для чата —
-  // с полным поводом.
-  const postcardTitle = me?.name
-    ? wishlistTitle(me.name, me.audience === "all" ? undefined : me.audience)
-    : null;
+  // Открытка: «Вишлист Даны» или «Вишлист» над «Эрлан» (NG02, NH02); повод
+  // без повтора названия — «Новый год» / «31 декабря» (NG05). Текст для
+  // чата — по тому же правилу (NH04, WM04).
+  const postcardTitle = me?.name ? wishlistTitle(me.name) : null;
   const postcardOccasion = occasionLine
     ? occasionUnderName(listName, shown, now)
     : "";
@@ -362,7 +360,11 @@ export const WishlistShareSheet = ({
     if (wishlist) rememberSent(wishlist);
     return {
       title: "Мой вишлист",
-      text: shareMessageText(listName, occasionLine),
+      text: shareMessageText(
+        listName,
+        shown && shown.kind !== "just_because" ? shown : undefined,
+        now,
+      ),
       url: absoluteUrl(url),
     };
   };
@@ -667,6 +669,8 @@ export const WishlistShareSheet = ({
                     {postcardTitle.caption && (
                       <span className="text-caption text-ink-soft">
                         {postcardTitle.caption}
+                        {/* «Вишлист: Эрлан» для скринридера (NH06). */}
+                        <span className="sr-only">:</span>
                       </span>
                     )}
                     <span className="text-title-2 break-words">

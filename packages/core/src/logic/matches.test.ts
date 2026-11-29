@@ -140,6 +140,25 @@ describe("варианты решения", () => {
     expect(voteCandidates(almost)).toEqual(["x1"]);
   });
 
+  it("одно совпадение — в голосовании ещё и «Почти» (auto-tasks-ux-8 OS11)", () => {
+    // x1 — все четверо, x2 и x3 — трое из четырёх («Почти» при «Все за»).
+    const one = plan(
+      "all",
+      fromRows({ a: "LLLP", b: "LLLP", c: "LLLP", d: "LPPP" }),
+    );
+    expect(decisionCandidates(one)).toEqual({
+      pool: ["x1"],
+      source: "matches",
+    });
+    expect(voteCandidates(one)).toEqual(["x1", "x2", "x3"]);
+    // Совпадение одно и «Почти» нет — вариант один.
+    const alone = plan(
+      "all",
+      fromRows({ a: "LPPP", b: "LPPP", c: "LPPP", d: "LPPP" }),
+    );
+    expect(voteCandidates(alone)).toEqual(["x1"]);
+  });
+
   it("голоса: только участники и только за варианты, ничья — все лидеры", () => {
     const base = plan(
       "majority",

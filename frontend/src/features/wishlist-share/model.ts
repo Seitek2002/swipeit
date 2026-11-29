@@ -7,7 +7,11 @@ import {
   showListName,
 } from "@/shared/api";
 import { FIXED_OCCASION_DATES } from "@/shared/config";
-import { formatBirthday } from "@/shared/lib/format";
+import {
+  formatBirthday,
+  occasionLabel,
+  occasionUnderName,
+} from "@/shared/lib/format";
 
 // Шаги шторки отправки (DESIGN.md §8.4).
 export type ShareStep =
@@ -147,9 +151,20 @@ export const shareStepOf = ({
 
 // Текст для чата — «Поделиться» и «Скопировать» (UX-аудит WL11): у
 // названного вишлиста — с названием, иначе друг не поймёт, какой это.
-export const shareMessageText = (listName?: string, occasionLine?: string) => {
+// Название совпало с поводом — повод не повторяем, как на открытке (NG05,
+// ux-8 NH04 / WM04): «Мой вишлист «Новый год», 31 декабря». occasion — без
+// «Без даты» (just_because).
+export const shareMessageText = (
+  listName: string | undefined,
+  occasion: Parameters<typeof occasionLabel>[0],
+  now: number,
+) => {
   const head = listName ? `Мой вишлист «${listName}»` : "Мой вишлист";
-  return `${occasionLine ? `${head} ${occasionLine}` : head}. Выбери, что подарить, — я не узнаю, кто что выбрал`;
+  const full = occasion ? occasionLabel(occasion, now) : "";
+  const under = occasion ? occasionUnderName(listName, occasion, now) : "";
+  const line =
+    under === full ? (full ? ` ${full}` : "") : under ? `, ${under}` : "";
+  return `${head}${line}. Выбери, что подарить, — я не узнаю, кто что выбрал`;
 };
 
 // Название отправляемого вишлиста на шаге отправки (§4.5): строка над

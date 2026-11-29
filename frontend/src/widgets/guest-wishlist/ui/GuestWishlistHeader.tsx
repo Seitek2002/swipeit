@@ -21,9 +21,6 @@ type Props = {
     avatarColor: Parameters<typeof Avatar>[0]["color"];
     name: string;
   };
-  // Пол для «Вишлист Азамата» — из профиля друга или из ссылки (NG02). Нет —
-  // имя на согласную не склоняем: «Вишлист» подписью над именем.
-  ownerGender?: "female" | "male";
   titleAs?: "h1" | "h2";
 };
 
@@ -37,7 +34,6 @@ export const GuestWishlistHeader = ({
   listName,
   occasion,
   message,
-  ownerGender,
   titleAs: Title = "h1",
 }: Props) => {
   const now = clock.at(useClockOffset());
@@ -47,16 +43,21 @@ export const GuestWishlistHeader = ({
     occasion?.date && isPastDate(occasion.date, now)
       ? ""
       : occasionUnderName(listName, occasion ?? undefined, now);
-  // Без имени (профиль, открытый по прямому id) — просто «Вишлист».
-  const title = wishlistTitle(owner.name, ownerGender);
+  // Без имени (профиль, открытый по прямому id) — просто «Вишлист». Имя на
+  // согласную не склоняем: пол не собираем (NG02, NH02).
+  const title = wishlistTitle(owner.name);
   return (
     <div className="px-5 pt-2.5 pb-1">
       <Avatar name={owner.name} color={owner.avatarColor} size={56} />
       {title.caption ? (
-        // Имя не просклонять (пол неизвестен): «Вишлист» подписью, имя —
-        // крупно, без «Вишлист Эрлан» (NG02).
+        // Имя не просклонять: «Вишлист» подписью, имя — крупно, без
+        // «Вишлист Эрлан» (NG02). Скринридер читает «Вишлист: Эрлан» —
+        // двоеточие скрыто (NH06).
         <Title className="mt-3.5">
-          <span className="text-caption text-rose block">{title.caption}</span>
+          <span className="text-caption text-rose block">
+            {title.caption}
+            <span className="sr-only">:</span>
+          </span>
           <span className="text-title-1 block break-words">{title.title}</span>
         </Title>
       ) : (

@@ -13,6 +13,7 @@ import {
   listChipLabel,
   listDeletedToast,
   listHref,
+  santaChangeAction,
   santaChangeHref,
   wishSwipeActions,
   wishlistRowOf,
@@ -128,33 +129,50 @@ describe("listHref", () => {
   });
 });
 
-describe("deleteListDialog (spec §2.7, WL02, WL12)", () => {
+describe("deleteListDialog (spec §2.7, WL02, WL12, WM05)", () => {
   const base = {
     defaultName: DEFAULT_WISHLIST_NAME,
+    given: 0,
     isMain: false,
     name: "День рождения",
     santaGames: [] as string[],
+    sent: true,
     snapshotLinks: false,
     wishes: 12,
   };
+  const lines = (input: Partial<typeof base>) =>
+    deleteListDialog({ ...base, ...input }).description.split("\n");
 
   it("обычный — сколько и куда переедут, ссылка закроется", () => {
     expect(deleteListDialog(base)).toEqual({
       title: "Удалить вишлист «День рождения»?",
-      description: `12 желаний перенесём в «${DEFAULT_WISHLIST_NAME}». Ссылка на этот вишлист перестанет работать.`,
+      description: `12 желаний перенесём в «${DEFAULT_WISHLIST_NAME}».\nСсылка на этот вишлист перестанет работать.`,
     });
   });
 
-  it("главный — куда теперь «Хочу»", () => {
-    expect(deleteListDialog({ ...base, isMain: true }).description).toBe(
-      `12 желаний перенесём в «${DEFAULT_WISHLIST_NAME}». «Хочу» будут попадать в «${DEFAULT_WISHLIST_NAME}». Ссылка на этот вишлист перестанет работать.`,
+  it("число — как на чипе, подаренные отдельно (WM05)", () => {
+    expect(lines({ wishes: 3, given: 1 })[0]).toBe(
+      `3 желания и 1 подаренное перенесём в «${DEFAULT_WISHLIST_NAME}».`,
+    );
+    expect(lines({ wishes: 0, given: 2 })[0]).toBe(
+      `2 подаренных перенесём в «${DEFAULT_WISHLIST_NAME}».`,
+    );
+  });
+
+  it("главный — куда теперь «Хочу», каждое следствие своей строкой", () => {
+    expect(lines({ isMain: true })).toEqual([
+      `12 желаний перенесём в «${DEFAULT_WISHLIST_NAME}».`,
+      "«Хочу» будут попадать туда же.",
+      "Ссылка на этот вишлист перестанет работать.",
+    ]);
+    // Пустой главный — название в строке про «Хочу».
+    expect(lines({ isMain: true, wishes: 0 })[0]).toBe(
+      `«Хочу» будут попадать в «${DEFAULT_WISHLIST_NAME}».`,
     );
   });
 
   it("выбран в Санте — что увидит Санта", () => {
-    expect(
-      deleteListDialog({ ...base, santaGames: ["Офис НГ"] }).description,
-    ).toContain(
+    expect(lines({ santaGames: ["Офис НГ"] })).toContain(
       `Санта в игре «Офис НГ» будет видеть «${DEFAULT_WISHLIST_NAME}».`,
     );
   });
@@ -176,7 +194,7 @@ describe("deleteListDialog (spec §2.7, WL02, WL12)", () => {
       deleteListDialog({ ...base, defaultName: "Всё подряд", wishes: 1 })
         .description,
     ).toBe(
-      "1 желание перенесём в «Всё подряд». Ссылка на этот вишлист перестанет работать.",
+      "1 желание перенесём в «Всё подряд».\nСсылка на этот вишлист перестанет работать.",
     );
   });
 
@@ -186,16 +204,26 @@ describe("deleteListDialog (spec §2.7, WL02, WL12)", () => {
     );
   });
 
+  it("не отправляли — о ссылке ни слова (WM05)", () => {
+    expect(lines({ sent: false })).toEqual([
+      `12 желаний перенесём в «${DEFAULT_WISHLIST_NAME}».`,
+    ]);
+    expect(
+      deleteListDialog({ ...base, sent: false, snapshotLinks: true, wishes: 0 })
+        .description,
+    ).toBe("");
+  });
+
   it("демо (ссылка — снимок): честно, что ссылка у друзей откроется", () => {
     expect(
       deleteListDialog({ ...base, snapshotLinks: true, wishes: 1 }).description,
     ).toBe(
-      `1 желание перенесём в «${DEFAULT_WISHLIST_NAME}». В демо ссылка хранит сам вишлист — у кого она уже есть, тот её откроет.`,
+      `1 желание перенесём в «${DEFAULT_WISHLIST_NAME}».\nВ демо ссылка хранит сам вишлист — у кого она уже есть, тот её откроет.`,
     );
   });
 });
 
-describe("listDeletedToast: один тост после удаления (WL02)", () => {
+describe("listDeletedToast: один тост после удаления (WL02, WM02)", () => {
   const base = {
     defaultName: DEFAULT_WISHLIST_NAME,
     isMain: false,
@@ -215,16 +243,30 @@ describe("listDeletedToast: один тост после удаления (WL02)
 
   it("Санта", () => {
     expect(listDeletedToast({ ...base, santaGames: ["Офис НГ"] })).toBe(
-      `Вишлист удалён. Санта в игре «Офис НГ» теперь видит «${DEFAULT_WISHLIST_NAME}»`,
+      `Санта «Офис НГ» теперь видит «${DEFAULT_WISHLIST_NAME}»`,
     );
+    expect(
+      listDeletedToast({ ...base, santaGames: ["Офис НГ", "Семья"] }),
+    ).toBe(`Санта в 2 играх теперь видит «${DEFAULT_WISHLIST_NAME}»`);
   });
 
   it("главный и Санта", () => {
     expect(
       listDeletedToast({ ...base, isMain: true, santaGames: ["Офис НГ"] }),
-    ).toBe(
-      `Вишлист удалён. «Хочу» попадают в «${DEFAULT_WISHLIST_NAME}», его же видит Санта в игре «Офис НГ»`,
+    ).toBe(`Санта «Офис НГ» видит «${DEFAULT_WISHLIST_NAME}», туда же «Хочу»`);
+  });
+
+  it("длинное название игры обрезается, конец фразы остаётся", () => {
+    const text = listDeletedToast({
+      ...base,
+      isMain: true,
+      santaGames: ["Новогодний обмен в бухгалтерии"],
+    });
+    expect(text).toBe(
+      `Санта «Новогодний обмен…» видит «${DEFAULT_WISHLIST_NAME}», туда же «Хочу»`,
     );
+    // Три строки по ~22 знака рядом с «Поменять» на 360 px (проверено).
+    expect(text.length).toBeLessThanOrEqual(62);
   });
 });
 
@@ -286,5 +328,12 @@ describe("«Поменять» в тосте удаления (OR02)", () => {
       ROUTES.SANTA,
     );
     expect(santaChangeHref([])).toBeNull();
+  });
+
+  it("после удаления остался один вишлист — без кнопки (WM07)", () => {
+    const go = () => undefined;
+    expect(santaChangeAction([{ id: "sg_1" }], 1, go)).toBeUndefined();
+    expect(santaChangeAction([{ id: "sg_1" }], 2, go)?.label).toBe("Поменять");
+    expect(santaChangeAction([], 3, go)).toBeUndefined();
   });
 });

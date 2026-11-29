@@ -580,6 +580,10 @@ export const santaGames = pgTable(
     // Снимок готовности при жеребьёвке (M04): только числа — members,
     // invitedDropped, withWishlist, enoughInBudget. Пишется один раз.
     drawSnapshot: jsonb("draw_snapshot"),
+    // Сколько раз приглашение в игру открыли без профиля (auto-tasks-
+    // metrics-3 M22): только число, без id, — повторные открытия одного
+    // человека не различаются.
+    inviteOpensAnon: integer("invite_opens_anon").notNull().default(0),
     createdAt: createdAt(),
     // Порядок создания: «новые сверху» при равном времени (B11).
     seq: bigserial("seq", { mode: "number" }).notNull(),
@@ -619,6 +623,9 @@ export const santaMembers = pgTable(
     // жеребьёвки (сам или удалив выбранный, auto-tasks-ux-7 OR07): в письме
     // Санты — «Вишлист обновлён <дата>». Пусто — не менял.
     wishlistChangedAt: at("wishlist_changed_at"),
+    // Когда организатор позвал кнопкой из «Друзей» (metrics-3 M22): остаётся
+    // и после вступления. Пусто — пришёл по ссылке (или позван до 0018).
+    invitedAt: at("invited_at"),
     // Порядок участников: организатор, позванные, вступившие (B11).
     seq: bigserial("seq", { mode: "number" }).notNull(),
   },
@@ -626,6 +633,26 @@ export const santaMembers = pgTable(
     primaryKey({ columns: [table.gameId, table.userId] }),
     index("santa_members_user_id").on(table.userId),
     check("santa_members_state", oneOf("state", ["invited", "joined"])),
+  ],
+);
+
+// Кто с профилем открыл приглашение в игру (auto-tasks-metrics-3 M22):
+// первое открытие, раз на игру и человека. Нужна отчёту пилота — «открыли и
+// не вступили» без id; уходит вместе с профилем и игрой.
+export const santaInviteOpens = pgTable(
+  "santa_invite_opens",
+  {
+    gameId: text("game_id")
+      .notNull()
+      .references(() => santaGames.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    openedAt: at("opened_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.gameId, table.userId] }),
+    index("santa_invite_opens_user_id").on(table.userId),
   ],
 );
 

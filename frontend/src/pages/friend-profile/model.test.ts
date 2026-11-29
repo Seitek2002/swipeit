@@ -8,7 +8,7 @@ import type { FriendWishlistSummary } from "@/entities/wishlist";
 
 import { ROUTES } from "@/shared/config";
 
-import { friendListHref, friendListsViewOf } from "./model";
+import { friendChipOf, friendListHref, friendListsViewOf } from "./model";
 
 const general: FriendWishlistSummary = {
   id: "wl_general",
@@ -100,6 +100,23 @@ describe("адрес вишлиста друга", () => {
     );
     expect(friendListHref("u_nurai", "wl_bday", "wl_ny")).toBe(
       `${ROUTES.FRIEND_PROFILE("u_nurai")}&list=wl_bday`,
+    );
+  });
+});
+
+describe("чипы вишлистов друга (WM01)", () => {
+  it("«Мои желания» друга — «Все желания», остальные — своим названием", () => {
+    expect([general, newYear].map((list) => friendChipOf(list).name)).toEqual([
+      "Все желания",
+      "Новый год",
+    ]);
+    expect(friendChipOf(general).label).toBe("Все желания, 7 желаний");
+    expect(friendChipOf(newYear).label).toBe("Новый год, 5 желаний");
+  });
+
+  it("переименованный вишлист по умолчанию — своим названием", () => {
+    expect(friendChipOf({ ...general, name: "Всё подряд" }).name).toBe(
+      "Всё подряд",
     );
   });
 });

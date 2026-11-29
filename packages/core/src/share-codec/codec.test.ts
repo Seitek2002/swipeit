@@ -1,4 +1,7 @@
-import { compressToEncodedURIComponent } from "lz-string";
+import {
+  compressToEncodedURIComponent,
+  decompressFromEncodedURIComponent,
+} from "lz-string";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -216,22 +219,25 @@ describe("кодек вишлиста: название вишлиста", () =>
   });
 });
 
-describe("кодек вишлиста: пол владельца (NG02)", () => {
-  it("«для него» едет в ссылке; без пола и в старых ссылках — нет", () => {
-    const erlan: SharedWishlist = {
-      ...sample,
-      owner: { name: "Эрлан", avatarColor: "mint", gender: "male" },
-    };
-    expect(decodeWishlist(encodeWishlist(erlan))?.owner.gender).toBe("male");
-    const neutral = {
-      ...sample,
-      owner: { ...sample.owner, gender: undefined },
-    };
-    // Без пола ссылка та же, что и раньше: поле не добавляется.
-    expect(encodeWishlist(neutral)).toBe(encodeWishlist(sample));
-    expect(
-      decodeWishlist(encodeWishlist(sample))?.owner.gender,
-    ).toBeUndefined();
+describe("кодек вишлиста: пол владельца не пишем (NH02)", () => {
+  it("старая ссылка с o.g открывается, пол отбрасывается", () => {
+    const old = encodeEnvelope("wl", {
+      o: { n: "Эрлан", c: "mint", g: "m" },
+      i: [{ p: "p_0001" }],
+    });
+    const decoded = decodeWishlist(old);
+    expect(decoded?.owner).toEqual({
+      name: "Эрлан",
+      avatarColor: "mint",
+      userId: undefined,
+      birthday: undefined,
+    });
+    expect(decoded?.owner).not.toHaveProperty("gender");
+  });
+
+  it("новая ссылка поля пола не содержит", () => {
+    const json = decompressFromEncodedURIComponent(encodeWishlist(sample));
+    expect(JSON.parse(json).d.o).not.toHaveProperty("g");
   });
 });
 
@@ -342,7 +348,6 @@ describe("кодек ссылки-фильтра и ответа", () => {
       by: {
         name: "Айгерим",
         avatarColor: "mandarin" as const,
-        gender: "female" as const,
       },
       picks: [
         {

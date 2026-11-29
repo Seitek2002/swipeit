@@ -75,63 +75,109 @@ const inGames = (titles: readonly string[]) =>
     .map((title) => `«${title}»`)
     .join(", ")}`;
 
+const GIVEN = ["подаренное", "подаренных", "подаренных"] as const;
+
 type ListDeletion = {
   // Название «Общего» (как бы его ни переименовали).
   defaultName: string;
+  // Подаренных переедет в «Общий» — отдельно от числа на чипе (WM05).
+  given: number;
   // Удаляем главный: «Хочу» полетят в «Общий» (UX-аудит WL02).
   isMain: boolean;
   name: string;
   // Игры, где Санта видит этот вишлист, — он увидит «Общий» (§5.3).
   santaGames: readonly string[];
+  // Вишлист отправляли (отметка отправки на этом устройстве, G06): только
+  // тогда есть ссылка, о которой стоит сказать (WM05).
+  sent: boolean;
   // Ссылка в демо — снимок (local, lan): у друзей она откроется и после
   // удаления (UX-аудит WL12, NG04; решение владельца).
   snapshotLinks: boolean;
-  // Желаний переедет в «Общий».
+  // Желаний в «Хочу» — как на чипе (activeCount).
   wishes: number;
 };
 
+// «3 желания и 1 подаренное», «2 желания», «1 подаренное»; ничего — "".
+const movedText = (wishes: number, given: number) =>
+  [
+    wishes > 0 ? pluralize(wishes, WISHES) : "",
+    given > 0 ? pluralize(given, GIVEN) : "",
+  ]
+    .filter(Boolean)
+    .join(" и ");
+
 // ConfirmDialog удаления (spec §2.7, DESIGN.md §7): куда переедут желания,
-// куда полетят «Хочу», что увидит Санта, что будет со ссылкой.
+// куда полетят «Хочу», что увидит Санта, что будет со ссылкой. Каждое
+// следствие — своей строкой (ux-8 WM05), название «Общего» — не в каждой.
 export const deleteListDialog = ({
   defaultName,
+  given,
   isMain,
   name,
   santaGames,
+  sent,
   snapshotLinks,
   wishes,
-}: ListDeletion): { description: string; title: string } => ({
-  title: `Удалить вишлист «${name}»?`,
-  description: [
-    wishes > 0
-      ? `${pluralize(wishes, WISHES)} перенесём в «${defaultName}».`
-      : "",
-    isMain ? `«Хочу» будут попадать в «${defaultName}».` : "",
-    santaGames.length > 0
-      ? `Санта ${inGames(santaGames)} будет видеть «${defaultName}».`
-      : "",
-    snapshotLinks
-      ? "В демо ссылка хранит сам вишлист — у кого она уже есть, тот её откроет."
-      : "Ссылка на этот вишлист перестанет работать.",
-  ]
-    .filter(Boolean)
-    .join(" "),
-});
+}: ListDeletion): { description: string; title: string } => {
+  const moved = movedText(wishes, given);
+  return {
+    title: `Удалить вишлист «${name}»?`,
+    description: [
+      moved ? `${moved} перенесём в «${defaultName}».` : "",
+      isMain
+        ? moved
+          ? "«Хочу» будут попадать туда же."
+          : `«Хочу» будут попадать в «${defaultName}».`
+        : "",
+      santaGames.length > 0
+        ? `Санта ${inGames(santaGames)} будет видеть «${defaultName}».`
+        : "",
+      sent
+        ? snapshotLinks
+          ? "В демо ссылка хранит сам вишлист — у кого она уже есть, тот её откроет."
+          : "Ссылка на этот вишлист перестанет работать."
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  };
+};
+
+// Название в тосте — не длиннее 16 символов (ux-8 WM02): обрезается оно, а
+// не конец фразы, который и объясняет «Поменять».
+const TOAST_NAME_MAX = 16;
+const clip = (text: string) =>
+  text.length > TOAST_NAME_MAX
+    ? `${text.slice(0, TOAST_NAME_MAX).trimEnd()}…`
+    : text;
+
+// «Санта «Офис НГ»» или «Санта в 2 играх».
+const santaOf = (titles: readonly string[]) =>
+  titles.length > 1
+    ? `Санта в ${pluralize(titles.length, ["игре", "играх", "играх"])}`
+    : `Санта «${clip(titles[0] ?? "")}»`;
 
 // Один тост после удаления (UX-аудит WL02): главное, что поменялось, —
-// куда летят «Хочу» и что видит Санта. santaGames — из ответа сервера.
+// куда летят «Хочу» и что видит Санта. santaGames — из ответа сервера. С
+// «Поменять» справа на 360 px — не длиннее трёх строк (WM02): в строке
+// ~22 знака, поэтому Санта — первым, а «Вишлист удалён» опускаем: вишлист
+// уже пропал с экрана после подтверждения.
 export const listDeletedToast = ({
   defaultName,
   isMain,
   name,
   santaGames,
-}: Omit<ListDeletion, "snapshotLinks" | "wishes">): string => {
+}: Pick<
+  ListDeletion,
+  "defaultName" | "isMain" | "name" | "santaGames"
+>): string => {
+  const target = clip(defaultName);
   if (isMain && santaGames.length > 0) {
-    return `Вишлист удалён. «Хочу» попадают в «${defaultName}», его же видит Санта ${inGames(santaGames)}`;
+    return `${santaOf(santaGames)} видит «${target}», туда же «Хочу»`;
   }
-  if (isMain)
-    return `Вишлист удалён. «Хочу» теперь попадают в «${defaultName}»`;
+  if (isMain) return `Вишлист удалён. «Хочу» теперь попадают в «${target}»`;
   if (santaGames.length > 0) {
-    return `Вишлист удалён. Санта ${inGames(santaGames)} теперь видит «${defaultName}»`;
+    return `${santaOf(santaGames)} теперь видит «${target}»`;
   }
   return `Вишлист «${name}» удалён`;
 };
@@ -147,11 +193,14 @@ export const santaChangeHref = (
   return games.length === 1 ? santaWishlistChoiceHref(game.id) : ROUTES.SANTA;
 };
 
+// listsLeft — сколько вишлистов осталось после удаления: один — выбирать
+// Санте не из чего, кнопки нет (ux-8 WM07).
 export const santaChangeAction = (
   games: ReadonlyArray<{ id: string }>,
+  listsLeft: number,
   go: (href: string) => void,
 ): { label: string; onClick: () => void } | undefined => {
-  const href = santaChangeHref(games);
+  const href = listsLeft > 1 ? santaChangeHref(games) : null;
   return href ? { label: "Поменять", onClick: () => go(href) } : undefined;
 };
 

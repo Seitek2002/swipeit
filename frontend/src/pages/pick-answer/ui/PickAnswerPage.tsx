@@ -31,7 +31,7 @@ import {
 } from "@/shared/api";
 import { GUEST_REFETCH_MS, ROUTES, shareScreenPath } from "@/shared/config";
 import { withBasePath } from "@/shared/lib/base-path";
-import { formatPrice, occasionLabel, pluralize } from "@/shared/lib/format";
+import { formatPrice, occasionLabel, pickedGifts } from "@/shared/lib/format";
 import { decodePickAnswer } from "@/shared/lib/share-codec";
 import {
   Avatar,
@@ -94,19 +94,10 @@ const useStuckPicks = (picks: readonly Pick[]) => {
   return { stuck: loading && timedOut === attempt, retry };
 };
 
-// «Айгерим выбрала 5 подарков»: род — по полю из ссылки; без него —
-// нейтрально.
-const headline = (answer: PickAnswer) => {
-  const gifts = pluralize(answer.picks.length, [
-    "подарок",
-    "подарка",
-    "подарков",
-  ]);
-  const { gender, name } = answer.by;
-  if (gender === "female") return `${name} выбрала ${gifts}`;
-  if (gender === "male") return `${name} выбрал ${gifts}`;
-  return `${name}: выбрано ${gifts}`;
-};
+// «Айгерим: выбран 1 подарок», «…: выбрано 5 подарков» (ux-8 NH05). Пол не
+// собираем (NH02) — «выбрала» не пишем, глагол согласован с числом.
+const headline = (answer: PickAnswer) =>
+  `${answer.by.name}: ${pickedGifts(answer.picks.length)}`;
 
 // Карточка выбора — как у гостя вишлиста (DESIGN.md §8.5), но вместо брони
 // офферы: магазин, цена и «Открыть».

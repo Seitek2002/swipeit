@@ -15,7 +15,7 @@ import {
 } from "@/features/ask-name";
 
 import { usePlan } from "@/entities/plan";
-import { type User, useCreateUser, useFriends, useMe } from "@/entities/user";
+import { type User, useCreateUser, useMe } from "@/entities/user";
 
 import {
   getPlan,
@@ -43,13 +43,6 @@ import {
   buttonClassName,
   toast,
 } from "@/shared/ui";
-
-// Подпись под «Вступить» в remote (auto-tasks-ux-7 OR04): вступление в
-// план делает другом организатора (BACKEND §4.3), а друзья видят вишлисты
-// с желаниями. Уже друзья — подписи нет. Имя — в именительном, без
-// склонения.
-const friendshipNote = (owner?: string) =>
-  `${owner ? `Ты и ${owner}` : "Ты и организатор"} станете друзьями в SwipeIt: друзья видят твои вишлисты с желаниями`;
 
 // План по ссылке не найден. В local он живёт в браузере, где его создали
 // (TECH_SPEC §8): на другом устройстве id не найдётся — объясняем и
@@ -154,7 +147,6 @@ const JoinContent = () => {
   });
   const view = plan.data;
   const me = useMe();
-  const friends = useFriends();
   const isMember = Boolean(
     view && meId && view.plan.participantIds.includes(meId),
   );
@@ -263,17 +255,9 @@ const JoinContent = () => {
   );
   const closed =
     view.plan.status === "results" || view.plan.status === "decided";
-  // Дружба при вступлении — только на сервере; в демо все и так друзья.
-  const friendWarning =
-    mode === "remote" &&
-    !closed &&
-    owner !== undefined &&
-    owner.id !== meId &&
-    // Без профиля друзей нет; с профилем — ждём список, чтобы не мигать.
-    (!meId ||
-      (friends.isSuccess &&
-        !friends.data.some((entry) => entry.user.id === owner.id)));
 
+  // Подписи о дружбе нет (auto-tasks-ux-8 OS05): вступление в план, как и в
+  // Санту (OR04), другом организатора не делает.
   return (
     <div className="flex h-full flex-col">
       {requireName.sheet}
@@ -344,17 +328,6 @@ const JoinContent = () => {
             {createUser.isError && (
               <p role="alert" className="text-caption text-rose text-center">
                 Не получилось. Проверь связь и попробуй ещё раз
-              </p>
-            )}
-            {friendWarning && (
-              <p className="text-caption text-rose text-center">
-                {friendshipNote(owner.name)}.{" "}
-                <Link
-                  href={ROUTES.PRIVACY}
-                  className="relative underline underline-offset-2 before:absolute before:-inset-x-1 before:-inset-y-3 before:content-['']"
-                >
-                  Что SwipeIt хранит
-                </Link>
               </p>
             )}
             {namesake && <NamesakeNote name={namesake.name} place="plan" />}

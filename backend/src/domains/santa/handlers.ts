@@ -418,6 +418,8 @@ const wardOf = async (
   ];
   return {
     ...profileOf(ward),
+    // Кому подарок (auto-tasks-ux-8 OS02) — для идей; только его Санте.
+    audience: genderOf(ward) ?? "all",
     ...(occasion ? { occasion } : {}),
     ...(meta.message ? { message: meta.message } : {}),
     // Уже выбранное друзьями — вниз (X02).
@@ -717,6 +719,9 @@ export const createSantaGame: ServerHandler = async (ctx, { body }) => {
   await checkExclusionsPossible(ctx.tx, game);
   await insertGame(ctx.tx, game, ctx.clock.now());
   await reachStep(ctx.tx, owner.id, "santa_created", ctx.clock.now());
+  // Организатор вступил сразу — и в воронке тоже (metrics-3 M23): иначе
+  // «вступили → 3+ желания» считал его в числителе, но не в знаменателе.
+  await reachStep(ctx.tx, owner.id, "santa_joined", ctx.clock.now());
   // Вишлист собран до игры — шаг santa_member_wishlist сразу (metrics-2 M16).
   await checkSantaMemberWishlist(ctx.tx, owner.id, ctx.clock.now());
   changed(ctx, game);

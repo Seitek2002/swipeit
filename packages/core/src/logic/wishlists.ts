@@ -488,6 +488,15 @@ export const showListName = (list: Pick<Wishlist, "isDefault" | "name">) =>
       list.name === LEGACY_DEFAULT_WISHLIST_NAME)
   );
 
+// Чужой вишлист в ряду чипов (ux-8 WM01): непереименованный «Мои желания»
+// на чужом экране читается как свои желания смотрящего — там он «Все
+// желания». Переименованный и остальные — своим названием.
+export const OTHERS_DEFAULT_LIST_NAME = "Все желания";
+
+export const listNameForOthers = (
+  list: Pick<Wishlist, "isDefault" | "name">,
+): string => (showListName(list) ? list.name : OTHERS_DEFAULT_LIST_NAME);
+
 // Название для гостя или undefined (ExternalWishlist.meta.listName, «l»
 // ссылки-снимка).
 export const guestListName = (

@@ -17,3 +17,12 @@ export const pluralize = (
   count: number,
   forms: readonly [one: string, few: string, many: string],
 ): string => `${count} ${plural(count, forms)}`;
+
+// «выбран 1 подарок», «выбрано 2 подарка», «выбрано 5 подарков» (ux-8 NH05):
+// глагол согласован с числом. «Айгуль выбрала» не пишем — пол неизвестен.
+export const pickedGifts = (count: number): string =>
+  `${plural(count, ["выбран", "выбрано", "выбрано"])} ${pluralize(count, [
+    "подарок",
+    "подарка",
+    "подарков",
+  ])}`;

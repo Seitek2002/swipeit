@@ -15,6 +15,7 @@ import {
   planVotes,
   productSwipes,
   reservations,
+  santaInviteOpens,
   sessions,
   shareLinks,
   uploads,
@@ -273,6 +274,8 @@ export const deleteMe: ServerHandler = async (ctx) => {
   await tx
     .delete(wishlistViews)
     .where(or(eq(wishlistViews.viewerId, id), eq(wishlistViews.ownerId, id)));
+  // Какие приглашения в Санту открывал (metrics-3 M22).
+  await tx.delete(santaInviteOpens).where(eq(santaInviteOpens.userId, id));
   // Очередь бота (S10): тексты с названиями игр.
   await tx.delete(notifications).where(eq(notifications.userId, id));
   await tx.delete(identities).where(eq(identities.userId, id));

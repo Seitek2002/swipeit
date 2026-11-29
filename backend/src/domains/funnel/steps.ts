@@ -36,6 +36,10 @@ export const FUNNEL_STEPS = [
   "plan_decided_group",
   // Q02: Санта по человеку; жеребьёвка — по игре.
   "santa_created",
+  // metrics-3 M22: открыл приглашение в игру — с профилем раз на человека;
+  // без профиля — каждый раз, счётчиком дня без id.
+  "santa_invite_opened",
+  "santa_invite_opened_anon",
   "santa_joined",
   "envelope_opened",
   "santa_bought",
@@ -73,8 +77,9 @@ export const FUNNEL_STEPS = [
   "telegram_restored",
   "profile_merged",
   // spec-multi-wishlists §5.5: создал первый свой вишлист; отправил не
-  // «Общий»; «Хочу» из меню карточки в не-главный; первое перемещение или
-  // копия желания. Нужны ли людям несколько вишлистов (§5.4).
+  // главный (до 0017 — «Общий»); «Хочу» из меню карточки в не-главный;
+  // первое перемещение или копия желания. Нужны ли людям несколько
+  // вишлистов (§5.4).
   "wishlist_list_created",
   "wishlist_list_shared",
   "deck_menu_to_list",
@@ -136,6 +141,11 @@ const countDay = (tx: Tx, step: FunnelStep, now: number) =>
       set: { count: sql`${funnelDaily.count} + 1` },
     });
 
+// Событие без человека и без профиля (metrics-3 M22: открыли приглашение
+// без профиля): +1 к счётчику дня. Запросы репетиции сюда не доходят.
+export const countAnonymous = (tx: Tx, step: FunnelStep, now: number) =>
+  countDay(tx, step, now);
+
 // Свой профиль команды (Q03).
 const isInternal = async (tx: Tx, userId: string) => {
   const [row] = await tx
@@ -183,9 +193,9 @@ export const reachPlanStep = async (
 
 // Участник игры Санты дошёл до трёх активных желаний (R06) — в вишлисте,
 // который видит его Санта в этой игре (spec-multi-wishlists §2.9, §5.5):
-// santa_members.wishlist_id, пусто — «Общий». Строка без wishlist_id — тоже
-// в «Общем». Зовут после того, как желание добавлено, и после смены
-// вишлиста в игре.
+// santa_members.wishlist_id, пусто — главный (до 0017 — «Общий»). Строка
+// без wishlist_id — тоже в главном. Зовут после того, как желание
+// добавлено, и после смены вишлиста в игре.
 export const checkSantaMemberWishlist = async (
   tx: Tx,
   userId: string,

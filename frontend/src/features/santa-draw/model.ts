@@ -1,4 +1,8 @@
-import { type SantaMember, memberWishlistStatus } from "@/entities/santa-game";
+import {
+  type SantaMember,
+  drawAtText,
+  memberWishlistStatus,
+} from "@/entities/santa-game";
 
 import { sameName } from "@/shared/lib/format";
 
@@ -97,19 +101,44 @@ export const wishlistsLine = ({ none, few }: WishlistGaps): string => {
     .join(" ");
 };
 
+export type EarlyDraw = {
+  drawAt: string;
+  // Сколько уже вступило.
+  joined: number;
+  // Сколько позванных ещё не вступило.
+  waiting: number;
+};
+
+// Начало подтверждения, если жеребьёвка «По дате» ещё впереди (auto-tasks-ux-8
+// OS01): провести раньше — значит закрыть игру для тех, кто не успел.
+// Называем дату и сколько позванных ещё не вступило.
+export const earlyDrawLine = ({ drawAt, joined, waiting }: EarlyDraw) =>
+  [
+    `Жеребьёвка назначена на ${drawAtText(drawAt)}.`,
+    "Если провести сейчас, кто не успел вступить, уже не вступит.",
+    `Сейчас в игре: ${joined}.`,
+    waiting > 0 && `Позвали, но ещё не вступили: ${waiting}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
 // Текст ConfirmDialog «Провести жеребьёвку?»: пары потом не поменять, кто
 // без вишлиста или с малым в бюджете (Z03), какие исключения учтём (Y04) и
-// — при тёзках — та же строка, что над кнопкой.
+// — при тёзках — та же строка, что над кнопкой. Раньше назначенной даты
+// (OS01) — сначала про дату и тех, кто не успел.
 export const drawConfirmText = ({
   wishlists,
   namesakes,
   exclusions,
+  early,
 }: {
+  early?: EarlyDraw;
   exclusions: ReadonlyArray<readonly [string, string]>;
   namesakes: null | string;
   wishlists: WishlistGaps;
 }): string =>
   [
+    early && earlyDrawLine(early),
     "Поменять пары потом нельзя.",
     wishlistsLine(wishlists),
     `${exclusionsLine(exclusions)}.`,

@@ -6,6 +6,7 @@ import {
   deletedWishlistAction,
   deletedWishlistMineText,
   guestNextStep,
+  guestTabTitle,
   isDeletedWishlistError,
 } from "./model";
 
@@ -71,14 +72,13 @@ describe("ссылка удалённого вишлиста (spec-multi-wishlis
     });
   });
 
-  it("имя не просклонять без пола — «Открыть профиль: Эрлан» (NG02)", () => {
-    const erlan = (gender?: "male") =>
+  it("имя на согласную не склоняем — «Открыть профиль: Эрлан» (NG02, NH02)", () => {
+    expect(
       deletedWishlistAction({
-        owner: { name: "Эрлан", userId: "u_erlan", gender },
+        owner: { name: "Эрлан", userId: "u_erlan" },
         friendIds: ["u_erlan"],
-      }).label;
-    expect(erlan()).toBe("Открыть профиль: Эрлан");
-    expect(erlan("male")).toBe("Открыть профиль Эрлана");
+      }).label,
+    ).toBe("Открыть профиль: Эрлан");
   });
 
   it("владелец по ссылке своего удалённого вишлиста — «Открыть мой вишлист» (NG04)", () => {
@@ -109,5 +109,16 @@ describe("ссылка удалённого вишлиста (spec-multi-wishlis
         friendIds: ["u_dana"],
       }),
     ).toEqual(collect);
+  });
+});
+
+describe("вкладка гостя (NH06)", () => {
+  it("имя без падежа по полу, с названием вишлиста — через запятую", () => {
+    expect(guestTabTitle("Тимур")).toBe("Вишлист: Тимур — SwipeIt");
+    expect(guestTabTitle("Дана")).toBe("Вишлист Даны — SwipeIt");
+    expect(guestTabTitle("Тимур", "Новый год")).toBe(
+      "Вишлист: Тимур, «Новый год» — SwipeIt",
+    );
+    expect(guestTabTitle(" ", " ")).toBe("Вишлист — SwipeIt");
   });
 });

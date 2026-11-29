@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { Audience } from "../../config/index";
 import type { PlanParticipant } from "../plans/types";
 import {
   type GuestWishlist,
@@ -212,6 +213,11 @@ export type SantaWardItem = GuestWishlist["items"][number] & {
 
 // Подопечный — только свой, только после жеребьёвки.
 export type SantaWard = PlanParticipant & {
+  // Кому подарок — «для неё / для него / всем» из профиля (auto-tasks-ux-8
+  // OS02): идеи из каталога не предлагают коллеге-мужчине тени. Это не
+  // вкус (BACKEND §4.6) — то же поле, что видят друзья в заголовке
+  // вишлиста. Нет поля — неизвестно, как "all": только подарки для всех.
+  audience?: Audience;
   // Повод и сообщение из его вишлиста — как у гостя.
   message?: string;
   occasion?: Occasion;

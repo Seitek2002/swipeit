@@ -4,6 +4,7 @@ export {
   DEFAULT_WISHLIST_NAME,
   distinctWishCount,
   itemKeyOf,
+  listNameForOthers,
   MAX_WISHLISTS,
   pickSantaWishlist,
   sameWishlistName,

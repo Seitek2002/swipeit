@@ -79,9 +79,10 @@ export const Toaster = () => {
               <span className="text-mandarin-ink flex-none">
                 {ICONS[item.tone]}
               </span>
-              {/* До трёх строк: тост вкуса с двумя интересами и кнопкой
-                  «Поправить» не должен обрываться многоточием (UX-аудит M2). */}
-              <span className="line-clamp-3 min-w-0">
+              {/* До четырёх строк: тост вкуса с двумя интересами и кнопкой
+                  «Поправить» (UX-аудит M2) и тост удаления вишлиста с длинным
+                  названием игры и «Поменять» (WM02) не обрываются. */}
+              <span className="line-clamp-4 min-w-0">
                 {text}
                 {code && (
                   <>

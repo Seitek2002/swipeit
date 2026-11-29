@@ -15,6 +15,7 @@ import {
 
 import { extendPlan, isApiError, planKeys } from "@/shared/api";
 import { ROUTES } from "@/shared/config";
+import { clock } from "@/shared/lib/clock";
 import {
   canNativeShare,
   copyText,
@@ -25,6 +26,7 @@ import {
 import { Button, EmptyState, buttonClassName, toast } from "@/shared/ui";
 
 import {
+  extendLabel,
   extendRequestCopy,
   extendRequestText,
   laggingOf,
@@ -35,7 +37,7 @@ type Props = { meId: string; view: PlanView };
 
 // Итоги «До даты», когда дата пришла, а долистал меньше двоих (auto-tasks-
 // ux-5 Y02): не «Совпадений нет», а «время вышло». Организатор продлевает
-// план на сутки или напоминает отстающим — «Напомнить» тоже продлевает:
+// план до ближайших 20:00 (OS08) или напоминает отстающим — «Напомнить» тоже продлевает:
 // по ссылке в закрытый план уже не долистать.
 export const TimedOut = ({ view, meId }: Props) => {
   const queryClient = useQueryClient();
@@ -132,7 +134,7 @@ export const TimedOut = ({ view, meId }: Props) => {
                 disabled={extend.isPending}
                 onClick={() => extend.mutate(false)}
               >
-                Продлить на сутки
+                {extendLabel(clock.now())}
               </Button>
               {lagging.length > 0 && (
                 <Button

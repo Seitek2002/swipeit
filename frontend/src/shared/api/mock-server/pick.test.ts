@@ -200,7 +200,7 @@ describe("ссылка-ответ", () => {
     const encoded = url.slice("/pick/answer/?d=".length);
     expect(decodePickAnswer(encoded)).toMatchObject({
       requestId: request.id,
-      by: { name: "Айжан", gender: "female" },
+      by: { name: "Айжан" },
       picks: [
         { productId: "p_0008" },
         { productId: "p_0023", priority: "top" },
@@ -224,8 +224,8 @@ describe("ссылка-ответ", () => {
     expect(again.answer.answeredAt).toBe(imported.answer.answeredAt);
   });
 
-  it("пустой выбор — ошибка, пол «всем» не передаётся", async () => {
-    const friend = await newFriend("all");
+  it("пустой выбор — ошибка, пол не передаётся (NH02)", async () => {
+    const friend = await newFriend("male");
     await expect(
       call("POST", "/pick-requests/pk_x/answer", friend.id),
     ).rejects.toMatchObject({ code: "VALIDATION" });

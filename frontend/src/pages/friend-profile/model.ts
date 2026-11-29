@@ -1,6 +1,11 @@
-import type { FriendWishlistsResponse } from "@/entities/wishlist";
+import type {
+  FriendWishlistSummary,
+  FriendWishlistsResponse,
+} from "@/entities/wishlist";
 
+import { listNameForOthers } from "@/shared/api";
 import { ROUTES } from "@/shared/config";
+import { pluralize } from "@/shared/lib/format";
 
 // Ряд вишлистов в профиле друга (spec-multi-wishlists §2.10, §4.9). Чистые
 // правила — для тестов.
@@ -45,3 +50,16 @@ export const friendListHref = (
   listId === openId
     ? ROUTES.FRIEND_PROFILE(friendId)
     : `${ROUTES.FRIEND_PROFILE(friendId)}&list=${encodeURIComponent(listId)}`;
+
+// Чип вишлиста друга (ux-8 WM01): непереименованный «Мои желания» у друга —
+// «Все желания», иначе на чужом экране он читается как свой. aria-label —
+// то же название и число желаний.
+export const friendChipOf = (
+  list: Pick<FriendWishlistSummary, "activeCount" | "isDefault" | "name">,
+): { label: string; name: string } => {
+  const name = listNameForOthers(list);
+  return {
+    name,
+    label: `${name}, ${pluralize(list.activeCount, ["желание", "желания", "желаний"])}`,
+  };
+};

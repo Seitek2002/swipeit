@@ -40,7 +40,10 @@ export { drawIsDue, santaTabDot } from "./tab-dot";
 export {
   ALL_IN,
   ALL_IN_WAIT,
+  canDrawEarly,
+  drawAtText,
   drawLabel,
+  drawScheduledAhead,
   gatheringIssue,
   gatheringStatus,
   needsMoreMembers,
@@ -51,6 +54,7 @@ export {
   type SantaWardItem,
   santaInviteText,
   santaJoinDeadline,
+  santaMainAction,
   santaTerms,
 } from "./model";
 export { ExclusionList } from "./ui/ExclusionList";

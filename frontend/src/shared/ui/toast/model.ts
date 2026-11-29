@@ -29,9 +29,10 @@ type ToastOptions = {
 };
 
 // DESIGN.md §7 Toast: 2.5 секунды. С кнопкой «Отменить» — подольше, чтобы
-// успеть нажать.
+// успеть дочитать и нажать: 7 с (auto-tasks-ux-8 OS09 — за 5 с тост о
+// вишлисте Санты исчезал, пока его дочитывали).
 const DEFAULT_DURATION = 2500;
-const ACTION_DURATION = 5000;
+const ACTION_DURATION = 7000;
 // Ошибка с кодом (S08) — чтобы успеть нажать на код и скопировать его.
 const ERROR_CODE_DURATION = 6000;
 

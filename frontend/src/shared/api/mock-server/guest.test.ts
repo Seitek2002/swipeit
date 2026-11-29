@@ -161,16 +161,13 @@ describe("ссылка на вишлист", () => {
     );
   });
 
-  it("пол владельца едет в ссылке, только если выбран (NG02)", async () => {
+  it("пол владельца в ссылку не попадает (NH02): «для неё» — фильтр ленты", async () => {
     const userId = await demo();
-    await call("PATCH", "/me", userId, { audience: "all" });
-    const neutral = decodeWishlist(dParam((await share(userId)).url));
-    expect(neutral?.owner.gender).toBeUndefined();
     await call("PATCH", "/me", userId, { audience: "female" });
     const code = dParam((await share(userId)).url) ?? "";
-    expect(decodeWishlist(code)?.owner.gender).toBe("female");
-    // И в снимке у гостя — для заголовка «Вишлист …».
-    expect((await importCode(code)).owner.gender).toBe("female");
+    expect(decodeWishlist(code)?.owner).not.toHaveProperty("gender");
+    // И в снимке у гостя — заголовок без падежа по полу.
+    expect((await importCode(code)).owner.gender).toBeUndefined();
   });
 
   it("«Очень хочу» идут первыми", async () => {

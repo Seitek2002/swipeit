@@ -43,7 +43,7 @@ import {
   plans,
   uploads,
 } from "../../db/schema";
-import { areFriends, makeFriends } from "../friends/handlers";
+import { areFriends } from "../friends/handlers";
 import { reachPlanStep, reachStep } from "../funnel/steps";
 import { notifyPlanResults } from "../notifications/events";
 import { readMe, readUser, type UserRow } from "../users/queries";
@@ -302,8 +302,10 @@ export const createPlan: ServerHandler = async (ctx, { body }) => {
   );
 };
 
-// POST /plans/:id/join — вступить по ссылке-приглашению; вступивший —
-// друг организатору (§4.3). Повтор ничего не меняет.
+// POST /plans/:id/join — вступить по ссылке-приглашению. Повтор ничего не
+// меняет. Дружбы не создаёт (auto-tasks-ux-8 OS05, как Санта в OR04): один
+// HR с «Корпоративом» по ссылке в общий чат иначе видел бы вишлисты всех
+// 30 сотрудников. Друг друга в плане видно и так — соучастники (§4.4).
 export const joinPlan: ServerHandler = async (ctx, { params }) => {
   // Сначала — есть ли план: на битую ссылку имя спрашивать незачем.
   await loadPlan(ctx.tx, params.id ?? "", { lock: false });
@@ -321,7 +323,6 @@ export const joinPlan: ServerHandler = async (ctx, { params }) => {
     return true;
   });
   if (joined) {
-    await makeFriends(ctx.tx, plan.ownerId, me.id, "plan", ctx.clock);
     await reachStep(ctx.tx, me.id, "plan_joined", ctx.clock.now());
     changed(ctx, plan);
   }
@@ -648,8 +649,9 @@ export const closePlan: ServerHandler = async (ctx, { params }) => {
   return viewOf(ctx.tx, plan, source);
 };
 
-// POST /plans/:id/extend — «Продлить на сутки» (Y02): как в моке. Дата
-// закрыла план — новая через сутки, план снова в колоде. Повтор, пока дата
+// POST /plans/:id/extend — «Продлить» (Y02): как в моке. Дата закрыла план
+// — новая до ближайших 20:00 по Бишкеку не раньше чем через 12 ч (OS08),
+// план снова в колоде. Повтор, пока дата
 // впереди, ничего не меняет.
 export const extendPlan: ServerHandler = async (ctx, { params }) => {
   const me = await readMe(ctx);

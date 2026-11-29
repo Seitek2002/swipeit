@@ -120,10 +120,11 @@ export const insertGame = async (tx: Tx, game: StoredGame, now: number) => {
       wishlistId: chosenListIdOf(game, userId),
     });
   }
+  // Позваны кнопкой (metrics-3 M22): invited_at остаётся и после вступления.
   for (const userId of game.invitedIds) {
     await tx
       .insert(santaMembers)
-      .values({ gameId: game.id, userId, state: "invited" });
+      .values({ gameId: game.id, userId, state: "invited", invitedAt: at });
   }
 };
 
@@ -165,7 +166,7 @@ export const saveGame = async (
     if (before.invitedIds.includes(userId)) continue;
     await tx
       .insert(santaMembers)
-      .values({ gameId: after.id, userId, state: "invited" })
+      .values({ gameId: after.id, userId, state: "invited", invitedAt: at })
       .onConflictDoNothing();
   }
   // Позванный, который так и не вступил до жеребьёвки, выбывает; вышел

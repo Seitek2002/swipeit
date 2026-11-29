@@ -120,7 +120,6 @@ const ProfileContent = ({
     );
   }
 
-  const audience = user.data.audience;
   return (
     <>
       <GuestWishlistView
@@ -129,7 +128,6 @@ const ProfileContent = ({
         key={data.list?.id ?? "default"}
         wishlist={data}
         ownerId={user.data.id}
-        ownerGender={audience === "all" ? undefined : audience}
         titleAs="h2"
         headerAction={
           <>

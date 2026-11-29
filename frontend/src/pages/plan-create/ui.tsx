@@ -162,8 +162,9 @@ const StepPeople = ({
   selected: string[];
 }) => {
   const friends = useFriends();
-  // На сервере друзья появляются, только когда открыли твою ссылку или
-  // вступили в твою игру (BACKEND.md §4.3), — у нового профиля список пуст.
+  // На сервере друзья появляются, только когда открыли твою ссылку на
+  // вишлист (BACKEND.md §4.3; план и Санта не дружат — OS05, OR04), — у
+  // нового профиля список пуст.
   const noFriends = friends.isSuccess && friends.data.length === 0;
   return (
     <div className="flex flex-col gap-6">

@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import type { ServerCatalog } from "../../catalog/load";
 import type { Database } from "../../db/client";
 import { NOTIFICATION_KINDS } from "../../db/schema";
+import { botKindLabel, botReason } from "./bot-labels";
 
 // Раздел «Сейчас» отчёта живого прогона (auto-tasks-pm-3 R02): что
 // происходит в играх и планах прямо сейчас. Только числа — ни названий, ни
@@ -25,8 +26,11 @@ export type LiveSantaGathering = {
   // Могут получать бота: вошли через Telegram, есть chat_id, не выключили,
   // не заблокировали (M09).
   botReachable: number;
+  // Позвал кнопкой из «Друзей» и из них вступили (metrics-3 M22). После
+  // OR04 почти всегда 0 — тогда строки нет: «0 позваны и не вступили»
+  // читалось как «все дошли».
+  button: { invited: number; joined: number };
   enoughInBudget: number;
-  invitedPending: number;
   members: number;
   withWishlist: number;
 };
@@ -45,7 +49,7 @@ export type LiveBotKind = {
   // Ещё попробуем: в очереди или повтор после ошибки.
   pending: number;
   // Почему не ушло (blocked, no_chat, disabled, http_*…) — у ждущих
-  // повтора и у брошенных.
+  // повтора и у брошенных. В тексте — по-русски (botReason).
   reasons: Record<string, number>;
   sent: number;
 };
@@ -56,7 +60,7 @@ export type LiveMultiWishlists =
   | {
       enabled: true;
       // Вступившие в показанных играх Санты и из них — с выбранным не
-      // «Общим».
+      // главным вишлистом.
       santaMembers: number;
       santaNotDefault: number;
       twoOrMore: number;
@@ -126,6 +130,7 @@ export const readLive = async (
   const members = (
     await db.execute<{
       bought: boolean;
+      by_button: boolean;
       game_id: string;
       opened: boolean;
       state: string;
@@ -133,7 +138,8 @@ export const readLive = async (
       wishlist_id: null | string;
     }>(sql`
       select game_id, user_id, state, opened_at is not null as opened,
-        bought_at is not null as bought, wishlist_id
+        bought_at is not null as bought, wishlist_id,
+        invited_at is not null as by_button
       from santa_members
       where game_id in (
         select id from santa_games where exchange_date >= ${today}
@@ -173,8 +179,8 @@ export const readLive = async (
               and i.owner_id in (${idList(people)})
           `)
         ).rows;
-  // «Общий» каждого — туда смотрит Санта, если вишлист не выбран или удалён
-  // (L07): готовность считаем по тому же вишлисту, что письмо и снимок.
+  // Главный вишлист каждого (до 0017 — «Общий») — туда смотрит Санта, если
+  // вишлист не выбран или удалён (L07): готовность считаем по тому же вишлисту, что письмо и снимок.
   const defaultListOf = new Map(
     people.length === 0
       ? []
@@ -230,7 +236,7 @@ export const readLive = async (
   const santaDrawn: LiveSantaDrawn[] = [];
   let hiddenSanta = 0;
   let drawFailed = 0;
-  // Вступившие в показанных играх и с выбранным не «Общим» (M18).
+  // Вступившие в показанных играх и с выбранным не главным (M18).
   let santaMembers = 0;
   let santaNotDefault = 0;
   for (const game of games) {
@@ -257,7 +263,10 @@ export const readLive = async (
       santaGathering.push({
         botReachable,
         members: joined.length,
-        invitedPending: mine.length - joined.length,
+        button: {
+          invited: mine.filter((member) => member.by_button).length,
+          joined: joined.filter((member) => member.by_button).length,
+        },
         withWishlist: joined.filter(
           (member) => wishesOfMember(member).length > 0,
         ).length,
@@ -346,7 +355,7 @@ export const readLive = async (
 };
 
 // Люди с 2+ непустыми вишлистами (M18): активное желание без вишлиста —
-// в «Общем». Только число.
+// в главном. Только число.
 const countTwoOrMoreLists = async (db: Database, includeInternal: boolean) => {
   const { rows } = await db.execute<{ n: number }>(sql`
     select count(*)::int as n from (
@@ -414,16 +423,6 @@ const readBotKinds = async (
   );
 };
 
-// Виды сообщений бота — по-русски, для владельца.
-const BOT_KIND_LABELS: Record<string, string> = {
-  santa_drawn: "Санта: жеребьёвка прошла",
-  santa_new_letter: "Санта: новое письмо",
-  santa_draw_failed: "Санта: жеребьёвка по дате не прошла",
-  santa_draw_tomorrow: "Санта: завтра жеребьёвка",
-  santa_exchange_soon: "Санта: скоро обмен",
-  plan_results: "План: итоги готовы",
-};
-
 export const formatBot = (bot: LiveReport["bot"]): string[] => {
   const lines = ["Бот в Telegram (сообщения за 14 дней):"];
   if (bot.enabled === false) {
@@ -431,10 +430,11 @@ export const formatBot = (bot: LiveReport["bot"]): string[] => {
   }
   if (bot.kinds.length === 0) lines.push("  —");
   for (const kind of bot.kinds) {
+    // Причины — теми же словами, что в отчёте пилота (metrics-3 M27).
     const reasons = Object.entries(kind.reasons)
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([reason, n]) => `${reason} ${n}`);
-    const label = BOT_KIND_LABELS[kind.kind] ?? "другое";
+      .map(([reason, n]) => `${botReason(reason)} ${n}`);
+    const label = botKindLabel(kind.kind);
     lines.push(
       `  ${label}: ушло ${kind.sent}, ждёт ${kind.pending}, не дошло ${kind.gaveUp}${reasons.length > 0 ? `; причины: ${reasons.join(", ")}` : ""}`,
     );
@@ -456,7 +456,7 @@ export const formatLive = (live: LiveReport): string => {
   if (live.santaGathering.length === 0) lines.push("  —");
   live.santaGathering.forEach((game, index) => {
     lines.push(
-      `  игра ${index + 1}: ${game.members} ${plural(game.members, ["участник", "участника", "участников"])}, ${game.invitedPending} позваны и не вступили, с вишлистом ${game.withWishlist}, из них ${ENOUGH_WISHES}+ желания в бюджете — ${game.enoughInBudget}; могут получать бота: ${game.botReachable} из ${game.members}`,
+      `  игра ${index + 1}: ${game.members} ${plural(game.members, ["участник", "участника", "участников"])}, ${game.button.invited > 0 ? `позвали кнопкой ${game.button.invited}, из них вступили ${game.button.joined}, ` : ""}с вишлистом ${game.withWishlist}, из них ${ENOUGH_WISHES}+ желания в бюджете — ${game.enoughInBudget}; могут получать бота: ${game.botReachable} из ${game.members}`,
     );
   });
   lines.push("Санта после жеребьёвки:");
@@ -476,7 +476,7 @@ export const formatLive = (live: LiveReport): string => {
     lines.push("Несколько вишлистов: выключено на сервере");
   } else if (multi) {
     lines.push(
-      `Несколько вишлистов: людей с 2+ непустыми вишлистами: ${multi.twoOrMore}; в играх Санты выбран не «Общий»: ${multi.santaNotDefault} из ${multi.santaMembers} участников`,
+      `Несколько вишлистов: людей с 2+ непустыми вишлистами: ${multi.twoOrMore}; в играх Санты выбран не главный вишлист: ${multi.santaNotDefault} из ${multi.santaMembers} участников`,
     );
   }
   lines.push("", ...formatBot(live.bot));

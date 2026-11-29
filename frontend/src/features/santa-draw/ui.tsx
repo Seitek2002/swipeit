@@ -28,10 +28,15 @@ export const SantaDrawButton = ({
   meId,
   onAddExclusion,
   beforeDraw,
+  early = false,
 }: {
   // Перед жеребьёвкой: «Убрать» с «Отменить» ещё ждёт (auto-tasks-ux-7
   // OR06) — сначала дослать его, иначе убранный попал бы в пары.
   beforeDraw?: () => Promise<void>;
+  // Игра «По дате» до даты (auto-tasks-ux-8 OS01): главная кнопка —
+  // «Позвать друзей», а эта — текстовая «Провести жеребьёвку раньше» с
+  // подтверждением, где названы дата и кто ещё не вступил.
+  early?: boolean;
   meId: string;
   onAddExclusion: () => void;
   view: SantaView;
@@ -47,6 +52,14 @@ export const SantaDrawButton = ({
   const pairs = pairsAmong(view.game.exclusions, people);
   const exclusions = pairs.map(([a, b]) => [nameOf(a), nameOf(b)] as const);
   // Добавить можно из всех в игре, не только вступивших (как в секции).
+  const earlyDraw =
+    early && view.game.drawAt
+      ? {
+          drawAt: view.game.drawAt,
+          joined: joined.length,
+          waiting: view.members.length - joined.length,
+        }
+      : undefined;
   const canAdd =
     pairs.length === 0 &&
     canAddPair(view.members, pairsAmong(view.game.exclusions, view.members));
@@ -77,24 +90,26 @@ export const SantaDrawButton = ({
     <>
       {namesakes && <p className="text-caption text-rose">{namesakes}</p>}
       <Button
-        size="lg"
+        size={earlyDraw ? "md" : "lg"}
+        variant={earlyDraw ? "ghost" : "primary"}
         disabled={Boolean(view.drawIssue)}
         onClick={() => setOpen(true)}
       >
-        Провести жеребьёвку
+        {earlyDraw ? "Провести жеребьёвку раньше" : "Провести жеребьёвку"}
       </Button>
       <ConfirmDialog
         open={open}
         onClose={() => setOpen(false)}
         onConfirm={() => draw.mutate()}
         isLoading={draw.isPending}
-        title="Провести жеребьёвку?"
+        title={earlyDraw ? "Провести раньше даты?" : "Провести жеребьёвку?"}
         description={drawConfirmText({
           wishlists,
           namesakes,
           exclusions,
+          early: earlyDraw,
         })}
-        confirmLabel="Провести"
+        confirmLabel={earlyDraw ? "Провести сейчас" : "Провести"}
         extraAction={
           canAdd
             ? {

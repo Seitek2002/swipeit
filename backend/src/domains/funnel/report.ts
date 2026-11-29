@@ -49,7 +49,16 @@ export const STEP_LABELS: Record<
     unit: "планов",
   },
   santa_created: { label: "создали игру", unit: "чел." },
-  santa_joined: { label: "вступили в игру", unit: "чел." },
+  santa_invite_opened: {
+    label: "открыли приглашение в игру",
+    unit: "чел.",
+  },
+  santa_invite_opened_anon: {
+    label: "приглашение в игру открыли без профиля",
+    unit: "раз",
+  },
+  // metrics-3 M23: и организатор — он вступает, создав игру.
+  santa_joined: { label: "в игре (с организатором)", unit: "чел." },
   santa_member_wishlist: {
     label: "в выбранном вишлисте 3+ желания",
     unit: "чел.",
@@ -79,7 +88,7 @@ export const STEP_LABELS: Record<
   telegram_restored: { label: "вернули профиль (Telegram)", unit: "чел." },
   profile_merged: { label: "пустой дубль при входе", unit: "чел." },
   wishlist_list_created: { label: "создали свой вишлист", unit: "чел." },
-  wishlist_list_shared: { label: "отправили не «Общий»", unit: "чел." },
+  wishlist_list_shared: { label: "отправили не главный", unit: "чел." },
   deck_menu_to_list: { label: "из меню карточки в другой", unit: "чел." },
   wishlist_item_moved: { label: "перенесли или скопировали", unit: "чел." },
   first_swipe_feed: { label: "первый свайп из ленты", unit: "чел." },
@@ -154,6 +163,8 @@ export const FUNNEL_SECTIONS: ReadonlyArray<{
     title: "Санта",
     steps: [
       "santa_created",
+      "santa_invite_opened",
+      "santa_invite_opened_anon",
       "santa_joined",
       "santa_member_wishlist",
       "envelope_opened",
@@ -204,7 +215,7 @@ export const FUNNEL_CONVERSIONS: [from: FunnelStep, to: FunnelStep][] = [
   ["wishlist_shared", "share_channel_copy"],
   ["wishlist_shared", "share_channel_qr"],
   // spec-multi-wishlists §5.4: создал свой вишлист → отправил его; из
-  // отправивших — сколько отправили не «Общий».
+  // отправивших — сколько отправили не главный.
   ["wishlist_list_created", "wishlist_list_shared"],
   ["wishlist_shared", "wishlist_list_shared"],
   // Гость: открыл → забронировал; открыл → свайпнул → отправил свой (петля).
@@ -216,7 +227,8 @@ export const FUNNEL_CONVERSIONS: [from: FunnelStep, to: FunnelStep][] = [
   ["pick_opened", "pick_answered"],
   ["plan_created", "plan_decided"],
   ["plan_started_group", "plan_decided_group"],
-  // R06: участники Санты собирают вишлист для своего Санты.
+  // R06: участники Санты собирают вишлист для своего Санты. Организатор —
+  // в обоих шагах (metrics-3 M23).
   ["santa_joined", "santa_member_wishlist"],
   ["envelope_opened", "ward_empty"],
   ["envelope_opened", "santa_bought"],
@@ -391,12 +403,13 @@ export const readCompaniesFrom = async (
   return countCompanies([...groups.values()]);
 };
 
-// Доля для владельца. Больше 100% бывает, когда шаг B пришёл от людей, чей
-// шаг A был до начала периода (M07 п. 4).
+// Доля для владельца. Больше 100% — шаг B у людей, чей шаг A был до начала
+// периода (M07 п. 4) или которых до шага A не довели (metrics-3 M23): не
+// обещаем «разные дни», пока это не доказано.
 export const percent = (part: number, whole: number) => {
   if (whole === 0) return "—";
   if (part > whole)
-    return "> 100% — шаги из разных дней, смотри больший период";
+    return "> 100% — у части дошедших первый шаг раньше периода или его нет";
   return `${Math.round((part / whole) * 100)}%`;
 };
 

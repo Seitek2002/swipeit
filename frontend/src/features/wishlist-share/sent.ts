@@ -34,6 +34,21 @@ export const rememberSent = ({ items, wishlist }: Sent) => {
   }
 };
 
+// Отправляли ли этот вишлист с этого устройства (ux-8 WM05): диалог
+// удаления говорит о ссылке, только если она есть. Нет вишлиста — нет.
+export const useWasSent = (
+  list: null | Pick<Wishlist, "id" | "isDefault"> | undefined,
+): boolean => {
+  const userId = useSessionStore((state) => state.activeUserId);
+  return useWishlistSentStore((state) =>
+    Boolean(
+      userId &&
+      list &&
+      sentSignatureOf(state.byUser, userId, list) !== undefined,
+    ),
+  );
+};
+
 // Как показать напоминание о своей дате над этим вишлистом (G06). Пока
 // вишлист не пришёл — как раньше.
 export const useSentReminder = (data: Sent | undefined): SentReminder => {

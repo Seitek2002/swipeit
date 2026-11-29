@@ -79,7 +79,7 @@ describe("ссылка-фильтр и ответ короткими ссылк�
     expect(forSender.kind).toBe("pick_answer");
     expect(forSender.answer).toMatchObject({
       requestId: created.request.id,
-      by: { name: "Айгерим", gender: "female", userId: friend.id },
+      by: { name: "Айгерим", userId: friend.id },
       picks: [{ productId: "p_0008", priority: "normal" }],
     });
     expect(forSender.request?.id).toBe(created.request.id);

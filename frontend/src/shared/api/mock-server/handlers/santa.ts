@@ -327,6 +327,8 @@ const wardOf = (
     .sort((a, b) => Number(Boolean(a.reserved)) - Number(Boolean(b.reserved)));
   return {
     ...profileOf(ward),
+    // Кому подарок (OS02) — для идей из каталога; только его Санте.
+    audience: ward.audience,
     // Даты подопечного личные: Санте — только дата и готовый повод.
     // Как у гостя по ссылке: ближайшее наступление, а не сохранённая дата.
     occasion: occasionForOthersFrom(

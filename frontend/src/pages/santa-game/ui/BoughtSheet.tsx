@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
@@ -19,7 +19,95 @@ import {
   boughtStateOf,
   boughtToast,
   currentBought,
+  needsDeferredBought,
 } from "../model/bought";
+import { REMOVE_UNDO_MS } from "../model/member-actions";
+
+const onSaveError = (error: Error) =>
+  toast(isApiError(error) ? error.message : "Не получилось сохранить", {
+    tone: "error",
+  });
+
+// Смена покупки, которую сервер не сможет отменить (auto-tasks-ux-8 OS06):
+// прежняя покупка не из вишлиста, выбранного подопечным сейчас. Экран
+// меняется сразу (withPendingBought), а запрос уходит через 7 с — пока его
+// нет, «Отменить» просто ничего не шлёт. Ушёл с экрана или свернул вкладку
+// — запрос уходит сразу, как у «Убрать» (OR06).
+export type PendingBought = {
+  pending: BoughtState | null;
+  start: (state: BoughtState, toastText: string) => void;
+};
+
+export const usePendingBought = (gameId: string): PendingBought => {
+  const queryClient = useQueryClient();
+  const [pending, setPending] = useState<BoughtState | null>(null);
+  const waiting = useRef<{
+    state: BoughtState;
+    timer: ReturnType<typeof setTimeout>;
+  } | null>(null);
+
+  const flush = useCallback(async () => {
+    const current = waiting.current;
+    if (!current) return;
+    clearTimeout(current.timer);
+    waiting.current = null;
+    try {
+      const next = await setSantaBought(
+        gameId,
+        current.state.bought,
+        current.state.itemKey ?? undefined,
+      );
+      queryClient.setQueryData(santaKeys.detail(gameId), next);
+      void queryClient.invalidateQueries({ queryKey: santaKeys.list() });
+    } catch (error) {
+      // Не получилось — покупка на экране прежняя, тост говорит почему.
+      onSaveError(error instanceof Error ? error : new Error(String(error)));
+    } finally {
+      setPending((state) => (state === current.state ? null : state));
+    }
+  }, [gameId, queryClient]);
+
+  const undo = useCallback((state: BoughtState) => {
+    const current = waiting.current;
+    // Время уже вышло — запрос ушёл, возвращать нечего.
+    if (current?.state !== state) return;
+    clearTimeout(current.timer);
+    waiting.current = null;
+    setPending(null);
+    toast("Вернули как было");
+  }, []);
+
+  const start = useCallback(
+    (state: BoughtState, toastText: string) => {
+      void flush();
+      waiting.current = {
+        state,
+        timer: setTimeout(() => void flush(), REMOVE_UNDO_MS),
+      };
+      setPending(state);
+      toast(toastText, {
+        action: { label: "Отменить", onClick: () => undo(state) },
+        duration: REMOVE_UNDO_MS,
+      });
+    },
+    [flush, undo],
+  );
+
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === "hidden") void flush();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", onHide);
+      void flush();
+    };
+  }, [flush]);
+
+  return { pending, start };
+};
 
 // Название желания: товар — из каталога, своё — как подписал владелец.
 const Option = ({
@@ -147,11 +235,14 @@ const BoughtSheet = ({
 
 // Покупка в письме Санты (X02, Y05): «Отметить покупку подарка» или
 // «Подарок куплен» с тихой «Изменить». После выбора — тост «Отмечено: …» с
-// «Отменить» (5 с): возвращает прежнюю отметку и бронь.
+// «Отменить» (7 с): возвращает прежнюю отметку и бронь.
 export const BoughtSection = ({
   view,
   items,
+  deferred,
 }: {
+  // Смена, которую сервер потом не отменит, — через 7 с (OS06).
+  deferred: PendingBought;
   items: readonly SantaWardItem[];
   view: SantaView;
 }) => {
@@ -162,10 +253,7 @@ export const BoughtSection = ({
     queryClient.setQueryData(santaKeys.detail(view.game.id), next);
     void queryClient.invalidateQueries({ queryKey: santaKeys.list() });
   };
-  const fail = (error: Error) =>
-    toast(isApiError(error) ? error.message : "Не получилось сохранить", {
-      tone: "error",
-    });
+  const fail = onSaveError;
   const send = (state: BoughtState) =>
     setSantaBought(view.game.id, state.bought, state.itemKey ?? undefined);
 
@@ -197,17 +285,24 @@ export const BoughtSection = ({
     onError: fail,
   });
 
+  const change = (state: BoughtState, title: null | string) => {
+    const before = boughtStateOf(current);
+    // Прежнюю покупку не из вишлиста сервер не вернёт (OS06) — ждём 7 с.
+    if (needsDeferredBought(items, before)) {
+      setOpen(false);
+      deferred.start(state, boughtToast(state, title));
+      return;
+    }
+    mark.mutate({ before, state, title });
+  };
+
   const pick = (choice: BoughtChoice) => {
     // Тот же выбор — ничего не меняем.
     if (current !== undefined && choice.itemKey === current) {
       setOpen(false);
       return;
     }
-    mark.mutate({
-      before: boughtStateOf(current),
-      state: { bought: true, itemKey: choice.itemKey },
-      title: choice.title,
-    });
+    change({ bought: true, itemKey: choice.itemKey }, choice.title);
   };
 
   return (
@@ -239,13 +334,7 @@ export const BoughtSection = ({
         pending={mark.isPending || undo.isPending}
         onClose={() => setOpen(false)}
         onPick={pick}
-        onUnmark={() =>
-          mark.mutate({
-            before: boughtStateOf(current),
-            state: { bought: false, itemKey: null },
-            title: null,
-          })
-        }
+        onUnmark={() => change({ bought: false, itemKey: null }, null)}
       />
     </>
   );

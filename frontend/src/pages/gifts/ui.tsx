@@ -30,15 +30,17 @@ import { useGiftFiltersStore } from "@/shared/store";
 import { Bow, Screen } from "@/shared/ui";
 
 // После открытия шеринга лента прогресса превращается в маленький бант-кнопку
-// «Отправить» в шапке (DESIGN.md §7 WishRibbon).
+// «Отправить» в шапке (DESIGN.md §7 WishRibbon). Ведёт сразу к отправке
+// главного вишлиста, как «Вишлист готов» (ux-8 NH03).
 const SendWishlistChip = () => (
   <Link
-    href={ROUTES.WISHLIST}
+    href={`${ROUTES.WISHLIST}?share=1`}
+    title="Отправить вишлист"
     className="bg-velvet-2 border-line text-paper rounded-chip relative mr-1 inline-flex h-9 items-center gap-1.5 border pr-3 pl-2 text-[13px] leading-none font-semibold before:absolute before:-inset-x-1 before:-inset-y-1.5 before:content-[''] max-[379px]:px-2.5"
   >
     <Bow className="h-[18px] w-[26px]" />
     {/* На 360px заголовку «Подарки» не хватает места — остаётся бант,
-        а «Отправить» читает только скринридер. */}
+        а «Отправить» читает скринридер (и подсказка title). */}
     <span className="max-[379px]:sr-only">Отправить</span>
   </Link>
 );

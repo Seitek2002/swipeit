@@ -399,6 +399,53 @@ describe.each(CLIENTS)("«Че делать будем?» — %s", (_name, creat
       expect(list.map((item) => item.plan.id)).toEqual([id]);
     });
 
+    it("OS05: вступление по ссылке не делает другом организатора — вишлисты закрыты, план работает", async () => {
+      const { owner, azamat } = await trio();
+      const colleague = await person("Айжан");
+      // У обоих — непустые вишлисты: друзьям такие видны (§2.10).
+      for (const caller of [owner, colleague]) {
+        await api.call(caller, "POST", "/wishlist/items", {
+          title: "Свитер",
+          priceMin: 500,
+        });
+      }
+      const view = await createPlan(owner, { participantIds: [azamat.id] });
+      const id = view.plan.id;
+      await act(colleague, id, "/join");
+      // Не друзья: ни в «Друзьях», ни вишлистов в профиле — в обе стороны.
+      const friendIds = async (caller: Caller) =>
+        (
+          await api.call<Array<{ user: { id: string } }>>(
+            caller,
+            "GET",
+            "/friends",
+          )
+        ).map((entry) => entry.user.id);
+      expect(await friendIds(owner)).not.toContain(colleague.id);
+      expect(await friendIds(colleague)).not.toContain(owner.id);
+      await fails(
+        api.call(owner, "GET", `/users/${colleague.id}/wishlists`),
+        "NOT_FOUND",
+      );
+      await fails(
+        api.call(colleague, "GET", `/users/${owner.id}/wishlists`),
+        "NOT_FOUND",
+      );
+      // Друг до плана — друг и после.
+      expect(await friendIds(owner)).toContain(azamat.id);
+      // План без дружбы: участник с именем, «Готов», старт и свайп.
+      expect(
+        (await getPlan(owner, id)).participants.map((p) => p.name),
+      ).toContain("Айжан");
+      await act(colleague, id, "/ready");
+      const started = await act(owner, id, "/start");
+      expect(started.plan.status).toBe("swiping");
+      const first = started.plan.deck[0];
+      expect(first).toBeTruthy();
+      const swiped = await swipe(colleague, id, first ?? "");
+      expect(swiped.plan.id).toBe(id);
+    });
+
     it("вступить без имени — NAME_REQUIRED; неизвестный план — NOT_FOUND", async () => {
       const owner = await person("Айгерим");
       const view = await createPlan(owner);

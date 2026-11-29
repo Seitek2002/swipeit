@@ -8,9 +8,25 @@ import type { PlanSession } from "../api/plans/types";
 // «совпадение» — это просто его лайки.
 export const MIN_FINISHED_TO_CLOSE = 2;
 
-// «Продлить на сутки» и «Добавить ещё занятий» после даты — новый круг на
-// сутки от «сейчас».
+// «Добавить ещё занятий» после даты — новый круг на сутки от «сейчас».
 export const EXTRA_ROUND_MS = 24 * 3600_000;
+
+// «Продлить» (auto-tasks-ux-8 OS08) — до ближайших 20:00, которые не раньше
+// чем через 12 часов: «до 05:52» в чате выглядело как сбой, а продление в
+// 23:40 на сутки звало долистывать ночью. 20:00 — как у нового плана по
+// умолчанию. Время — местное: у сервера пояс процесса — пояс продукта
+// (applyTimeZone, Asia/Bishkek), у мока — пояс телефона.
+export const EXTEND_HOUR = 20;
+export const EXTEND_MIN_AHEAD_MS = 12 * 3600_000;
+
+export const extendedDeadlineAt = (now: number): number => {
+  const at = new Date(now);
+  at.setHours(EXTEND_HOUR, 0, 0, 0);
+  while (at.getTime() < now + EXTEND_MIN_AHEAD_MS) {
+    at.setDate(at.getDate() + 1);
+  }
+  return at.getTime();
+};
 
 type Members = Pick<PlanSession, "finishedIds" | "participantIds">;
 
@@ -64,15 +80,15 @@ export const extendRefusal = (
   return null;
 };
 
-// «Продлить на сутки»: новая дата, план снова в колоде, итоги — заново по
-// всем. Долиставшие остаются долиставшими: колода та же. Свайп идёт и дата
+// «Продлить»: новая дата (extendedDeadlineAt), план снова в колоде, итоги —
+// заново по всем. Долиставшие остаются долиставшими: колода та же. Свайп идёт и дата
 // впереди — ничего не меняет (двойное нажатие). false — план не изменился.
 export const extendDeadline = (plan: PlanSession, now: number): boolean => {
   if (plan.status === "swiping" && Date.parse(plan.deadline ?? "") > now) {
     return false;
   }
   plan.status = "swiping";
-  plan.deadline = new Date(now + EXTRA_ROUND_MS).toISOString();
+  plan.deadline = new Date(extendedDeadlineAt(now)).toISOString();
   plan.votes = {};
   delete plan.closedEarly;
   delete plan.timedOut;

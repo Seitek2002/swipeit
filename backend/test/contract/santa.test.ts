@@ -1970,6 +1970,45 @@ describe.each(CLIENTS)("Тайный Санта — %s", (_name, create) => {
     }, 120_000);
   });
 
+  // Кому подарок (auto-tasks-ux-8 OS02): ward.audience — «для неё / для
+  // него / всем» подопечного, чтобы идеи в письме не предлагали мужчине
+  // тени. Только Санте этого подопечного: в участниках, карточке списка и
+  // у чужих поля нет.
+  describe("кому подарок (OS02)", () => {
+    it("ward.audience — у Санты этого подопечного, больше нигде", async () => {
+      const game = await gathered();
+      await api.call(game.azamat, "PATCH", "/me", { audience: "male" });
+      await api.call(game.nurai, "PATCH", "/me", { audience: "female" });
+      await act(game.owner, game.id, "/draw");
+      const everyone = [game.owner, game.azamat, game.nurai];
+      const wards = await wardsOf(game.id, everyone);
+      const expected: Record<string, string> = {
+        [game.owner.id]: "all",
+        [game.azamat.id]: "male",
+        [game.nurai.id]: "female",
+      };
+      for (const caller of everyone) {
+        const view = await getGame(caller, game.id);
+        expect(view.me?.ward?.audience).toBe(expected[wards[caller.id] ?? ""]);
+        // Одно поле на ответ — у своего подопечного; у участников его нет.
+        const json = JSON.stringify(view);
+        expect(json.split('"audience"').length - 1).toBe(1);
+        expect(view.members.every((member) => !("audience" in member))).toBe(
+          true,
+        );
+        // В карточке списка подопечный — только профиль.
+        const list = await act(caller, game.id, "/open").then(() =>
+          listGames(caller),
+        );
+        expect(JSON.stringify(list)).not.toContain('"audience"');
+      }
+      const stranger = await person("Бакыт");
+      expect(JSON.stringify(await getGame(stranger, game.id))).not.toContain(
+        '"audience"',
+      );
+    });
+  });
+
   // S05: исключения и причины с именами — только организатору. Игра на 6
   // с двумя исключениями: Азамат не дарит организатору и Нурай. Пока в
   // игре все шестеро, пары сходятся; Данияр и Тимур вышли — Азамату некому

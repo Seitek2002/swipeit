@@ -48,8 +48,8 @@ describe("статус участника Санты (X08, Z03)", () => {
     expect(ownWishesHint(joined(0), 2000)).toBe(
       "Собери вишлист, чтобы твоему Санте было проще",
     );
-    expect(ownWishesHint(joined(2), 2000)).toBe(
-      "Собери вишлист, чтобы твоему Санте было проще",
+    expect(ownWishesHint(joined(2), 2000)?.replace(/ /g, " ")).toBe(
+      "Мало желаний в бюджете 2 000 сом — добавь пару",
     );
     expect(ownWishesHint(joined(3), 2000)).toBeNull();
   });
@@ -63,9 +63,7 @@ describe("статус участника Санты (X08, Z03)", () => {
     expect(ownWishesHint(joined(2), 2000, short)).toBe(
       "Мало желаний в бюджете",
     );
-    expect(ownWishesHint(joined(0), 2000, short)).toBe(
-      "Мало желаний в бюджете",
-    );
+    expect(ownWishesHint(joined(0), 2000, short)).toBe("Пока пусто");
     expect(ownWishesHint(joined(3), 2000, short)).toBeNull();
   });
 
@@ -116,13 +114,17 @@ describe("выбранный вишлист в игре (spec-multi-wishlists §
     // приходит уже по выбранному, и статус — «мало», не «готов».
     expect(memberStatus(joined(2), other)).toBe("wishlist-few");
     expect(memberStatus(joined(2), me)).toBe("collect");
-    expect(ownWishesHint(joined(2), 2000)).toBe(
-      "Собери вишлист, чтобы твоему Санте было проще",
+    expect(ownWishesHint(joined(2), 2000)?.replace(/ /g, " ")).toBe(
+      "Мало желаний в бюджете 2 000 сом — добавь пару",
     );
   });
 
   it("строка и тост", () => {
     expect(santaSeesLine("Новый год")).toBe("Санта увидит: «Новый год»");
     expect(santaSeesToast("Общий")).toBe("Санта увидит «Общий»");
+    // WM03: выбрал пустой — тост говорит об этом.
+    expect(santaSeesToast("8 Марта", true)).toBe(
+      "Санта увидит «8 Марта» — там пока пусто",
+    );
   });
 });

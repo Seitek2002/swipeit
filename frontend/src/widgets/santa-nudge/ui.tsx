@@ -9,13 +9,13 @@ import { Gift, X } from "lucide-react";
 import { useProducts } from "@/entities/product";
 import {
   type SantaNudge,
-  santaNudgeHref,
   santaNudgeListId,
   santaWishlistNudge,
   useSantaGames,
 } from "@/entities/santa-game";
 import {
   type WishlistItem,
+  useActivateWishlist,
   useActiveWishlist,
   useMyWishlist,
   useWishlistsItems,
@@ -25,6 +25,8 @@ import { ROUTES } from "@/shared/config";
 import { formatPrice } from "@/shared/lib/format";
 import { useSessionStore } from "@/shared/store";
 import { Chip, IconButton, toast } from "@/shared/ui";
+
+import { santaCollectToast } from "./model";
 
 type NudgeState = {
   // Данные ещё не пришли (игры, ряд, желания выбранных вишлистов): плашку не
@@ -129,7 +131,8 @@ const takeFirstShow = (gameId: string): boolean => {
 type Options = {
   // Верхняя граница бюджета в фильтрах «Подарков» (null — без границы).
   budgetMax: null | number;
-  onBudget: (max: number) => void;
+  // null — снять границу («Вернуть» после «Собрать», OS03).
+  onBudget: (max: null | number) => void;
 };
 
 type SantaNudgeBannerApi = {
@@ -142,8 +145,10 @@ type SantaNudgeBannerApi = {
 };
 
 // Плашка Санты над колодой «Подарков» (R06, UX-аудит Y03): одна строка
-// «Для „Тест 2“: до 2 000 сом» — бюджет чипом, пока фильтр не включён, и
-// крестик (до конца сессии). Полный текст — в первый показ и по нажатию на
+// «🎁 Санта: до 2 000 сом» — бюджет чипом, пока фильтр не включён, и
+// крестик (до конца сессии). Название игры — только в полном тексте
+// (auto-tasks-ux-8 OS10): офисное название длинное, и «Для «Офис 2…»:» в
+// строке ничего не говорило. Полный текст — в первый показ и по нажатию на
 // строку, на 3 секунды, поверх колоды: карточка не сжимается. После первого
 // свайпа плашка сворачивается до иконки в шапке. Когда желаний в бюджете
 // стало достаточно — тост с возвратом к игре.
@@ -153,6 +158,8 @@ export const useSantaNudgeBanner = ({
 }: Options): SantaNudgeBannerApi => {
   const router = useRouter();
   const { loading, nudge } = useSantaNudgeState();
+  const lists = useActiveWishlist();
+  const activate = useActivateWishlist();
   const fullId = useId();
   const [hidden, setHidden] = useState<null | string>(() =>
     typeof window === "undefined" ? null : readHidden(),
@@ -223,12 +230,39 @@ export const useSantaNudgeBanner = ({
 
   const budget = formatPrice(nudge.budget);
   // Санта видит не главный вишлист (spec-multi-wishlists §2.9): «Хочу» из
-  // ленты туда не попадут — вместо чипа бюджета «Собрать вишлист» ведёт в
-  // выбранный.
+  // ленты туда не попадут — вместо чипа бюджета «Собрать «День рождения»».
   const chosen = nudge.list;
   // Фильтр уже не дороже бюджета игры — чип продублировал бы пилюлю
   // «до 2 000 сом ×» под плашкой.
   const budgetOn = budgetMax !== null && budgetMax <= nudge.budget;
+
+  // «Собрать «День рождения»» (auto-tasks-ux-8 OS03): остаёмся в ленте —
+  // «Хочу» теперь летят в выбранный в игре вишлист (как переключатель над
+  // колодой), и фильтр «до 2 000 сом». «Вернуть» в тосте — прежний главный
+  // и прежний фильтр. Раньше кнопка уводила в «Мой вишлист», где собирать
+  // нечем, а свайп вправо по-прежнему уходил в главный.
+  const collect = (list: { id: string; name: string }) => {
+    const previousId = lists.activeId;
+    const previousMax = budgetMax;
+    activate.mutate(list.id, {
+      onSuccess: () => {
+        if (!budgetOn) onBudget(nudge.budget);
+        toast(santaCollectToast(list.name, budget), {
+          action: {
+            label: "Вернуть",
+            onClick: () => {
+              if (previousId && previousId !== list.id) {
+                activate.mutate(previousId);
+              }
+              onBudget(previousMax);
+            },
+          },
+        });
+      },
+      onError: () =>
+        toast("Не получилось. Попробуй ещё раз", { tone: "error" }),
+    });
+  };
 
   const hide = () => {
     try {
@@ -266,7 +300,7 @@ export const useSantaNudgeBanner = ({
           aria-controls={fullId}
           aria-describedby={fullId}
           onClick={() => (fullShown ? hideFull() : showFull())}
-          className="text-ink flex h-full min-w-0 flex-1 items-center gap-2 text-left text-[14px] leading-5 font-semibold"
+          className="text-ink flex h-full min-w-max flex-1 items-center gap-2 text-left text-[14px] leading-5 font-semibold"
         >
           <Gift
             aria-hidden
@@ -274,23 +308,20 @@ export const useSantaNudgeBanner = ({
             strokeWidth={1.75}
             className="text-mandarin-ink flex-none"
           />
-          {/* Длинное название обрезается, кавычка и бюджет остаются. */}
-          <span className="flex min-w-0">
-            <span className="flex-none">Для «</span>
-            <span className="truncate">{nudge.title}</span>
-            <span className="flex-none">»:</span>
-          </span>
+          {/* Без названия игры (OS10): оно — в полном тексте. */}
+          <span className="flex-none">Санта:</span>
           {budgetOn && !chosen && (
             <span className="flex-none">до {budget}</span>
           )}
         </button>
         {chosen ? (
           <Chip
-            className="h-8"
-            aria-label={`Собрать вишлист «${chosen.name}» для Санты`}
-            onClick={() => router.push(santaNudgeHref(nudge))}
+            className="h-8 min-w-0 flex-initial"
+            aria-label={`Собрать «${chosen.name}» для Санты: «Хочу» — туда, подарки до ${budget}`}
+            disabled={activate.isPending}
+            onClick={() => collect(chosen)}
           >
-            Собрать вишлист
+            <span className="min-w-0 truncate">Собрать «{chosen.name}»</span>
           </Chip>
         ) : (
           !budgetOn && (

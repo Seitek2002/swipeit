@@ -91,8 +91,13 @@ const DialogCard = ({
         <h2 id={titleId} className="text-title-2">
           {title}
         </h2>
+        {/* Перенос строки в описании — новая строка: каждое следствие
+            удаления вишлиста — своей строкой (ux-8 WM05). */}
         {description && (
-          <p id={descriptionId} className="text-body text-ink-soft mt-2">
+          <p
+            id={descriptionId}
+            className="text-body text-ink-soft mt-2 whitespace-pre-line"
+          >
             {description}
           </p>
         )}

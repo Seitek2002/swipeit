@@ -58,7 +58,6 @@ export const createPickRequest: Handler = async (ctx, { body }) => {
         name: user.name,
         avatarColor: user.avatarColor,
         userId: user.id,
-        gender: user.audience === "all" ? undefined : user.audience,
       },
       toName: input.toName || undefined,
       filters: input.filters,
@@ -109,7 +108,6 @@ export const answerPickRequest: Handler = async (ctx, { params }) => {
     by: {
       name: user.name,
       avatarColor: user.avatarColor,
-      gender: user.audience === "all" ? undefined : user.audience,
       userId: user.id,
     },
     picks,

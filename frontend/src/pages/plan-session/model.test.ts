@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   approveWarning,
   drumLabels,
+  extendLabel,
   extendRequestCopy,
   extendRequestText,
   laggingOf,
@@ -219,5 +220,16 @@ describe("«Попросить продлить» у участника (OR05)",
     expect(extendRequestText({ ownerName: " ", title: "Обед" })).toBe(
       "Продли, пожалуйста, «Обед» — не успели долистать.",
     );
+  });
+});
+
+describe("кнопка «Продлить» называет срок (auto-tasks-ux-8 OS08)", () => {
+  const at = (day: number, hour: number, minute = 0) =>
+    new Date(2026, 11, day, hour, minute).getTime();
+
+  it("утром — до 20:00 сегодня, вечером и ночью — до завтра, 20:00", () => {
+    expect(extendLabel(at(1, 5, 52))).toBe("Продлить до 20:00");
+    expect(extendLabel(at(1, 19))).toBe("Продлить до завтра, 20:00");
+    expect(extendLabel(at(1, 23, 40))).toBe("Продлить до завтра, 20:00");
   });
 });

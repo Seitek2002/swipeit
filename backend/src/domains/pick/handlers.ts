@@ -39,17 +39,11 @@ const readStoredFilters = (row: Pick<RequestRow, "filters">) => {
   return { filters: filters as ProductFilters, maxPicks };
 };
 
-// Пол — по «Показывать подарки: для неё / для него»; «всем» — без рода.
-const genderOf = (user: UserRow): { gender?: "female" | "male" } =>
-  user.audience === "female" || user.audience === "male"
-    ? { gender: user.audience }
-    : {};
-
 const personOf = (user: UserRow) => ({
   name: user.name ?? "",
   avatarColor: user.avatarColor as PickRequest["from"]["avatarColor"],
   userId: user.id,
-  ...genderOf(user),
+  // Пола нет (ux-8 NH02): «для неё / для него» — фильтр ленты, а не пол.
 });
 
 // Запрос из базы — тот же PickRequest, что у мока. Отправитель — его

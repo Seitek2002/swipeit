@@ -6,8 +6,9 @@ import { useReducedMotion } from "motion/react";
 
 import type { FriendWishlistSummary } from "@/entities/wishlist";
 
-import { pluralize } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
+
+import { friendChipOf } from "./model";
 
 type Props = {
   lists: FriendWishlistSummary[];
@@ -51,6 +52,7 @@ export const FriendWishlistTabs = ({
     >
       {lists.map((list) => {
         const selected = list.id === openId;
+        const chip = friendChipOf(list);
         return (
           <button
             key={list.id}
@@ -61,7 +63,7 @@ export const FriendWishlistTabs = ({
             type="button"
             aria-pressed={selected}
             // Видимое название обрезается многоточием, здесь — полное.
-            aria-label={`${list.name}, ${pluralize(list.activeCount, ["желание", "желания", "желаний"])}`}
+            aria-label={chip.label}
             onPointerDown={() => onPrefetch(list.id)}
             onClick={() => {
               if (!selected) onSelect(list.id);
@@ -71,7 +73,7 @@ export const FriendWishlistTabs = ({
               selected ? "bg-paper text-ink" : "bg-velvet-3 text-paper",
             )}
           >
-            <span className="min-w-0 truncate">{list.name}</span>
+            <span className="min-w-0 truncate">{chip.name}</span>
             <span
               className={cn(
                 "flex-none tabular-nums",

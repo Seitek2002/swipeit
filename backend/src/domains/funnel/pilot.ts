@@ -1,10 +1,11 @@
 import { toDateKey } from "@swipeit/core/format";
-import { eq, gte, sql } from "drizzle-orm";
+import { eq, gte, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { Database } from "../../db/client";
-import { funnelDaily, shareLinks } from "../../db/schema";
+import { funnelDaily, NOTIFICATION_KINDS, shareLinks } from "../../db/schema";
 import { readErrorsDaily } from "../../errors";
+import { botKindLabel, botReason } from "./bot-labels";
 import { dayStart, percent, readCompaniesFrom, viaLabel } from "./report";
 import { FUNNEL_STEPS } from "./steps";
 
@@ -44,8 +45,13 @@ const SnapshotSchema = z.object({
 });
 
 export type PilotOptions = {
-  // false — бот выключен (нет TELEGRAM_BOT_TOKEN).
+  // false — в этом окружении нет TELEGRAM_BOT_TOKEN. Сообщения бота всё
+  // равно берутся из базы (metrics-3 M24): CLI мог запуститься не там, где
+  // api.
   botEnabled?: boolean;
+  // Сколько человек ждёт организатор (metrics-3 M22): в базе этого числа
+  // нет — «вступили N из E ожидаемых».
+  expected?: number;
   // Код приглашения в игру (короткая ссылка). Нет — самая большая игра
   // периода с не своими участниками.
   gameCode?: string;
@@ -67,25 +73,42 @@ export type PilotSanta = {
   // North Star (M04, metrics-2 M15): отметили «Купил», и в этой игре есть
   // их бронь на вишлисте подопечного после жеребьёвки.
   boughtFromWishlist?: number;
+  // Бот по игре (metrics-3 M24): кого может достать и что ушло — по видам
+  // сообщений, только числа.
   bot: {
-    failed: number;
-    reasons: Array<{ count: number; reason: string }>;
-    sent: number;
-    waiting: number;
+    kinds: PilotBotKind[];
+    // Вступившие, кому бот может писать: вошли через Telegram, есть чат,
+    // не выключили и не заблокировали.
+    reachable: number;
   };
+  // Позвал кнопкой из «Друзей» (metrics-3 M22): всего и из них вступили.
+  // После OR04 почти всегда 0 — тогда строки нет.
+  button: { invited: number; joined: number };
   // Найдена по коду или выбрана как самая большая.
   byCode: boolean;
   drawn: boolean;
   exchangeDate: string;
   exchangePassed: boolean;
   gamesInPeriod: number;
-  invited: number;
+  // Приглашение по ссылке (metrics-3 M22): открыли с профилем (и из них
+  // вступили), без профиля — раз; профили «по приглашению в Санту» за
+  // период и из них вступившие в эту игру.
+  invite: {
+    anonOpens: number;
+    created: number;
+    createdJoined: number;
+    opened: number;
+    openedJoined: number;
+  };
   joinHours: null | number;
+  // Вступившие, с организатором.
   joined: number;
   // Без вишлиста сейчас — по выбранному в игре; для игры без снимка.
   noWishlistNow: number;
   openHours: null | number;
   opened: number;
+  // Организатор среди вступивших (не свой или со своими).
+  ownerJoined: boolean;
   removed: number;
   // Участники, заходившие после дня обмена и через 7+ дней (metrics-2 M21):
   // users.last_active_day.
@@ -94,13 +117,24 @@ export type PilotSanta = {
   snapshot?: z.infer<typeof SnapshotSchema>;
 };
 
+export type PilotBotKind = {
+  failed: number;
+  kind: string;
+  reasons: Array<{ count: number; reason: string }>;
+  sent: number;
+  waiting: number;
+};
+
 export type PilotCohort = {
   outsiders: number;
   plans: number;
-  // null — обмен ещё не прошёл.
+  // null — обмен ещё не прошёл. Только по last_active_day, как у
+  // участников игры (metrics-3 M26).
   returned: null | number;
   shared: number;
   size: number;
+  // Собрали 5 «Хочу» — могли отправить вишлист (metrics-3 M26).
+  unlocked: number;
 };
 
 export type PilotData = {
@@ -134,6 +168,7 @@ export type PilotData = {
   since: string;
   until: string;
   botEnabled: boolean;
+  expected?: number;
 };
 
 type GameRow = { id: string };
@@ -183,18 +218,22 @@ const readSanta = async (
     at_open: number;
     at_open_enough: number;
     at_open_none: number;
+    bot_reachable: number;
     bought: number;
     bought_in_time: number;
+    button_invited: number;
+    button_joined: number;
     drawn: boolean;
     exchange_date: string;
     exchange_passed: boolean;
     from_wishlist: number;
-    invited: number;
+    invite_opens_anon: number;
     join_hours: null | number;
     joined: number;
     no_wishlist: number;
     open_hours: null | number;
     opened: number;
+    owner_joined: boolean;
     removed: number;
     snapshot: unknown;
   }>(sql`
@@ -210,6 +249,7 @@ const readSanta = async (
           g.created_at
         ) as invited_at,
         cardinality(g.removed_ids) as removed,
+        g.invite_opens_anon,
         -- Снимок при жеребьёвке (M04): колонки может ещё не быть.
         to_jsonb(g) -> 'draw_snapshot' as snapshot
       from santa_games g where g.id = ${gameId}
@@ -217,7 +257,7 @@ const readSanta = async (
     people as (
       select m.*, u.last_active_day,
         -- Вишлист, который видит Санта участника (spec-multi-wishlists
-        -- §2.9): выбранный в игре, пусто — «Общий».
+        -- §2.9): выбранный в игре, пусто — главный (до 0017 — «Общий»).
         exists (
           select 1 from wishlist_items w
           left join wishlists d on d.owner_id = w.owner_id and d.is_default
@@ -235,7 +275,14 @@ const readSanta = async (
             on r.reserver_id = a.santa_id and r.owner_ref = a.ward_id
           where a.game_id = m.game_id and a.santa_id = m.user_id
             and r.at >= (select gg.drawn_at from game gg)
-        ) as reserved_ward
+        ) as reserved_ward,
+        -- Бот может писать (metrics-3 M24) — как «могут получать» в «Сейчас».
+        exists (
+          select 1 from identities i
+          where i.user_id = m.user_id and i.provider = 'telegram'
+            and i.chat_id is not null and i.bot_messages
+            and i.bot_blocked_at is null
+        ) as bot_ok
       from santa_members m
       join users u on u.id = m.user_id
       where m.game_id = ${gameId}
@@ -247,8 +294,20 @@ const readSanta = async (
       g.exchange_end <= ${new Date(options.now)} as exchange_passed,
       g.removed,
       g.snapshot,
-      count(p.user_id)::int as invited,
+      g.invite_opens_anon,
       count(p.user_id) filter (where p.state = 'joined')::int as joined,
+      coalesce(bool_or(p.state = 'joined' and p.user_id = g.owner_id), false)
+        as owner_joined,
+      -- Позваны кнопкой (metrics-3 M22): invited_at остаётся после
+      -- вступления; не вступившие до жеребьёвки выбыли — они в снимке.
+      count(p.user_id) filter (where p.invited_at is not null)::int
+        as button_invited,
+      count(p.user_id) filter (
+        where p.invited_at is not null and p.state = 'joined'
+      )::int as button_joined,
+      count(p.user_id) filter (
+        where p.state = 'joined' and p.bot_ok
+      )::int as bot_reachable,
       percentile_cont(0.5) within group (
         order by extract(epoch from p.joined_at - g.invited_at)::float8 / 3600
       ) filter (
@@ -299,18 +358,22 @@ const readSanta = async (
     from game g
     left join people p on true
     group by g.exchange_date, g.exchange_day, g.status, g.exchange_end,
-      g.removed, g.snapshot
+      g.removed, g.snapshot, g.invite_opens_anon
   `);
   const row = rows[0];
   if (!row) return null;
 
+  // Сообщения бота по игре (M09, metrics-3 M24): из базы, а не по
+  // переменной окружения процесса, который строит отчёт.
   const bot = await db.execute<{
+    kind: string;
+    n: number;
     reason: null | string;
     sent: boolean;
     waiting: boolean;
-    n: number;
   }>(sql`
-    select n.sent_at is not null as sent,
+    select n.kind,
+      n.sent_at is not null as sent,
       n.sent_at is null and n.next_at is not null as waiting,
       case when n.sent_at is null and n.next_at is null then n.error end
         as reason,
@@ -318,17 +381,64 @@ const readSanta = async (
     from notifications n
     join users u on u.id = n.user_id
     where n.ref_id = ${gameId} and (${internalOk} or not u.funnel_internal)
-    group by 1, 2, 3
+    group by 1, 2, 3, 4
   `);
-  const sum = (pick: (r: (typeof bot.rows)[number]) => boolean) =>
-    bot.rows.filter(pick).reduce((total, r) => total + r.n, 0);
-  const reasons = new Map<string, number>();
+  const kinds = new Map<string, PilotBotKind>();
   for (const r of bot.rows) {
-    if (r.sent || r.waiting) continue;
-    const reason = r.reason ?? "unknown";
-    reasons.set(reason, (reasons.get(reason) ?? 0) + r.n);
+    const entry = kinds.get(r.kind) ?? {
+      kind: r.kind,
+      sent: 0,
+      waiting: 0,
+      failed: 0,
+      reasons: [],
+    };
+    if (r.sent) entry.sent += r.n;
+    else if (r.waiting) entry.waiting += r.n;
+    else {
+      entry.failed += r.n;
+      const reason = r.reason ?? "unknown";
+      const same = entry.reasons.find((item) => item.reason === reason);
+      if (same) same.count += r.n;
+      else entry.reasons.push({ reason, count: r.n });
+    }
+    kinds.set(r.kind, entry);
   }
+  const order: readonly string[] = NOTIFICATION_KINDS;
   const snapshot = SnapshotSchema.safeParse(row.snapshot);
+
+  // Кто открыл приглашение с профилем и вступил ли (metrics-3 M22).
+  // Вступил — и тот, кого потом убрал организатор: он дошёл до игры.
+  const inGame = (userId: SQL) => sql`(
+    exists (
+      select 1 from santa_members m
+      where m.game_id = ${gameId} and m.user_id = ${userId}
+        and m.state = 'joined'
+    )
+    or exists (
+      select 1 from santa_games g
+      where g.id = ${gameId} and ${userId} = any(g.removed_ids)
+    )
+  )`;
+  const [opens] = (
+    await db.execute<{ joined: number; opened: number }>(sql`
+      select count(*)::int as opened,
+        count(*) filter (where ${inGame(sql`o.user_id`)})::int as joined
+      from santa_invite_opens o
+      join users u on u.id = o.user_id
+      where o.game_id = ${gameId} and (${internalOk} or not u.funnel_internal)
+    `)
+  ).rows;
+  // Профили «по приглашению в Санту» за период и из них — в этой игре.
+  const [created] = (
+    await db.execute<{ created: number; joined: number }>(sql`
+      select count(*)::int as created,
+        count(*) filter (where ${inGame(sql`u.id`)})::int as joined
+      from users u
+      where u.created_via = 'santa_invite'
+        and u.created_at >= ${dayStart(options.since)}
+        and (${internalOk} or not u.funnel_internal)
+    `)
+  ).rows;
 
   return {
     byCode: options.gameCode !== undefined,
@@ -336,8 +446,21 @@ const readSanta = async (
     exchangeDate: row.exchange_date,
     exchangePassed: row.exchange_passed,
     drawn: row.drawn,
-    invited: row.invited,
     joined: row.joined,
+    ownerJoined: row.owner_joined,
+    button: {
+      invited:
+        row.button_invited +
+        (snapshot.success ? snapshot.data.invitedDropped : 0),
+      joined: row.button_joined,
+    },
+    invite: {
+      opened: opens?.opened ?? 0,
+      openedJoined: opens?.joined ?? 0,
+      anonOpens: row.invite_opens_anon,
+      created: created?.created ?? 0,
+      createdJoined: created?.joined ?? 0,
+    },
     joinHours: row.join_hours,
     opened: row.opened,
     openHours: row.open_hours,
@@ -356,10 +479,10 @@ const readSanta = async (
     removed: row.removed,
     ...(snapshot.success ? { snapshot: snapshot.data } : {}),
     bot: {
-      sent: sum((r) => r.sent),
-      waiting: sum((r) => r.waiting),
-      failed: sum((r) => !r.sent && !r.waiting),
-      reasons: [...reasons].map(([reason, count]) => ({ reason, count })),
+      reachable: row.bot_reachable,
+      kinds: [...kinds.values()].sort(
+        (a, b) => order.indexOf(a.kind) - order.indexOf(b.kind),
+      ),
     },
   };
 };
@@ -403,10 +526,7 @@ export const readPilot = async (
   ).rows;
 
   // Когорта «пришли по приглашению в Санту» (M02, M06): что было вокруг.
-  const exchangeEnd =
-    santa && santa.exchangePassed
-      ? new Date(dayStart(santa.exchangeDate).getTime() + DAY_MS)
-      : null;
+  const exchangePassed = Boolean(santa?.exchangePassed);
   const [cohort] = (
     await db.execute<{
       outsiders: number;
@@ -414,8 +534,11 @@ export const readPilot = async (
       returned: number;
       shared: number;
       size: number;
+      unlocked: number;
     }>(sql`
       select count(*)::int as size,
+        count(*) filter (
+          where 'share_unlocked' = any(u.funnel_steps))::int as unlocked,
         count(*) filter (
           where 'wishlist_shared' = any(u.funnel_steps))::int as shared,
         count(*) filter (where 'plan_created' = any(u.funnel_steps))::int
@@ -428,15 +551,10 @@ export const readPilot = async (
             where a.user_id = u.id and b.user_id = v.viewer_id
           )
         ))::int as outsiders,
-        -- Заходил после дня обмена (M06: last_active_day; сессия — для
-        -- профилей, что заходили до появления колонки).
+        -- Заходил после дня обмена — только last_active_day, как у
+        -- участников игры (metrics-3 M26): один источник, одно число.
         count(*) filter (where
           u.last_active_day > ${santa?.exchangeDate ?? toDateKey(options.now)}::date
-          or exists (
-            select 1 from sessions s
-            where s.user_id = u.id
-              and s.last_used_at >= ${exchangeEnd ?? new Date(options.now)}
-          )
         )::int as returned
       from users u
       where u.created_via = 'santa_invite' and u.created_at >= ${since}
@@ -475,6 +593,7 @@ export const readPilot = async (
       until: toDateKey(options.now),
       includeInternal: internalOk,
       botEnabled: options.botEnabled ?? true,
+      ...(options.expected === undefined ? {} : { expected: options.expected }),
       people: {
         byVia,
         // Новые, удалённые и Telegram — счётчики дня (metrics-2 M19): то же
@@ -499,10 +618,11 @@ export const readPilot = async (
       santa,
       cohort: {
         size: cohort?.size ?? 0,
+        unlocked: cohort?.unlocked ?? 0,
         shared: cohort?.shared ?? 0,
         outsiders: cohort?.outsiders ?? 0,
         plans: cohort?.plans ?? 0,
-        returned: exchangeEnd ? (cohort?.returned ?? 0) : null,
+        returned: exchangePassed ? (cohort?.returned ?? 0) : null,
       },
       goals: {
         companies: await readCompaniesFrom(db, since),
@@ -550,19 +670,87 @@ const ERROR_LABELS: Record<string, string> = {
   HEALTH_503: "сервер не видел базу (/health 503)",
 };
 
-const BOT_REASONS: Record<string, string> = {
-  blocked: "заблокировали бота",
-  no_chat: "не открывали бота",
-  disabled: "выключили уведомления",
-  network: "нет связи с Telegram",
-  sender: "сбой отправки",
-  unknown: "без причины",
+// «вступили: 10 (организатор и 9 по ссылке)» (metrics-3 M22): после OR04
+// почти все приходят по ссылке — «из позванных» всегда было бы 100%.
+const joinedLine = (santa: PilotSanta) => {
+  const byLink =
+    santa.joined - (santa.ownerJoined ? 1 : 0) - santa.button.joined;
+  const parts = [
+    ...(santa.ownerJoined ? ["организатор"] : []),
+    `${byLink} по ссылке`,
+    ...(santa.button.joined > 0 ? [`${santa.button.joined} по кнопке`] : []),
+  ];
+  const how =
+    parts.length === 1
+      ? (parts[0] ?? "")
+      : `${parts.slice(0, -1).join(", ")} и ${parts.at(-1) ?? ""}`;
+  return `  вступили: ${santa.joined} (${how}); от ссылки до вступления — ${hours(santa.joinHours)} (медиана)`;
 };
-const botReason = (reason: string) =>
-  BOT_REASONS[reason] ??
-  (reason.startsWith("http_") ? "ошибка Telegram" : "другое");
 
-const formatSanta = (santa: PilotSanta, botEnabled: boolean): string[] => {
+// Сколько ждёт организатор (metrics-3 M22): число не из базы.
+const expectedLine = (joined: number, expected: number) => {
+  if (joined > expected) {
+    return `  вступили ${joined} — больше, чем ожидали (${expected})`;
+  }
+  return expected >= MIN_GROUP
+    ? `  вступили ${joined} из ${expected} ожидаемых (${percent(joined, expected)})`
+    : `  вступили ${joined} из ${expected} ожидаемых`;
+};
+
+// Бот по игре (metrics-3 M24): знаменатель — участники, затем по видам.
+// Сообщения — из базы: токена в этом окружении может не быть, а бот работал.
+const botLines = (santa: PilotSanta, botEnabled: boolean): string[] => {
+  const { bot } = santa;
+  const lines = [
+    `  бот: могут получать ${bot.reachable} из ${santa.joined} участников (вошли через Telegram, не выключили и не заблокировали бота)`,
+  ];
+  if (bot.kinds.length === 0) {
+    lines.push(
+      botEnabled
+        ? "  бот: сообщений не было"
+        : "  бот выключен: сообщения только в журнале",
+    );
+    return lines;
+  }
+  if (!botEnabled) {
+    lines.push(
+      "  в этом окружении токена бота нет — показаны сообщения из базы",
+    );
+  }
+  // Причины — у вида, если не дошло только в одном; иначе одной строкой на
+  // все виды: так отчёт влезает в одно сообщение Telegram.
+  const reasonsText = (reasons: PilotBotKind["reasons"]) =>
+    reasons.map(({ reason, count }) => `${botReason(reason)} ${count}`);
+  const failedKinds = bot.kinds.filter((kind) => kind.failed > 0);
+  const inline = failedKinds.length === 1;
+  for (const kind of bot.kinds) {
+    const reasons = inline ? reasonsText(kind.reasons).join(", ") : "";
+    const label = botKindLabel(kind.kind).replace(/^(Санта|План): /, "");
+    lines.push(
+      `  бот, ${label} — дошло ${kind.sent}${kind.waiting > 0 ? `, ждёт ${kind.waiting}` : ""}${kind.failed > 0 ? `, не дошло ${kind.failed}` : ""}${reasons ? ` (${reasons})` : ""}`,
+    );
+  }
+  if (failedKinds.length > 1) {
+    const total = new Map<string, number>();
+    for (const { reason, count } of failedKinds.flatMap(
+      (kind) => kind.reasons,
+    )) {
+      total.set(reason, (total.get(reason) ?? 0) + count);
+    }
+    lines.push(
+      `  бот, почему не дошло: ${reasonsText(
+        [...total].map(([reason, count]) => ({ reason, count })),
+      ).join(", ")}`,
+    );
+  }
+  return lines;
+};
+
+const formatSanta = (
+  santa: PilotSanta,
+  botEnabled: boolean,
+  expected?: number,
+): string[] => {
   const lines = [
     `Санта — ${santa.byCode ? "игра по коду" : `самая большая игра периода (всего игр: ${santa.gamesInPeriod})`}, обмен ${date(santa.exchangeDate)}`,
   ];
@@ -572,13 +760,22 @@ const formatSanta = (santa: PilotSanta, botEnabled: boolean): string[] => {
     );
     return lines;
   }
+  const { invite, button } = santa;
+  lines.push(joinedLine(santa));
+  if (expected !== undefined) lines.push(expectedLine(santa.joined, expected));
+  if (button.invited > 0) {
+    lines.push(
+      `  позвали кнопкой ${button.invited}, из них вступили ${button.joined}`,
+    );
+  }
   lines.push(
-    `  вступили ${share(santa.joined, santa.invited)} позванных; от ссылки до вступления — ${hours(santa.joinHours)} (медиана)`,
+    `  открыли приглашение: с профилем ${invite.opened}, из них не вступили ${invite.opened - invite.openedJoined}; без профиля ${invite.anonOpens} раз`,
+    `  по приглашению в Санту за период создали профиль: ${invite.created}, из них вступили в эту игру: ${share(invite.createdJoined, invite.created)}`,
   );
   if (santa.snapshot) {
     const s = santa.snapshot;
     lines.push(
-      `  к жеребьёвке: с вишлистом ${share(s.withWishlist, s.members)}, ${ENOUGH_WISHES}+ желания в бюджете ${share(s.enoughInBudget, s.members)}, позваны и не вступили ${s.invitedDropped}`,
+      `  к жеребьёвке: с вишлистом ${share(s.withWishlist, s.members)}, ${ENOUGH_WISHES}+ желания в бюджете ${share(s.enoughInBudget, s.members)}${s.invitedDropped > 0 ? `, позваны кнопкой и не вступили ${s.invitedDropped}` : ""}`,
       `  к жеребьёвке без вишлиста: ${s.members - s.withWishlist}`,
     );
   } else {
@@ -589,9 +786,15 @@ const formatSanta = (santa: PilotSanta, botEnabled: boolean): string[] => {
   if (!santa.drawn) {
     lines.push("  жеребьёвки ещё не было");
   } else {
+    // Вскрыли до 0016 или ещё никто — «0 из 0» читалось бы как «никто не
+    // открыл» (metrics-3 M27).
+    const atOpen =
+      santa.atOpen.opened === 0
+        ? "писем с этим числом ещё нет"
+        : `${share(santa.atOpen.enough, santa.atOpen.opened)}, ничего в бюджете: ${santa.atOpen.none}`;
     lines.push(
       `  открыли письмо ${share(santa.opened, santa.joined)}; от жеребьёвки до письма — ${hours(santa.openHours)} (медиана)`,
-      `  Санта открыл письмо — у подопечного ${ENOUGH_WISHES}+ в бюджете: ${share(santa.atOpen.enough, santa.atOpen.opened)}, ничего в бюджете: ${santa.atOpen.none}`,
+      `  Санта открыл письмо — у подопечного ${ENOUGH_WISHES}+ в бюджете: ${atOpen}`,
       `  купили ${share(santa.bought, santa.joined)}, из них до обмена ${santa.boughtBeforeExchange}${santa.boughtFromWishlist === undefined ? "" : `, из вишлиста подопечного ${santa.boughtFromWishlist}`}`,
     );
   }
@@ -602,20 +805,10 @@ const formatSanta = (santa: PilotSanta, botEnabled: boolean): string[] => {
       `  через 7+ дней после обмена: ${share(back.week, santa.joined)}`,
     );
   }
-  lines.push(`  убрал организатор: ${santa.removed}`);
-  const { bot } = santa;
-  if (!botEnabled) {
-    lines.push("  бот выключен: сообщения только в журнале");
-  } else if (bot.sent + bot.waiting + bot.failed === 0) {
-    lines.push("  бот: сообщений не было");
-  } else {
-    const reasons = bot.reasons
-      .map(({ reason, count }) => `${botReason(reason)} ${count}`)
-      .join(", ");
-    lines.push(
-      `  бот: дошло ${bot.sent}, ждёт ${bot.waiting}, не дошло ${bot.failed}${reasons ? ` (${reasons})` : ""}`,
-    );
-  }
+  lines.push(
+    `  убрал организатор: ${santa.removed}`,
+    ...botLines(santa, botEnabled),
+  );
   return lines;
 };
 
@@ -653,7 +846,7 @@ export const formatPilot = (data: PilotData): string => {
         ]),
     "",
     ...(data.santa
-      ? formatSanta(data.santa, data.botEnabled)
+      ? formatSanta(data.santa, data.botEnabled, data.expected)
       : ["Санта — игр с не своими участниками за период нет"]),
     "",
     "Вокруг Санты (пришли по приглашению в игру)",
@@ -665,12 +858,15 @@ export const formatPilot = (data: PilotData): string => {
   } else {
     lines.push(
       `  пришли: ${cohort.size}`,
+      // Отправить можно после 5 «Хочу», а Санта просит 3 (metrics-3 M26):
+      // без этой строки ноль ниже читается как «не хотят».
+      `  собрали 5 «Хочу» (могли отправить): ${share(cohort.unlocked, cohort.size)}`,
       `  отправили свой вишлист: ${share(cohort.shared, cohort.size)}`,
       `  их вишлист открыли люди не из игры: ${share(cohort.outsiders, cohort.size)}`,
       `  создали план: ${share(cohort.plans, cohort.size)}`,
       cohort.returned === null
         ? "  заходили после обмена: обмен ещё не прошёл"
-        : `  заходили после обмена: ${share(cohort.returned, cohort.size)}`,
+        : `  заходили после обмена (пришедшие по ссылке, и не вступившие тоже): ${share(cohort.returned, cohort.size)}`,
     );
   }
 

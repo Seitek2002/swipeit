@@ -3,6 +3,7 @@ import {
   formatDayMonth,
   formatPrice,
   occasionUnderName,
+  pickedGifts,
   pluralize,
   wishlistTitleText,
 } from "@swipeit/core/format";
@@ -43,9 +44,6 @@ const escapeHtml = (text: string) =>
 
 type Preview = { description: string; path: string; title: string };
 
-const genderOf = (audience: string) =>
-  audience === "female" || audience === "male" ? audience : undefined;
-
 const CLOSED: Preview = {
   title: "SwipeIt",
   description: "Ссылка больше не работает",
@@ -81,11 +79,9 @@ const previewOf = async (db: Db, code: string, now: number): Promise<Preview> =>
             : "";
         return {
           // «Вишлист Даны — День рождения»; у «Общего» — «Вишлист Даны».
-          // Пол неизвестен и имя не склоняется — «Вишлист: Эрлан» (NG02).
-          title: withListName(
-            wishlistTitleText(owner.name ?? "", genderOf(owner.audience)),
-            list,
-          ),
+          // Имя не склоняется — «Вишлист: Эрлан» (NG02). Пол не собираем:
+          // «для него» в профиле — фильтр ленты (ux-8 NH02).
+          title: withListName(wishlistTitleText(owner.name ?? ""), list),
           description: [
             label,
             pluralize(wishes, ["желание", "желания", "желаний"]),
@@ -129,17 +125,9 @@ const previewOf = async (db: Db, code: string, now: number): Promise<Preview> =>
         const by = await userOf(byUserId);
         if (!answer || !by) return CLOSED;
         const picks = Array.isArray(answer.picks) ? answer.picks.length : 0;
-        const verb =
-          by.audience === "female"
-            ? "выбрала"
-            : by.audience === "male"
-              ? "выбрал"
-              : "";
-        const gifts = pluralize(picks, ["подарок", "подарка", "подарков"]);
+        // «Айгерим: выбран 1 подарок» — без рода (ux-8 NH02, NH05).
         return {
-          title: verb
-            ? `${by.name ?? "Друг"} ${verb} ${gifts}`
-            : `${by.name ?? "Друг"}: выбрано ${gifts}`,
+          title: `${by.name ?? "Друг"}: ${pickedGifts(picks)}`,
           description: "Открой — посмотрим, что понравилось",
           path: `/pick/answer/?s=${code}`,
         };

@@ -5,7 +5,10 @@ import {
   decisionCandidates,
   voteCandidates,
 } from "@swipeit/core/logic/matches";
-import { isTimedOutWithoutResults } from "@swipeit/core/logic/plan-close";
+import {
+  extendedDeadlineAt,
+  isTimedOutWithoutResults,
+} from "@swipeit/core/logic/plan-close";
 import type { RealtimeEvent } from "@swipeit/core/realtime/types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -372,7 +375,7 @@ describe.each(CLIENTS)("«Че делать будем?», итоги — %s", (
   });
 
   describe("выходы из «Совпадений нет»", () => {
-    it("«Считать по большинству»: правило меняется, голоса за выбывших снимаются", async () => {
+    it("«Считать по большинству»: правило меняется, голоса за «Почти» при одном совпадении остаются", async () => {
       // Большинство: первую лайкнули все, вторую — двое из трёх.
       const { owner, azamat, nurai, id, view } = await toResults(
         ["LL", "LL", "L"],
@@ -386,18 +389,27 @@ describe.each(CLIENTS)("«Че делать будем?», итоги — %s", (
       await fails(act(owner, id, "/rule", { matchRule: "most" }), "VALIDATION");
       const strict = await act(owner, id, "/rule", { matchRule: "all" });
       expect(strict.plan.matchRule).toBe("all");
-      // Вторая стала «почти», а барабан крутится среди совпадений — голоса
-      // за неё сняты.
+      // Вторая стала «почти», барабан крутится среди совпадений. Совпадение
+      // одно — в голосовании ещё и «Почти» (auto-tasks-ux-8 OS11): голоса за
+      // вторую остаются.
       expect(decisionCandidates(strict.plan, strict.activities).pool).toEqual([
         first,
       ]);
-      expect(strict.plan.votes).toEqual({ [owner.id]: first });
+      expect(voteCandidates(strict.plan, strict.activities)).toEqual([
+        first,
+        second,
+      ]);
+      expect(strict.plan.votes).toEqual({
+        [owner.id]: first,
+        [azamat.id]: second,
+        [nurai.id]: second,
+      });
       const loose = await act(owner, id, "/rule", { matchRule: "majority" });
       expect(loose.plan.matchRule).toBe("majority");
       expect(
         sorted(decisionCandidates(loose.plan, loose.activities).pool),
       ).toEqual(sorted([first, second]));
-      expect(loose.plan.votes).toEqual({ [owner.id]: first });
+      expect(loose.plan.votes).toEqual(strict.plan.votes);
     });
 
     it("во время свайпа правило не меняется", async () => {
@@ -641,7 +653,7 @@ describe.each(CLIENTS)("«Че делать будем?», итоги — %s", (
       expect(plan.timedOut).toBeUndefined();
     });
 
-    it("«Продлить на сутки»: только организатор, снова колода, повтор ничего не меняет", async () => {
+    it("«Продлить»: только организатор, снова колода, повтор ничего не меняет", async () => {
       const { owner, azamat, nurai, id, deck } = await deadlinePlan(["owner"]);
       await pastDeadline();
       const now = NOW + 2 * DAY + 60_000;
@@ -653,7 +665,10 @@ describe.each(CLIENTS)("«Че делать будем?», итоги — %s", (
         finishedIds: [owner.id],
         votes: {},
       });
-      expect(Date.parse(extended.plan.deadline ?? "")).toBe(now + DAY);
+      // До ближайших 20:00 не раньше чем через 12 ч (auto-tasks-ux-8 OS08).
+      expect(Date.parse(extended.plan.deadline ?? "")).toBe(
+        extendedDeadlineAt(now),
+      );
       expect(extended.plan.closedEarly).toBeUndefined();
       expect(extended.plan.timedOut).toBeUndefined();
       api.advance(60_000);

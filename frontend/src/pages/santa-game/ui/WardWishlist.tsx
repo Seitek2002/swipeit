@@ -20,6 +20,7 @@ import {
 import type { SantaWardItem } from "@/entities/santa-game";
 
 import { EMPTY_FILTERS, catalogKeys, getFeed } from "@/shared/api";
+import type { Audience } from "@/shared/config";
 import { withBasePath } from "@/shared/lib/base-path";
 import { formatPrice } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
@@ -145,22 +146,26 @@ const WardRow = ({
 // Вишлист подопечного (DESIGN.md §8.8): сначала то, что в бюджете игры;
 // дороже бюджета — свёрнуто под «Дороже бюджета: 4».
 // Идеи из каталога в бюджете игры (P05): лента без записи свайпов, с
-// запасом — чтобы набрать 6 из разных категорий.
-const useSantaIdeas = (budget: number, enabled: boolean) =>
-  useQuery({
-    queryKey: catalogKeys.feed("santa-ideas", {
-      ...EMPTY_FILTERS,
-      budget: { min: 0, max: budget },
-    }),
-    queryFn: () =>
-      getFeed({
-        filters: { ...EMPTY_FILTERS, budget: { min: 0, max: budget } },
-        context: "self",
-        limit: 30,
-      }),
+// запасом — чтобы набрать 6 из разных категорий. Подопечный «для него /
+// для неё» (OS02) — лента с тем же фильтром, что «Показывать подарки»;
+// не знаем — без фильтра, «для всех» отберёт santaIdeas.
+const useSantaIdeas = (
+  budget: number,
+  enabled: boolean,
+  audience?: Audience,
+) => {
+  const filters = {
+    ...EMPTY_FILTERS,
+    budget: { min: 0, max: budget },
+    ...(audience && audience !== "all" ? { audience } : {}),
+  };
+  return useQuery({
+    queryKey: catalogKeys.feed("santa-ideas", filters),
+    queryFn: () => getFeed({ filters, context: "self", limit: 30 }),
     enabled,
     staleTime: Infinity,
   });
+};
 
 // Идея — в виде строки вишлиста подопечного, но без звезды и заметки.
 const ideaItem = (product: Product): SantaWardItem => ({
@@ -173,20 +178,22 @@ const ideaItem = (product: Product): SantaWardItem => ({
 });
 
 const SantaIdeas = ({
+  audience,
   budget,
   name,
   empty,
   exclude,
   onOpen,
 }: {
+  audience?: Audience;
   budget: number;
   empty: boolean;
   exclude: ReadonlySet<string>;
   name: string;
   onOpen: OpenDetails;
 }) => {
-  const feed = useSantaIdeas(budget, true);
-  const ideas = santaIdeas(feed.data?.items ?? [], budget, exclude);
+  const feed = useSantaIdeas(budget, true, audience);
+  const ideas = santaIdeas(feed.data?.items ?? [], budget, exclude, audience);
   if (feed.isPending) {
     return <Skeleton tone="paper" className="h-20 rounded-[18px]" />;
   }
@@ -224,9 +231,12 @@ const BoughtOutside = ({ item }: { item: SantaWardItem }) => {
 export const WardWishlist = ({
   items: wardItems,
   name,
+  audience,
   budget,
   listUpdatedAt,
 }: {
+  // Кому подарок (OS02) — для идей из каталога.
+  audience?: Audience;
   budget: number;
   items: SantaWardItem[];
   // Подопечный сменил вишлист после жеребьёвки (OR07).
@@ -258,6 +268,7 @@ export const WardWishlist = ({
   );
   const ideasBlock = showIdeas && (
     <SantaIdeas
+      audience={audience}
       budget={budget}
       name={name}
       empty={items.length === 0}

@@ -148,7 +148,7 @@ describe.each(CLIENTS)("«Выбери подарок сам» — %s", (_name, 
     expect(await picks(friend, requestId)).toHaveLength(1);
   });
 
-  it("ответ: пустой выбор — VALIDATION; пол «для неё» едет, «всем» — нет", async () => {
+  it("ответ: пустой выбор — VALIDATION; фильтр «для неё» не уходит как пол (NH02)", async () => {
     const sender = await person({ name: "Айгерим" });
     const { request } = await createRequest(sender);
     const friend = await person({ name: "Айжан", audience: "female" });
@@ -164,20 +164,13 @@ describe.each(CLIENTS)("«Выбери подарок сам» — %s", (_name, 
     );
     expect(answer).toMatchObject({
       requestId: request.id,
-      by: { name: "Айжан", gender: "female", userId: friend.id },
+      by: { name: "Айжан", userId: friend.id },
       picks: [
         { productId: "p_0008", priority: "normal" },
         { productId: "p_0023", priority: "top" },
       ],
     });
-    const neutral = await person({ name: "Бакыт" });
-    await swipe(neutral, request.id, "p_0008", "like");
-    const second = await api.call<{ answer: PickAnswer }>(
-      neutral,
-      "POST",
-      `/pick-requests/${request.id}/answer`,
-    );
-    expect(second.answer.by.gender).toBeUndefined();
+    expect(answer.by).not.toHaveProperty("gender");
   });
 
   it("«Сколько можно выбрать» 3: в запросе; 4 «Хочу» — VALIDATION, 3 — ответ", async () => {

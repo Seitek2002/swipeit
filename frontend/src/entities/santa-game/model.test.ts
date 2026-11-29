@@ -3,12 +3,14 @@ import { describe, expect, it } from "vitest";
 import {
   ALL_IN,
   ALL_IN_WAIT,
+  canDrawEarly,
   drawLabel,
   gatheringIssue,
   gatheringStatus,
   ownerName,
   santaInviteText,
   santaJoinDeadline,
+  santaMainAction,
 } from "./model";
 
 type LabelView = Parameters<typeof drawLabel>[0];
@@ -148,5 +150,44 @@ describe("срок на приглашении (OR03)", () => {
     expect(santaJoinDeadline({ drawAt: undefined }, now)).toBeNull();
     const later = new Date(2026, 11, 6).getTime();
     expect(santaJoinDeadline({ drawAt }, later)).toBeNull();
+  });
+});
+
+describe("главная кнопка до жеребьёвки (auto-tasks-ux-8 OS01)", () => {
+  const now = new Date(2026, 10, 29, 12, 0).getTime();
+  const future = new Date(2026, 11, 6, 20, 0).toISOString();
+  const past = new Date(2026, 10, 28, 20, 0).toISOString();
+  const view = (drawAt: string | undefined, joined = 3) =>
+    ({
+      role: "owner",
+      game: { status: "gathering", drawAt },
+      members: [
+        ...members.slice(0, joined),
+        { id: "u_timur", name: "Тимур", joined: false },
+      ],
+    }) as unknown as Parameters<typeof santaMainAction>[0];
+
+  it("«По дате» до даты — «Позвать друзей» при любом числе вступивших, раньше — текстом", () => {
+    expect(santaMainAction(view(future), now)).toBe("invite");
+    expect(canDrawEarly(view(future), now)).toBe(true);
+    expect(santaMainAction(view(future, 2), now)).toBe("invite");
+    expect(canDrawEarly(view(future, 2), now)).toBe(false);
+  });
+
+  it("дата прошла — «Провести жеребьёвку», как раньше", () => {
+    expect(santaMainAction(view(past), now)).toBe("draw");
+    expect(canDrawEarly(view(past), now)).toBe(false);
+  });
+
+  it("«Когда все соберутся» — как сейчас: трое — жеребьёвка, меньше — позвать", () => {
+    expect(santaMainAction(view(undefined), now)).toBe("draw");
+    expect(canDrawEarly(view(undefined), now)).toBe(false);
+    expect(santaMainAction(view(undefined, 2), now)).toBe("invite");
+  });
+
+  it("участнику жеребьёвку не предлагаем", () => {
+    const participant = { ...view(future), role: "participant" as const };
+    expect(santaMainAction(participant, now)).toBeNull();
+    expect(canDrawEarly(participant, now)).toBe(false);
   });
 });

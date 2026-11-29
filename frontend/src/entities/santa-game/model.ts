@@ -54,6 +54,10 @@ const timeOf = (iso: string) =>
     minute: "2-digit",
   });
 
+// «6 декабря, 20:00» — дата жеребьёвки «По дате» с временем (OR03).
+export const drawAtText = (drawAt: string) =>
+  `${formatDayMonth(drawAt)}, ${timeOf(drawAt)}`;
+
 // Подпись под запечатанным конвертом (DESIGN.md §7 SantaEnvelope): дата
 // жеребьёвки, если она назначена, иначе — состояние сбора. Жеребьёвка по
 // дате не прошла (Y09) — так и пишем: прошедшая дата крупно сбивала с толку.
@@ -68,7 +72,7 @@ export const drawLabel = (
   // С временем (auto-tasks-ux-7 OR03): «Жеребьёвка 5 декабря» без него
   // читалось как «весь день 5-го можно вступать».
   return view.game.drawAt
-    ? `Жеребьёвка ${formatDayMonth(view.game.drawAt)}, ${timeOf(view.game.drawAt)}`
+    ? `Жеребьёвка ${drawAtText(view.game.drawAt)}`
     : gatheringStatus(view);
 };
 
@@ -93,7 +97,7 @@ export const santaInviteText = (
 ) => {
   const head = `Тайный Санта «${game.title}»: бюджет до ${formatPrice(game.budget)}, обмен ${formatDayMonth(game.exchangeDate)}.`;
   return game.drawAt && Date.parse(game.drawAt) > now
-    ? `${head} Вступай до ${formatDayMonth(game.drawAt)}, ${timeOf(game.drawAt)} — потом жеребьёвка`
+    ? `${head} Вступай до ${drawAtText(game.drawAt)} — потом жеребьёвка`
     : `${head} Вступай!`;
 };
 
@@ -116,3 +120,41 @@ export const needsMoreMembers = (
   (view.role === "owner" || view.role === "participant") &&
   view.members.filter((member) => member.joined).length <
     MIN_SANTA_PARTICIPANTS;
+
+// Жеребьёвка «По дате» ещё впереди (auto-tasks-ux-8 OS01): игра ждёт
+// назначенного часа, а не «вступили трое».
+export const drawScheduledAhead = (
+  game: Pick<SantaView["game"], "drawAt" | "status">,
+  now: number,
+): boolean =>
+  game.status === "gathering" &&
+  game.drawAt !== undefined &&
+  Date.parse(game.drawAt) > now;
+
+// Главная (мандариновая) кнопка до жеребьёвки — у тех, кто в игре:
+// - вступивших меньше трёх (Y06) — «Позвать друзей»;
+// - организатор, «Когда все соберутся» или дата уже прошла — «Провести
+//   жеребьёвку»;
+// - организатор, «По дате» до даты (OS01) — «Позвать друзей»: HR разослал
+//   ссылку на 30 человек, вступили первые трое — большая «Провести
+//   жеребьёвку» закрыла бы игру для остальных. Провести раньше можно
+//   текстовой кнопкой под ней (canDrawEarly) — с подтверждением.
+// null — главной кнопки нет (участник в сборе, позванный, после жеребьёвки).
+export const santaMainAction = (
+  view: Pick<SantaView, "game" | "members" | "role">,
+  now: number,
+): "draw" | "invite" | null => {
+  if (needsMoreMembers(view)) return "invite";
+  if (view.role !== "owner" || view.game.status !== "gathering") return null;
+  return drawScheduledAhead(view.game, now) ? "invite" : "draw";
+};
+
+// «Провести жеребьёвку раньше» — текстовая кнопка под «Позвать друзей» в
+// игре «По дате» до даты (OS01).
+export const canDrawEarly = (
+  view: Pick<SantaView, "game" | "members" | "role">,
+  now: number,
+): boolean =>
+  view.role === "owner" &&
+  !needsMoreMembers(view) &&
+  drawScheduledAhead(view.game, now);

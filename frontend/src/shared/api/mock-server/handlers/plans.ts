@@ -851,8 +851,9 @@ export const expireDuePlans = async (
   return expired;
 };
 
-// POST /plans/:id/extend — «Продлить на сутки» (auto-tasks-ux-5 Y02): дата
-// закрыла план, а долистал меньше двоих. Новая дата — сутки от «сейчас»,
+// POST /plans/:id/extend — «Продлить» (auto-tasks-ux-5 Y02): дата закрыла
+// план, а долистал меньше двоих. Новая дата — ближайшие 20:00 не раньше
+// чем через 12 ч (auto-tasks-ux-8 OS08, extendedDeadlineAt),
 // план снова в колоде, долиставшие ждут остальных. Только организатор.
 // Повтор, пока дата впереди, ничего не меняет. Расширение TECH_SPEC §6.
 export const extendPlan: Handler = async (ctx, { params }) => {

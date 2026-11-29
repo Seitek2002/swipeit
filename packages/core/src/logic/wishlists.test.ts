@@ -19,6 +19,7 @@ import {
   guestListName,
   itemKeyOf,
   itemsInList,
+  listNameForOthers,
   MAX_WISHLISTS,
   maxWishlists,
   mergeOnMove,
@@ -515,6 +516,16 @@ describe("название для гостя (spec §2.2, §4.7)", () => {
     expect(showListName(list("wl_b", DEFAULT_WISHLIST_NAME))).toBe(true);
     expect(guestListName(general)).toBeUndefined();
     expect(guestListName(list("wl_a", "ДР"))).toBe("ДР");
+  });
+});
+
+describe("название чужого вишлиста в чипе (ux-8 WM01)", () => {
+  it("непереименованный по умолчанию — «Все желания», остальные — своим", () => {
+    expect(listNameForOthers(general)).toBe("Все желания");
+    expect(listNameForOthers({ ...general, name: "Всё подряд" })).toBe(
+      "Всё подряд",
+    );
+    expect(listNameForOthers(list("wl_ny", "Новый год"))).toBe("Новый год");
   });
 });
 

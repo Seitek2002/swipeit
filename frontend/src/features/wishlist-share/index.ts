@@ -1,3 +1,3 @@
 export { type SentReminder } from "./model";
-export { useSentReminder } from "./sent";
+export { useSentReminder, useWasSent } from "./sent";
 export { WishlistShareSheet } from "./ui";

@@ -370,7 +370,8 @@ describe("воронка P09", () => {
     const counted = await counts();
     expect(counted).toMatchObject({
       santa_created: 1,
-      santa_joined: 3,
+      // Организатор — тоже вступивший (metrics-3 M23).
+      santa_joined: 4,
       santa_drawn_group: 1,
       envelope_opened: 4,
       // Вишлисты пустые — у всех Сант мало желаний в бюджете.
@@ -928,7 +929,7 @@ describe("несколько вишлистов в отчётах (metrics-2 M18
     }));
     const off = formatFunnel(rows, 7, [], { multiWishlists: false });
     expect(off).toContain("Несколько вишлистов: выключено на сервере");
-    expect(off).not.toContain("отправили не «Общий»");
+    expect(off).not.toContain("отправили не главный");
     expect(off).not.toContain("(wishlist_list_created)");
     const section = off.slice(
       off.indexOf("Несколько вишлистов"),
@@ -938,7 +939,7 @@ describe("несколько вишлистов в отчётах (metrics-2 M18
     // Включено или неизвестно — раздел как был.
     for (const on of [true, undefined]) {
       expect(formatFunnel(rows, 7, [], { multiWishlists: on })).toContain(
-        "отправили вишлист → отправили не «Общий»",
+        "отправили вишлист → отправили не главный",
       );
     }
   });
@@ -991,7 +992,7 @@ describe("несколько вишлистов в отчётах (metrics-2 M18
       await readLive(database.db, catalog, NOW, { multiWishlists: true }),
     );
     expect(on).toContain(
-      "Несколько вишлистов: людей с 2+ непустыми вишлистами: 2; в играх Санты выбран не «Общий»: 1 из 3 участников",
+      "Несколько вишлистов: людей с 2+ непустыми вишлистами: 2; в играх Санты выбран не главный вишлист: 1 из 3 участников",
     );
     for (const secret of ["Секретный список", "Пустой", game.id]) {
       expect(on).not.toContain(secret);
@@ -1101,8 +1102,9 @@ describe("отчёт воронки M07", () => {
   });
 
   it("больше 100% — пояснение, а не «140%»", () => {
+    // metrics-3 M23: не обещаем «разные дни» — бывает и шаг B без шага A.
     expect(percent(7, 5)).toBe(
-      "> 100% — шаги из разных дней, смотри больший период",
+      "> 100% — у части дошедших первый шаг раньше периода или его нет",
     );
     expect(percent(1, 4)).toBe("25%");
     expect(percent(0, 0)).toBe("—");
@@ -1223,11 +1225,11 @@ describe("отчёт воронки M07", () => {
       Несколько вишлистов
                                           27.11  28.11  всего
         создали свой вишлист                  0      0      0  (wishlist_list_created)
-        отправили не «Общий»                  0      0      0  (wishlist_list_shared)
+        отправили не главный                  0      0      0  (wishlist_list_shared)
         из меню карточки в другой             0      0      0  (deck_menu_to_list)
         перенесли или скопировали             0      0      0  (wishlist_item_moved)
-        создали свой вишлист → отправили не «Общий»: — (0 из 0)
-        отправили вишлист → отправили не «Общий»: — (0 из 0)
+        создали свой вишлист → отправили не главный: — (0 из 0)
+        отправили вишлист → отправили не главный: — (0 из 0)
 
       Гость и петля
                                           27.11  28.11  всего
@@ -1235,7 +1237,7 @@ describe("отчёт воронки M07", () => {
         забронировали подарок                 0      2      2  (reservation_created)
         гость свайпает себе                   0      0      0  (guest_first_swipe)
         гость отправил свой                   0      0      0  (guest_shared)
-        открыли чужой вишлист → забронировали подарок: > 100% — шаги из разных дней, смотри больший период (2 из 1)
+        открыли чужой вишлист → забронировали подарок: > 100% — у части дошедших первый шаг раньше периода или его нет (2 из 1)
         открыли чужой вишлист → гость свайпает себе: 0% (0 из 1)
         гость свайпает себе → гость отправил свой: — (0 из 0)
 
@@ -1260,17 +1262,19 @@ describe("отчёт воронки M07", () => {
       Санта
                                           27.11  28.11  всего
         создали игру                          0      1      1  (santa_created)
-        вступили в игру                       0      4      4  (santa_joined)
+        открыли приглашение в игру            0      0      0  (santa_invite_opened)
+        в игре (с организатором)              0      4      4  (santa_joined)
         в выбранном вишлисте 3+ желания       0      0      0  (santa_member_wishlist)
         открыли письмо                        0      2      2  (envelope_opened)
         у подопечного меньше 3 в бюджете      0      0      0  (ward_empty)
         отметили «Купил»                      0      0      0  (santa_bought)
         купили из вишлиста                    0      0      0  (santa_bought_from_wishlist)
+        приглашение в игру открыли без профиля: 0 раз  (santa_invite_opened_anon)
         разыграно игр: 1  (santa_drawn_group)
         разыграно игр с тёзками: 0  (santa_drawn_with_namesakes)
         жеребьёвка по дате не прошла: 0 раз  (santa_draw_failed)
         убрали участника после жеребьёвки: 0 раз  (santa_removed_after_draw)
-        вступили в игру → в выбранном вишлисте 3+ желания: 0% (0 из 4)
+        в игре (с организатором) → в выбранном вишлисте 3+ желания: 0% (0 из 4)
         открыли письмо → у подопечного меньше 3 в бюджете: 0% (0 из 2)
         открыли письмо → отметили «Купил»: 0% (0 из 2)
         отметили «Купил» → купили из вишлиста: — (0 из 0)
@@ -1324,5 +1328,48 @@ describe("отчёт воронки M07", () => {
         из ленты: 3
         не указано: 2"
     `);
+  });
+});
+
+// metrics-3 M23: организатор вступает, создав игру, — он в обоих шагах
+// конверсии «в игре → 3+ желания», и та не бывает больше 100%.
+describe("в игре → 3+ желания: организатор в знаменателе (metrics-3 M23)", () => {
+  const conversion = async (emptyNames: readonly string[]) => {
+    const { products } = await testCatalog();
+    const likeThree = async (user: TestUser) => {
+      for (const product of products.slice(0, 3)) {
+        await swipe(user, product.id);
+      }
+    };
+    const owner = await server.newUser({ name: "Гульнара" });
+    await likeThree(owner);
+    const { game } = (
+      await server.request(owner, "POST", "/santa", {
+        title: "Офис",
+        budget: 1_000_000,
+        exchangeDate: "2026-12-25",
+        participantIds: [],
+      })
+    ).json() as { game: { id: string } };
+    for (const name of ["Азамат", "Нурай", "Бакыт", "Данияр"]) {
+      const member = await server.newUser({ name });
+      if (!emptyNames.includes(name)) await likeThree(member);
+      expect(
+        (await server.request(member, "POST", `/santa/${game.id}/join`))
+          .statusCode,
+      ).toBe(200);
+    }
+    return formatFunnel(await readFunnel(database.db, 14, NOW), 14);
+  };
+  const LINE = "в игре (с организатором) → в выбранном вишлисте 3+ желания";
+
+  it("организатор и 4 вступивших, у всех 3+ → 100% (5 из 5)", async () => {
+    const report = await conversion([]);
+    expect(report).toContain(`${LINE}: 100% (5 из 5)`);
+    expect(report).not.toContain("> 100%");
+  });
+
+  it("у одного вступившего пусто → 80% (4 из 5)", async () => {
+    expect(await conversion(["Бакыт"])).toContain(`${LINE}: 80% (4 из 5)`);
   });
 });

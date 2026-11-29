@@ -163,8 +163,9 @@ export const ExternalWishlistSchema = z.object({
     name: z.string(),
     avatarColor: z.enum(AVATAR_COLORS),
     userId: z.string().optional(),
-    // «для него / для неё» владельца — для «Вишлист Эрлана» (ux-7 NG02).
-    // Нет — пол неизвестен: заголовок без падежа.
+    // Устарело (ux-8 NH02): «для него / для неё» — фильтр ленты, а не пол.
+    // Клиент поле не читает, заголовок всегда без падежа по полу; старый
+    // сервер может его прислать.
     gender: z.enum(["female", "male"]).optional(),
   }),
   meta: z.object({

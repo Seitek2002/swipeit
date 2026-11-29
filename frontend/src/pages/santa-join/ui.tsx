@@ -450,7 +450,10 @@ const JoinContent = () => {
           </div>
         )}
       </div>
-      <div className="flex-none px-5 pt-2 pb-[calc(env(safe-area-inset-bottom)+16px)]">
+      {/* Закреплено снизу (auto-tasks-ux-8 OS04): со сроком и выбором из 2–3
+          вишлистов «Вступить в игру» на 360×640 уходила под сгиб — а ради
+          этой кнопки HR рассылает ссылку. Текст выше прокручивается под ней. */}
+      <div className="from-velvet sticky bottom-0 z-10 flex-none bg-linear-to-t from-80% to-transparent px-5 pt-5 pb-[calc(env(safe-area-inset-bottom)+16px)]">
         {closed ? (
           <ClosedActions
             closed={closed}

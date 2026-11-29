@@ -11,10 +11,10 @@ import { findNameLeaks } from "./privacy";
 // Репетиция с несколькими вишлистами (auto-tasks-metrics-2 M17): то, что
 // изменилось больше всего, — Санта по выбранному вишлисту, копии и брони по
 // ключу. Вторая игра из тех же профилей после основной: шесть человек.
-//   - организатор — с «Общим»;
+//   - организатор — с главным («Мои желания», до 0017 — «Общий»);
 //   - трое создают «Новый год» с 3 желаниями в бюджете и вступают с ним;
-//   - один — с пустым «Новым годом» и полным «Общим»;
-//   - один копирует желание в два вишлиста и вступает с «Общим».
+//   - один — с пустым «Новым годом» и полным главным;
+//   - один копирует желание в два вишлиста и вступает с главным.
 // Функция выключена на сервере (POST /wishlists → 403) — «пропущено».
 
 export type MultiStep = {
@@ -28,7 +28,7 @@ export type MultiStep = {
   log: (line: string) => void;
   must: (title: string, ok: boolean, detail?: string) => void;
   opsToken?: string;
-  // Профили с 3 желаниями в бюджете в «Общем» (шаг 3), без убранного.
+  // Профили с 3 желаниями в бюджете в главном (шаг 3), без убранного.
   people: readonly Person[];
 };
 
@@ -156,7 +156,7 @@ export const runMultiWishlists = async (step: MultiStep): Promise<void> => {
     `копий ${copies.length}, было ${before.body.wishCount}, стало ${after.body.wishCount}`,
   );
 
-  // Игра: организатор и копирующий — с «Общим», остальные — со своим.
+  // Игра: организатор и копирующий — с главным, остальные — со своим.
   const created = await api.call<SantaView>(owner, "POST", "/santa", {
     body: {
       title: TITLE,
@@ -195,7 +195,7 @@ export const runMultiWishlists = async (step: MultiStep): Promise<void> => {
     `${ready.length}`,
   );
   const liveLine =
-    "6 участников, 0 позваны и не вступили, с вишлистом 5, из них 3+ желания в бюджете — 5";
+    "6 участников, с вишлистом 5, из них 3+ желания в бюджете — 5";
   if (step.opsToken) {
     const report = await api.raw(
       "/v1/ops/report?days=1&internal=1",
@@ -285,8 +285,8 @@ export const runMultiWishlists = async (step: MultiStep): Promise<void> => {
     `статус ${bought.status}`,
   );
 
-  // Подопечный после жеребьёвки переключил игру на «Общий»: Санта сразу
-  // видит его, «Купил» остался.
+  // Подопечный после жеребьёвки переключил игру на главный вишлист («Мои
+  // желания»): Санта сразу видит его, «Купил» остался.
   const lists = await api.call<WishlistsResponse>(ward, "GET", "/wishlists");
   const generalId = lists.body.lists?.find((list) => list.isDefault)?.id ?? "";
   const switched = await api.call(ward, "POST", "/santa/:id/wishlist", {
@@ -300,7 +300,7 @@ export const runMultiWishlists = async (step: MultiStep): Promise<void> => {
     (seen.body.me?.ward?.wishlist ?? []).map((wish) => wish.key),
   );
   check(
-    "смена вишлиста после жеребьёвки: Санта видит «Общий», «Купил» остался",
+    "смена вишлиста после жеребьёвки: Санта видит главный вишлист, «Купил» остался",
     switched.ok &&
       generalKeys.length > 0 &&
       generalKeys.every((key) => letterKeys.has(key)) &&

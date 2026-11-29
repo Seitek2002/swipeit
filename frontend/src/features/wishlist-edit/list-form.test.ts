@@ -5,6 +5,7 @@ import { ApiError, WISHLIST_ERRORS } from "@/shared/api";
 
 import {
   LIST_HINTS,
+  createdToast,
   hintsFor,
   listErrorOf,
   listNameError,
@@ -102,5 +103,14 @@ describe("подсказки и повод (spec §4.1)", () => {
     expect(
       occasionForName("Новый год на даче", { birthdayKnown: true }),
     ).toBeUndefined();
+  });
+});
+
+describe("тост нового вишлиста (WM06)", () => {
+  it("стал главным — говорим, что «Хочу» теперь туда", () => {
+    expect(createdToast("Офис", true)).toBe(
+      "Вишлист «Офис» готов — «Хочу» теперь попадают сюда",
+    );
+    expect(createdToast("Офис", false)).toBe("Вишлист «Офис» готов");
   });
 });

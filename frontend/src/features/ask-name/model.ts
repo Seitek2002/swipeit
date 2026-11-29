@@ -4,9 +4,9 @@ export const NAME_MAX = 40;
 
 // Подписи NameSheet по месту (DESIGN.md §7 NameSheet).
 export const NAME_CAPTIONS = {
-  // Имя не просклонять (пол неизвестен) — без «Вишлист Эрлан» (NG02).
-  wishlist: (name: string, gender?: "female" | "male") => {
-    const owner = knownGenitive(name, gender);
+  // Имя не просклонять (пол не собираем, NH02) — без «Вишлист Эрлан» (NG02).
+  wishlist: (name: string) => {
+    const owner = knownGenitive(name);
     return owner
       ? `Друзья увидят: «Вишлист ${owner}»`
       : `Друзья увидят вишлист с именем «${name.trim()}»`;

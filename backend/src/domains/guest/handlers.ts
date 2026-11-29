@@ -58,7 +58,7 @@ import {
 } from "../../db/schema";
 import { datesOf } from "../dates/handlers";
 import { pickShare } from "../pick/handlers";
-import { hasStep, reachStep } from "../funnel/steps";
+import { countAnonymous, hasStep, reachStep } from "../funnel/steps";
 import { areFriends, makeFriends } from "../friends/handlers";
 import { lockMe, readMe, readUser, type UserRow } from "../users/queries";
 import {
@@ -162,10 +162,7 @@ const guestView = async (
       name: owner.name ?? "",
       avatarColor: owner.avatarColor as GuestWishlist["owner"]["avatarColor"],
       userId: owner.id,
-      // «Вишлист Эрлана» (NG02): пол — по «Показывать подарки».
-      ...(owner.audience === "female" || owner.audience === "male"
-        ? { gender: owner.audience }
-        : {}),
+      // Пола нет (ux-8 NH02): «для неё / для него» — фильтр ленты, а не пол.
     },
     meta: {
       ...(occasion ? { occasion } : {}),
@@ -404,6 +401,41 @@ const reservedRecently = async (
   return Boolean(row);
 };
 
+// Открыли приглашение в игру (auto-tasks-metrics-3 M22): после OR04 все
+// приходят по ссылке, и «вступили из позванных» всегда 100%. Здесь — кто
+// открыл и мог не вступить. С профилем — строка «игра × человек» (первое
+// открытие) и шаг воронки; организатор своей ссылки не в счёт. Без профиля —
+// только число у игры и счётчик дня: id нет. Фоновое перечитывание и
+// репетиция открытий не добавляют.
+const recordSantaInviteOpen = async (ctx: ServerContext, gameId: string) => {
+  if (ctx.isRefetch) return;
+  const now = ctx.clock.now();
+  if (!ctx.userId) {
+    if (ctx.rehearsal) return;
+    const opened = await ctx.tx
+      .update(santaGames)
+      .set({ inviteOpensAnon: sql`${santaGames.inviteOpensAnon} + 1` })
+      .where(eq(santaGames.id, gameId))
+      .returning({ id: santaGames.id });
+    if (opened.length > 0) {
+      await countAnonymous(ctx.tx, "santa_invite_opened_anon", now);
+    }
+    return;
+  }
+  const visitor = await readUser(ctx.tx, ctx.userId);
+  if (!visitor) return;
+  const { rows } = await ctx.tx.execute<{ id: string }>(sql`
+    insert into santa_invite_opens (game_id, user_id, opened_at)
+    select g.id, ${visitor.id}, ${new Date(now)} from santa_games g
+    where g.id = ${gameId} and g.owner_id <> ${visitor.id}
+    on conflict do nothing
+    returning game_id as id
+  `);
+  if (rows.length > 0) {
+    await reachStep(ctx.tx, visitor.id, "santa_invite_opened", now);
+  }
+};
+
 // GET /share/:code — по виду ссылки (§6.2). Вишлист: открывший с профилем
 // становится другом владельцу (§4.3) — в момент открытия, а не брони, чтобы
 // новый друг не подсказал владельцу, кто бронировал.
@@ -477,6 +509,7 @@ export const getShare: ServerHandler = async (ctx, { params }) => {
     case "plan":
       return { kind: "plan", planId: link.targetId };
     case "santa":
+      await recordSantaInviteOpen(ctx, link.targetId);
       return { kind: "santa", gameId: link.targetId };
     default: {
       // «Выбери подарок сам» — ссылка-фильтр и ответ (B09).

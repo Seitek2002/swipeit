@@ -20,6 +20,7 @@ import {
 } from "@/shared/ui";
 
 import {
+  createdToast,
   hintsFor,
   listErrorOf,
   listNameError,
@@ -81,7 +82,7 @@ export const WishlistCreateSheet = ({
       },
       {
         onSuccess: (list) => {
-          toast(`Вишлист «${list.name}» готов`);
+          toast(createdToast(list.name, main));
           onCreated?.(list, main);
           onClose();
         },

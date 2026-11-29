@@ -164,7 +164,7 @@ const PickSwipe = ({
 }) => {
   const [sendOpen, setSendOpen] = useState(false);
   // Имя спрашиваем там, где его увидят: выбор уходит отправителю с именем
-  // друга («Айгерим выбрала 5 подарков», DESIGN.md §8.6).
+  // друга («Айгерим: выбрано 5 подарков», DESIGN.md §8.6).
   const caption = nameCaption(request);
   const requireName = useRequireName(caption, request.toName);
   const picks = useQuery({

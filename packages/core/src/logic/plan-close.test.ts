@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { computeMatches } from "./matches";
 import {
   closeAtDeadline,
-  EXTRA_ROUND_MS,
   extendDeadline,
+  extendedDeadlineAt,
   extendRefusal,
   isTimedOutWithoutResults,
 } from "./plan-close";
@@ -85,7 +85,7 @@ describe("«Продлить на сутки»", () => {
     expect(extendDeadline(plan, NOW)).toBe(true);
     expect(plan).toMatchObject({
       status: "swiping",
-      deadline: new Date(NOW + EXTRA_ROUND_MS).toISOString(),
+      deadline: new Date(extendedDeadlineAt(NOW)).toISOString(),
       finishedIds: ["a"],
       votes: {},
     });
@@ -93,7 +93,7 @@ describe("«Продлить на сутки»", () => {
     expect(plan.timedOut).toBeUndefined();
     // Повтор — ничего не меняет.
     expect(extendDeadline(plan, NOW + 1_000)).toBe(false);
-    expect(plan.deadline).toBe(new Date(NOW + EXTRA_ROUND_MS).toISOString());
+    expect(plan.deadline).toBe(new Date(extendedDeadlineAt(NOW)).toISOString());
   });
 
   it("нельзя: «Прямо сейчас», лобби, решено, итоги без отстающих", () => {
@@ -105,5 +105,22 @@ describe("«Продлить на сутки»", () => {
       extendRefusal({ mode: "deadline", status: "decided", timedOut: true }),
     ).toBeTruthy();
     expect(extendRefusal({ mode: "deadline", status: "results" })).toBeTruthy();
+  });
+});
+
+describe("срок продления (auto-tasks-ux-8 OS08)", () => {
+  // Местное время — тест не зависит от пояса машины.
+  const at = (day: number, hour: number, minute = 0) =>
+    new Date(2026, 11, day, hour, minute).getTime();
+
+  it("до ближайших 20:00 не раньше чем через 12 часов", () => {
+    // 05:52 — сегодня в 20:00 (через 14 ч).
+    expect(extendedDeadlineAt(at(1, 5, 52))).toBe(at(1, 20));
+    // 19:00 — сегодня через час мало, завтра в 20:00.
+    expect(extendedDeadlineAt(at(1, 19))).toBe(at(2, 20));
+    // 23:40 — не на сутки до 23:40, а завтра в 20:00.
+    expect(extendedDeadlineAt(at(1, 23, 40))).toBe(at(2, 20));
+    // Ровно 08:00 — до 20:00 ровно 12 ч, этого хватает.
+    expect(extendedDeadlineAt(at(1, 8))).toBe(at(1, 20));
   });
 });

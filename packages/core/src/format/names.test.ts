@@ -60,7 +60,7 @@ describe("тёзки (R04)", () => {
 });
 
 describe("заголовок вишлиста (NG02)", () => {
-  it("пол неизвестен, имя на согласную — подпись «Вишлист» над именем", () => {
+  it("имя на согласную — подпись «Вишлист» над именем", () => {
     expect(wishlistTitle("Эрлан")).toEqual({
       caption: "Вишлист",
       title: "Эрлан",
@@ -69,13 +69,18 @@ describe("заголовок вишлиста (NG02)", () => {
     expect(knownGenitive("Эрлан")).toBeNull();
   });
 
-  it("пол известен или имя склоняется — одной строкой", () => {
-    expect(wishlistTitle("Эрлан", "male")).toEqual({ title: "Вишлист Эрлана" });
+  it("имя склоняется — одной строкой", () => {
     expect(wishlistTitle("Дана")).toEqual({ title: "Вишлист Даны" });
-    expect(wishlistTitle("Айгерим", "female")).toEqual({
-      title: "Вишлист Айгерим",
-    });
+    expect(wishlistTitle("Илья")).toEqual({ title: "Вишлист Ильи" });
     expect(wishlistTitleText("Дана")).toBe("Вишлист Даны");
+  });
+
+  it("пол не собираем (NH02): женское и мужское на согласную — подписью", () => {
+    expect(wishlistTitle("Айгерим")).toEqual({
+      caption: "Вишлист",
+      title: "Айгерим",
+    });
+    expect(wishlistTitleText("Тимур")).toBe("Вишлист: Тимур");
   });
 
   it("без имени — просто «Вишлист»", () => {

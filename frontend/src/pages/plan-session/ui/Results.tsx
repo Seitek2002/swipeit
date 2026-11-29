@@ -127,6 +127,18 @@ export const Results = ({ view, meId }: Props) => {
     onSuccess,
     onError,
   });
+  // Вариант один — совпадение одно, «Почти» нет (auto-tasks-ux-8 OS11):
+  // голосовать не из чего, организатору — «Утвердить: …» сразу.
+  const onlyOption =
+    candidates.source === "matches" && votable.length === 1
+      ? votable[0]
+      : undefined;
+  const choose = useMutation({
+    mutationFn: (activityId: string) =>
+      decidePlan(plan.id, { method: "owner", activityId }),
+    onSuccess,
+    onError,
+  });
   const approve = useMutation({
     mutationFn: (activityId: string) =>
       decidePlan(plan.id, { method: "vote", activityId }),
@@ -373,15 +385,28 @@ export const Results = ({ view, meId }: Props) => {
             {labels.forGuests}
           </p>
         )}
-        {!(voting && hasVotes) && (
-          <Button
-            size="lg"
-            variant="secondary"
-            onClick={() => setVoting(!voting)}
-          >
-            {voting ? "Назад к совпадениям" : "Выбрать самим"}
-          </Button>
-        )}
+        {onlyOption && !voting
+          ? // Голосовать не из чего (OS11) — утвердить единственный вариант.
+            isOwner && (
+              <Button
+                size="lg"
+                variant="secondary"
+                loading={choose.isPending}
+                disabled={spin.isPending}
+                onClick={() => choose.mutate(onlyOption)}
+              >
+                Утвердить: {byId.get(onlyOption)?.title ?? ""}
+              </Button>
+            )
+          : !(voting && hasVotes) && (
+              <Button
+                size="lg"
+                variant="secondary"
+                onClick={() => setVoting(!voting)}
+              >
+                {voting ? "Назад к совпадениям" : "Выбрать самим"}
+              </Button>
+            )}
       </div>
       <ConfirmDialog
         open={confirmId !== null}

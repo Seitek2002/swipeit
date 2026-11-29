@@ -18,12 +18,14 @@ import {
   InviteFriendsButton,
   SANTA_WISHLIST_PARAM,
   type SantaView,
+  canDrawEarly,
   drawFailedNote,
   drawLabel,
   gatheringIssue,
   needsMoreMembers,
   ownerName,
   santaInviteText,
+  santaMainAction,
   santaTerms,
   useSantaGame,
 } from "@/entities/santa-game";
@@ -54,6 +56,7 @@ import {
   toast,
 } from "@/shared/ui";
 
+import { withPendingBought } from "../model/bought";
 import { remindWishlistNames } from "../model/letters";
 import {
   askOwnerToRemove,
@@ -73,7 +76,7 @@ import {
   staleLetters,
 } from "../model/stale-letters";
 import { wardLetterLine } from "../model/ward";
-import { BoughtSection } from "./BoughtSheet";
+import { BoughtSection, usePendingBought } from "./BoughtSheet";
 import { EditGameAction, EditGameLink } from "./EditGame";
 import { Exclusions } from "./Exclusions";
 import { LettersReady } from "./LettersReady";
@@ -290,7 +293,14 @@ const GameContent = () => {
   const game = useSantaGame(id);
   // «Убрать» ждёт «Отменить» (OR06) — человека на экране уже нет.
   const removal = usePendingRemoval(id ?? "");
-  const view = game.data && withoutMember(game.data, removal.pendingId);
+  // Смена покупки ждёт «Отменить» (OS06) — на экране уже новая.
+  const bought = usePendingBought(id ?? "");
+  const view =
+    game.data &&
+    withPendingBought(
+      withoutMember(game.data, removal.pendingId),
+      bought.pending,
+    );
 
   // Чужой по ссылке — на экран приглашения.
   useEffect(() => {
@@ -362,6 +372,11 @@ const GameContent = () => {
   const remindNames = remindWishlistNames(view.members, meId);
   // Вступивших меньше трёх (Y06) — главное действие «Позвать друзей».
   const moreMembers = needsMoreMembers(view);
+  // Главная кнопка: «Позвать друзей» и в игре «По дате» до даты (OS01) —
+  // тогда «Провести жеребьёвку раньше» текстом под ней.
+  const now = clock.now();
+  const mainAction = santaMainAction(view, now);
+  const early = canDrawEarly(view, now);
   const envelope = view.me?.envelope ?? "sealed";
   // Жеребьёвка по дате не прошла (R08): организатору — почему и что
   // делать, остальным — что ждём его.
@@ -446,17 +461,17 @@ const GameContent = () => {
                 )}
               </p>
             )}
-            {moreMembers ? (
+            {mainAction === "invite" && (
               <InviteFriendsButton game={view.game} />
-            ) : (
-              isOwner && (
-                <SantaDrawButton
-                  view={view}
-                  meId={meId}
-                  onAddExclusion={() => setPairOpen(true)}
-                  beforeDraw={removal.flush}
-                />
-              )
+            )}
+            {(mainAction === "draw" || early) && (
+              <SantaDrawButton
+                view={view}
+                meId={meId}
+                onAddExclusion={() => setPairOpen(true)}
+                beforeDraw={removal.flush}
+                early={early}
+              />
             )}
             {view.role === "invited" ? (
               <Button
@@ -508,12 +523,13 @@ const GameContent = () => {
           <WardWishlist
             items={ward.wishlist}
             name={ward.name}
+            audience={ward.audience}
             budget={view.game.budget}
             listUpdatedAt={ward.listUpdatedAt}
           />
           {/* «Какой подарок?» (X02, Y05): выбранное желание бронируется —
               друзья подопечного не купят второе такое же. */}
-          <BoughtSection view={view} items={ward.wishlist} />
+          <BoughtSection view={view} items={ward.wishlist} deferred={bought} />
         </>
       )}
 

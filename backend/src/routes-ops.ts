@@ -38,6 +38,8 @@ const QuerySchema = z.object({
     .string()
     .regex(/^[A-Za-z0-9]{1,32}$/)
     .optional(),
+  // Сколько человек ждёт организатор (metrics-3 M22) — только с pilot=1.
+  expected: z.coerce.number().int().min(1).max(1000).optional(),
 });
 
 const LIMIT_PER_MINUTE = 10;
@@ -109,11 +111,12 @@ export const registerOps = (
     hits.set(request.ip, [...recent, now]);
     const query = QuerySchema.safeParse(request.query);
     if (!query.success) return notFound();
-    const { days, since, internal, pilot, game } = query.data;
+    const { days, since, internal, pilot, game, expected } = query.data;
     if (pilot === "1") {
       const result = await buildPilotReport(deps.db.db, {
         since: since ?? toDateKey(now - (days - 1) * DAY_MS),
         ...(game ? { gameCode: game } : {}),
+        ...(expected === undefined ? {} : { expected }),
         includeInternal: internal === "1",
         botEnabled: deps.botEnabled ?? true,
         now,

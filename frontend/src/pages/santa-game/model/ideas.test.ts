@@ -4,8 +4,19 @@ import type { Product } from "@/entities/product";
 
 import { needsSantaIdeas, santaIdeas } from "./ideas";
 
-const product = (id: string, category: string, priceMin: number) =>
-  ({ id, category, priceMin, priceMax: priceMin }) as unknown as Product;
+const product = (
+  id: string,
+  category: string,
+  priceMin: number,
+  audience: Product["audience"] = "all",
+) =>
+  ({
+    id,
+    category,
+    priceMin,
+    priceMax: priceMin,
+    audience,
+  }) as unknown as Product;
 
 describe("идеи для Санты (P05)", () => {
   it("до 6 штук, все не дороже бюджета, не больше двух из категории", () => {
@@ -45,5 +56,20 @@ describe("идеи для Санты (P05)", () => {
     expect(needsSantaIdeas(0)).toBe(true);
     expect(needsSantaIdeas(2)).toBe(true);
     expect(needsSantaIdeas(3)).toBe(false);
+  });
+
+  it("кому подарок (auto-tasks-ux-8 OS02): для него — без «для неё», и наоборот", () => {
+    const feed = [
+      product("shadows", "beauty", 900, "female"),
+      product("old-spice", "beauty", 700, "male"),
+      product("mug", "home", 500),
+    ];
+    const ids = (audience?: Product["audience"]) =>
+      santaIdeas(feed, 2000, new Set(), audience).map((p) => p.id);
+    expect(ids("male")).toEqual(["old-spice", "mug"]);
+    expect(ids("female")).toEqual(["shadows", "mug"]);
+    // Не знаем — только подарки для всех.
+    expect(ids("all")).toEqual(["mug"]);
+    expect(ids(undefined)).toEqual(["mug"]);
   });
 });

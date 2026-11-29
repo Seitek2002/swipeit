@@ -112,7 +112,10 @@ const decodeOccasion = (
 const isWebUrl = (value: string | undefined): value is string =>
   Boolean(value && value.length <= 500 && /^https?:\/\//i.test(value));
 
-// Пол — для «Азамату», «Айгерим выбрала», «Вишлист Эрлана» (NG02); по «Показывать подарки» профиля.
+// «Показывать подарки» ссылки-фильтра: f — для неё, m — для него. Тот же
+// f/m раньше писали и как пол человека (o.g, f.g, b.g) — это был фильтр
+// ленты, а не пол (ux-8 NH02): старые ссылки с ним открываются, новые его
+// не пишут, при разборе он отбрасывается.
 type Gender = "female" | "male";
 const GenderShort = z.enum(["f", "m"]);
 const toGender = (g?: "f" | "m"): Gender | undefined =>
@@ -126,8 +129,7 @@ const WishlistShort = z.object({
     c: z.enum(AVATAR_COLORS),
     u: z.string().max(40).optional(),
     b: z.string().max(5).optional(),
-    // Пол владельца — только если он выбрал «для него / для неё». Нет —
-    // заголовок без падежа: «Вишлист» над именем.
+    // Старые ссылки (NH02): принимаем и отбрасываем.
     g: GenderShort.optional(),
   }),
   oc: OccasionShort.optional(),
@@ -186,7 +188,6 @@ export type SharedWishlist = {
   owner: {
     avatarColor: (typeof AVATAR_COLORS)[number];
     birthday?: string;
-    gender?: Gender;
     name: string;
     userId?: string;
   };
@@ -199,7 +200,6 @@ export const encodeWishlist = (wishlist: SharedWishlist): string =>
       c: wishlist.owner.avatarColor,
       u: wishlist.owner.userId,
       b: wishlist.owner.birthday,
-      g: fromGender(wishlist.owner.gender),
     },
     oc: encodeOccasion(wishlist.occasion),
     m: wishlist.message?.slice(0, 200) || undefined,
@@ -238,7 +238,6 @@ export const decodeWishlist = (
       avatarColor: short.o.c,
       userId: short.o.u,
       birthday: short.o.b,
-      gender: toGender(short.o.g),
     },
     occasion: decodeOccasion(short.oc),
     message: short.m,
@@ -274,6 +273,7 @@ const PickRequestShort = z.object({
     n: z.string().min(1).max(40),
     c: z.enum(AVATAR_COLORS),
     u: z.string().max(40).optional(),
+    // Старые ссылки (NH02): принимаем и отбрасываем.
     g: GenderShort.optional(),
   }),
   to: z.string().max(40).optional(),
@@ -306,7 +306,6 @@ export type SharedPickRequest = {
   };
   from: {
     avatarColor: (typeof AVATAR_COLORS)[number];
-    gender?: Gender;
     name: string;
     userId?: string;
   };
@@ -326,7 +325,6 @@ export const encodePickRequest = (request: SharedPickRequest): string =>
       n: request.from.name,
       c: request.from.avatarColor,
       u: request.from.userId,
-      g: fromGender(request.from.gender),
     },
     to: request.toName || undefined,
     fl: {
@@ -357,7 +355,6 @@ export const decodePickRequest = (
       name: short.f.n,
       avatarColor: short.f.c,
       userId: short.f.u,
-      gender: toGender(short.f.g),
     },
     toName: short.to,
     filters: {
@@ -381,6 +378,7 @@ const PickAnswerShort = z.object({
     c: z.enum(AVATAR_COLORS),
     // id профиля друга: два ответа от разных «Айгерим» не сливаются в один.
     u: z.string().max(40).optional(),
+    // Старые ссылки (NH02): принимаем и отбрасываем.
     g: GenderShort.optional(),
   }),
   p: z
@@ -397,7 +395,6 @@ const PickAnswerShort = z.object({
 export type SharedPickAnswer = {
   by: {
     avatarColor: (typeof AVATAR_COLORS)[number];
-    gender?: Gender;
     name: string;
     userId?: string;
   };
@@ -416,7 +413,6 @@ export const encodePickAnswer = (answer: SharedPickAnswer): string =>
       n: answer.by.name,
       c: answer.by.avatarColor,
       u: answer.by.userId,
-      g: fromGender(answer.by.gender),
     },
     p: answer.picks.map((pick) => ({
       p: pick.productId,
@@ -439,7 +435,6 @@ export const decodePickAnswer = (
       name: short.b.n,
       avatarColor: short.b.c,
       userId: short.b.u,
-      gender: toGender(short.b.g),
     },
     picks: short.p.map((pick) => ({
       productId: pick.p,

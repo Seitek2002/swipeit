@@ -578,6 +578,23 @@ describe("приватность пар", () => {
     expect(after[0]?.me?.ward?.id).toBe(drawn.me?.ward?.id);
     // Вишлиста подопечного в списке нет — только профиль.
     expect(after[0]?.me?.ward).not.toHaveProperty("wishlist");
+    expect(after[0]?.me?.ward).not.toHaveProperty("audience");
+  });
+
+  it("кому подарок (auto-tasks-ux-8 OS02): ward.audience — только у Санты, из профиля подопечного", async () => {
+    const drawn = await drawnGame();
+    const id = drawn.game.id;
+    const assignments = db.snapshot()?.santaGames[id]?.assignments ?? {};
+    const users = db.snapshot()?.users ?? {};
+    for (const userId of [DEMO_USER_ID, ...BOTS]) {
+      const view = await call<SantaView>("GET", gamePath(id), userId);
+      const wardId = assignments[userId] ?? "";
+      expect(view.me?.ward?.audience).toBe(users[wardId]?.audience);
+      expect(JSON.stringify(view).split('"audience"')).toHaveLength(2);
+    }
+    const stranger = await newUser("Бакыт");
+    const outside = await call<SantaView>("GET", gamePath(id), stranger.id);
+    expect(JSON.stringify(outside)).not.toContain('"audience"');
   });
 });
 

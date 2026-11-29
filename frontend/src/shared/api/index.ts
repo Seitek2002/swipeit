@@ -121,7 +121,11 @@ export {
   type VoteTally,
 } from "./plans/matches";
 export { plannedDeckSize, QUICK_DECK_SIZE } from "./plans/deck";
-export { isTimedOutWithoutResults, MIN_FINISHED_TO_CLOSE } from "./plans/close";
+export {
+  extendedDeadlineAt,
+  isTimedOutWithoutResults,
+  MIN_FINISHED_TO_CLOSE,
+} from "./plans/close";
 export {
   closePlan,
   leavePlan,
@@ -308,6 +312,7 @@ export {
   DEFAULT_WISHLIST_NAME,
   distinctWishCount,
   itemKeyOf,
+  listNameForOthers,
   MAX_WISHLISTS,
   pickSantaWishlist,
   sameWishlistName,

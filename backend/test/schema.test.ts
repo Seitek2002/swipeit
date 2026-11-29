@@ -41,9 +41,9 @@ describe("миграции", () => {
     await runMigrations(db);
     expect((await tables()).rows[0]).toEqual(before);
     // 21 таблица §4.2 + funnel_daily (P09) + wishlist_views (X03) + notifications (S10) + errors_daily (M05) + wishlists
-    // (spec-multi-wishlists, 0015); служебная таблица drizzle — в своей
-    // схеме.
-    expect(before.n).toBe(26);
+    // (spec-multi-wishlists, 0015) + santa_invite_opens (metrics-3 M22,
+    // 0018); служебная таблица drizzle — в своей схеме.
+    expect(before.n).toBe(27);
   });
 });
 

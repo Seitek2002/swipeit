@@ -2,7 +2,7 @@ import { isWishlistDeleted } from "@/entities/wishlist";
 
 import { WISHLIST_ERRORS, isApiError } from "@/shared/api";
 import { REMOTE_COPY, ROUTES } from "@/shared/config";
-import { knownGenitive } from "@/shared/lib/format";
+import { knownGenitive, wishlistTitleText } from "@/shared/lib/format";
 
 // Следующий шаг гостя после брони и внизу страницы (auto-tasks P01, виральная
 // петля PRD §5: тот, кому дарят, приводит тех, кто дарит).
@@ -27,9 +27,9 @@ export const isDeletedWishlistError = (error: unknown): boolean =>
     error.message === WISHLIST_ERRORS.deleted);
 
 // «Открыть профиль Даны»; имя не просклонять — «Открыть профиль: Эрлан»
-// (NG02), а не «Открыть профиль Эрлан».
-const profileLabel = (name: string, gender?: "female" | "male") => {
-  const owner = knownGenitive(name, gender);
+// (NG02), а не «Открыть профиль Эрлан». Пол не собираем (NH02).
+const profileLabel = (name: string) => {
+  const owner = knownGenitive(name);
   return owner ? `Открыть профиль ${owner}` : `Открыть профиль: ${name.trim()}`;
 };
 
@@ -46,7 +46,7 @@ export const deletedWishlistAction = ({
   friendIds: readonly string[];
   // Кто открыл ссылку; нет профиля — undefined.
   myId?: string;
-  owner?: { gender?: "female" | "male"; name: string; userId?: string };
+  owner?: { name: string; userId?: string };
 }): { href: string; label: string; mine?: true } => {
   if (myId && owner?.userId === myId) {
     return { href: ROUTES.WISHLIST, label: "Открыть мой вишлист", mine: true };
@@ -54,7 +54,7 @@ export const deletedWishlistAction = ({
   return owner?.userId && owner.name.trim() && friendIds.includes(owner.userId)
     ? {
         href: ROUTES.FRIEND_PROFILE(owner.userId),
-        label: profileLabel(owner.name, owner.gender),
+        label: profileLabel(owner.name),
       }
     : { href: ROUTES.GIFTS, label: REMOTE_COPY.buildOwnWishlist };
 };
@@ -62,3 +62,12 @@ export const deletedWishlistAction = ({
 // Подпись владельцу под «Этот вишлист удалили»: куда делись желания (NG04).
 export const deletedWishlistMineText = (defaultName: string) =>
   `Желания из него — в «${defaultName}»`;
+
+// Вкладка гостя (ux-8 NH06): из чата открывают две-три ссылки — вкладки
+// различаются по имени. Форма без падежа по полу, как заголовок: «Вишлист:
+// Тимур — SwipeIt», «Вишлист Даны — SwipeIt»; у названного вишлиста —
+// «Вишлист: Тимур, «Новый год» — SwipeIt».
+export const guestTabTitle = (ownerName: string, listName?: string) => {
+  const name = listName?.trim();
+  return `${wishlistTitleText(ownerName)}${name ? `, «${name}»` : ""} — SwipeIt`;
+};

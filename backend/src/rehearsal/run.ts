@@ -161,6 +161,48 @@ export const runRehearsal = async (
     log(`\n${name}`);
   };
 
+  // Отчёт пилота после M22–M26 (metrics-3 M25): вступили по ссылке, кто
+  // открыл приглашение, когорта «Вокруг Санты», бот и строки после обмена.
+  // Один участник убран после жеребьёвки (шаг 9) — он тоже «дошёл до игры».
+  // Когорта и «создали профиль» — за период: прошлые репетиции того же дня
+  // туда тоже попадают, поэтому «не меньше».
+  const checkPilotM25 = (text: string, people: number) => {
+    const invited = people - 1;
+    const exact = [
+      `вступили: ${people - 1} (организатор и ${people - 2} по ссылке)`,
+      `открыли приглашение: с профилем ${invited}, из них не вступили 0; без профиля 0 раз`,
+      // Репетиция не входит через Telegram: боту писать некому.
+      `бот: могут получать 0 из ${people - 1} участников`,
+      "заходили после обмена: обмен ещё не прошёл",
+    ];
+    for (const line of exact) {
+      check(`в отчёте пилота «${line}»`, text.includes(line));
+    }
+    check(
+      "в отчёте пилота нет «позванных»",
+      !text.includes("позванных") && !text.includes("позваны"),
+    );
+    const created =
+      /создали профиль: (\d+), из них вступили в эту игру: (\d+)/.exec(text);
+    check(
+      `в отчёте пилота «создали профиль: ≥ ${invited}, из них вступили в эту игру: ${invited}»`,
+      Boolean(created) &&
+        Number(created?.[1]) >= invited &&
+        Number(created?.[2]) === invited,
+      created?.[0] ?? "строки нет",
+    );
+    const cohort = /\n {2}пришли: (\d+)\n/.exec(text);
+    check(
+      `когорта в отчёте пилота: «Вокруг Санты: пришли: ≥ ${invited}»`,
+      Boolean(cohort) && Number(cohort?.[1]) >= invited,
+      cohort?.[0]?.trim() ?? "строки нет",
+    );
+    check(
+      "когорта в отчёте пилота: «собрали 5 «Хочу» (могли отправить)»",
+      text.includes("собрали 5 «Хочу» (могли отправить): "),
+    );
+  };
+
   const n = options.people;
   let tomorrow = "";
 
@@ -192,11 +234,13 @@ export const runRehearsal = async (
     let rateLimited = 0;
     for (let index = 0; index < n; index += 1) {
       const started = Date.now();
+      // Вступающие — «по приглашению в Санту», как у фронта по ссылке
+      // (metrics-3 M25): иначе когорта отчёта пилота всегда пуста.
       const created = await api.call<{ me: { id: string }; token: string }>(
         null,
         "POST",
         "/users",
-        { body: {} },
+        { body: index === 0 ? {} : { via: "santa_invite" } },
       );
       if (created.status === 429) rateLimited += 1;
       if (created.ok) {
@@ -816,6 +860,9 @@ export const runRehearsal = async (
           expected.every((line) => pilot.text.includes(line)),
         `статус ${pilot.status}`,
       );
+      if (members >= PILOT_MIN_GROUP) {
+        checkPilotM25(pilot.text, n);
+      }
     } else {
       log("  пропущен: нет --ops-token");
     }

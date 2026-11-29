@@ -21,7 +21,7 @@ export {
   NBSP,
   NNBSP,
 } from "./format-price";
-export { plural, pluralize } from "./plural";
+export { pickedGifts, plural, pluralize } from "./plural";
 export {
   dative,
   genitive,

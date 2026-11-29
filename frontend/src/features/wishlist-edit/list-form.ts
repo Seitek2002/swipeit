@@ -74,3 +74,10 @@ export const occasionForName = (
   if (hint.kind === "birthday" && !birthdayKnown) return undefined;
   return { kind: hint.kind };
 };
+
+// Тост «Вишлист готов» (ux-8 WM06): стал главным — так и говорим, иначе
+// «Хочу» молча уходят в новый, пустой вишлист.
+export const createdToast = (name: string, madeMain: boolean) =>
+  madeMain
+    ? `Вишлист «${name}» готов — «Хочу» теперь попадают сюда`
+    : `Вишлист «${name}» готов`;

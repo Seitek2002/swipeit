@@ -3,7 +3,17 @@ import { toDateKey } from "@swipeit/core/format";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { errorsDaily, funnelDaily, users } from "../src/db/schema";
+import {
+  errorsDaily,
+  funnelDaily,
+  identities,
+  notifications,
+  santaInviteOpens,
+  sessions,
+  users,
+} from "../src/db/schema";
+import { makeFriends } from "../src/domains/friends/handlers";
+import { formatLive, readLive } from "../src/domains/funnel/live";
 import {
   buildPilotReport,
   formatPilot,
@@ -122,8 +132,13 @@ describe("отчёт пилота (M03)", () => {
     const text = await report({ gameCode: game.code });
 
     expect(text).toContain("Санта — игра по коду, обмен 25.12.2026");
+    // metrics-3 M22: после OR04 все по ссылке — без «из позванных».
     expect(text).toContain(
-      "вступили 6 из 6 (100%) позванных; от ссылки до вступления — 2 ч (медиана)",
+      "вступили: 6 (организатор и 5 по ссылке); от ссылки до вступления — 2 ч (медиана)",
+    );
+    expect(text).not.toContain("позван");
+    expect(text).toContain(
+      "по приглашению в Санту за период создали профиль: 5, из них вступили в эту игру: 5 из 5 (100%)",
     );
     expect(text).toContain(
       "открыли письмо 5 из 6 (83%); от жеребьёвки до письма — 1 ч (медиана)",
@@ -133,7 +148,7 @@ describe("отчёт пилота (M03)", () => {
     );
     // Снимок при жеребьёвке (M04): вишлист был только у одного.
     expect(text).toMatch(
-      /к жеребьёвке: с вишлистом 1 из 6 \(17%\), 3\+ желания в бюджете \d из 6 \(\d+%\), позваны и не вступили 0/,
+      /к жеребьёвке: с вишлистом 1 из 6 \(17%\), 3\+ желания в бюджете \d из 6 \(\d+%\)\n/,
     );
     expect(text).toContain("к жеребьёвке без вишлиста: 5");
     // Пятеро вскрыли письмо (M14): число на момент вскрытия.
@@ -146,6 +161,8 @@ describe("отчёт пилота (M03)", () => {
     );
     expect(text).toContain("удалили профиль: 0");
     expect(text).toContain("пришли: 5");
+    // metrics-3 M26: отправить можно после 5 «Хочу» — их собрал один.
+    expect(text).toContain("собрали 5 «Хочу» (могли отправить): 1 из 5 (20%)");
     expect(text).toContain("отправили свой вишлист: 1 из 5 (20%)");
     expect(text).toContain("их вишлист открыли люди не из игры: 1 из 5 (20%)");
     expect(text).toContain("заходили после обмена: обмен ещё не прошёл");
@@ -195,7 +212,7 @@ describe("отчёт пилота (M03)", () => {
     );
     const internal = await report({ includeInternal: true });
     expect(internal).toContain("Со своими профилями и репетицией");
-    expect(internal).toContain("вступили 6 из 6");
+    expect(internal).toContain("вступили: 6 (организатор и 5 по ссылке)");
     expect(internal).toContain("открыли письмо 5 из 6");
     expect(internal).toContain("купили 2 из 6");
   });
@@ -213,7 +230,7 @@ describe("отчёт пилота (M03)", () => {
         .reverse()
         .join(".")}`,
     );
-    expect(text).toContain("вступили 6 из 6");
+    expect(text).toContain("вступили: 6 (организатор и 5 по ссылке)");
     expect(text).toContain("купили 2 из 6");
     expect(await report()).toContain(
       "Санта — игр с не своими участниками за период нет",
@@ -255,9 +272,17 @@ describe("отчёт пилота (M03)", () => {
 const BIG_BUDGET = 1_000_000;
 const NAMES = ["Айгерим", "Азамат", "Нурай", "Бакыт", "Данияр", "Эрмек"];
 const fullGame = async (
-  options: { empty?: string[]; exchangeDate?: string; open?: boolean } = {},
+  options: {
+    empty?: string[];
+    exchangeDate?: string;
+    open?: boolean;
+    // Организатор тоже пришёл по приглашению (metrics-3 M26).
+    ownerVia?: string;
+  } = {},
 ) => {
-  const owner = await server.newUser({ name: NAMES[0] });
+  const owner = options.ownerVia
+    ? await newVia(options.ownerVia, NAMES[0] ?? "")
+    : await server.newUser({ name: NAMES[0] });
   await swipeLikes(owner, 3);
   const created = (
     await server.request(owner, "POST", "/santa", {
@@ -512,6 +537,283 @@ describe("заходили после обмена (metrics-2 M21)", () => {
   });
 });
 
+// Офис после OR04 (сценарий 1 auto-tasks-metrics-3): организатор, 11 коллег
+// с профилем «по приглашению» открыли ссылку (по два раза), вступили девять;
+// двое без профиля открыли и ушли. Организатор открыл свою ссылку.
+const officeByLink = async () => {
+  const owner = await server.newUser({ name: "Гульнара" });
+  const created = (
+    await server.request(owner, "POST", "/santa", {
+      title: TITLE,
+      budget: 2000,
+      exchangeDate: "2026-12-25",
+      participantIds: [],
+    })
+  ).json() as { game: { id: string } };
+  const id = created.game.id;
+  const { code } = (
+    await server.request(owner, "POST", "/share-links", {
+      kind: "santa",
+      targetId: id,
+    })
+  ).json() as { code: string };
+  await server.request(owner, "GET", `/share/${code}`);
+  for (let index = 0; index < 2; index += 1) {
+    expect(
+      (await server.request(null, "GET", `/share/${code}`)).statusCode,
+    ).toBe(200);
+  }
+  // Фоновое перечитывание — не открытие.
+  await server.app.inject({
+    method: "GET",
+    url: `/v1/share/${code}`,
+    headers: { "x-swipeit-refetch": "1" },
+  });
+  const colleagues: TestUser[] = [];
+  for (let index = 1; index <= 11; index += 1) {
+    const colleague = await newVia("santa_invite", `Коллега ${index}`);
+    await server.request(colleague, "GET", `/share/${code}`);
+    await server.request(colleague, "GET", `/share/${code}`);
+    colleagues.push(colleague);
+  }
+  for (const colleague of colleagues.slice(0, 9)) {
+    expect(
+      (await server.request(colleague, "POST", `/santa/${id}/join`)).statusCode,
+    ).toBe(200);
+  }
+  return { id, code, owner, colleagues };
+};
+
+const stepTotal = async (step: string) =>
+  (await database.db.select().from(funnelDaily))
+    .filter((row) => row.step === step)
+    .reduce((sum, row) => sum + row.count, 0);
+
+describe("вступили по ссылке — честный знаменатель (metrics-3 M22)", () => {
+  it("11 открыли с профилем, 9 вступили, 2 без профиля → «организатор и 9 по ссылке», «не вступили 2»; нигде не «позванных»", async () => {
+    const game = await officeByLink();
+    const text = await report({ gameCode: game.code });
+    expect(text).toContain(
+      "вступили: 10 (организатор и 9 по ссылке); от ссылки до вступления",
+    );
+    expect(text).toContain(
+      "открыли приглашение: с профилем 11, из них не вступили 2; без профиля 2 раз",
+    );
+    expect(text).toContain(
+      "по приглашению в Санту за период создали профиль: 11, из них вступили в эту игру: 9 из 11 (82%)",
+    );
+    expect(text).not.toContain("позван");
+    expect(text).not.toContain("ожидаемых");
+    // Воронка: раз на человека с профилем, без профиля — каждый раз.
+    expect(await stepTotal("santa_invite_opened")).toBe(11);
+    expect(await stepTotal("santa_invite_opened_anon")).toBe(2);
+    for (const secret of [
+      game.id,
+      game.code,
+      game.owner.id,
+      ...game.colleagues.map((colleague) => colleague.id),
+      TITLE,
+      "Гульнара",
+      "Коллега",
+    ]) {
+      expect(text).not.toContain(secret);
+    }
+    expect(text).not.toMatch(/[a-z0-9]+_[a-z0-9_]+/i);
+  });
+
+  it("--expected 12 → «вступили 10 из 12 ожидаемых»; больше ожидаемых — без «> 100%»", async () => {
+    const game = await officeByLink();
+    expect(await report({ gameCode: game.code, expected: 12 })).toContain(
+      "вступили 10 из 12 ожидаемых (83%)",
+    );
+    const more = await report({ gameCode: game.code, expected: 8 });
+    expect(more).toContain("вступили 10 — больше, чем ожидали (8)");
+    expect(more).not.toContain("> 100%");
+  });
+
+  it("открывший и не вступивший удалил профиль — его открытия больше нет", async () => {
+    const game = await officeByLink();
+    const gone = game.colleagues[10] as TestUser;
+    expect((await server.request(gone, "DELETE", "/me")).statusCode).toBe(200);
+    expect(
+      await database.db
+        .select()
+        .from(santaInviteOpens)
+        .where(eq(santaInviteOpens.userId, gone.id)),
+    ).toEqual([]);
+    expect(await report({ gameCode: game.code })).toContain(
+      "открыли приглашение: с профилем 10, из них не вступили 1",
+    );
+  });
+
+  it("позвали кнопкой друга — «позвали кнопкой 1, из них вступили 1»; в «Сейчас» — то же, без кнопки строки нет", async () => {
+    const owner = await server.newUser({ name: "Айгерим" });
+    const friend = await newVia("feed", "Азамат");
+    await database.db.transaction((tx) =>
+      makeFriends(tx, owner.id, friend.id, "plan", { now: () => NOW }),
+    );
+    const created = (
+      await server.request(owner, "POST", "/santa", {
+        title: TITLE,
+        budget: 2000,
+        exchangeDate: "2026-12-25",
+        participantIds: [friend.id],
+      })
+    ).json() as { game: { id: string } };
+    const id = created.game.id;
+    const catalog = await testCatalog();
+    expect(formatLive(await readLive(database.db, catalog, NOW))).toContain(
+      "1 участник, позвали кнопкой 1, из них вступили 0, с вишлистом",
+    );
+    const { code } = (
+      await server.request(owner, "POST", "/share-links", {
+        kind: "santa",
+        targetId: id,
+      })
+    ).json() as { code: string };
+    await server.request(friend, "POST", `/santa/${id}/join`);
+    for (const name of ["Нурай", "Бакыт", "Данияр", "Эрмек"]) {
+      const member = await newVia("santa_invite", name);
+      await server.request(member, "GET", `/share/${code}`);
+      await server.request(member, "POST", `/santa/${id}/join`);
+    }
+    const text = await report({ gameCode: code });
+    expect(text).toContain(
+      "вступили: 6 (организатор, 4 по ссылке и 1 по кнопке)",
+    );
+    expect(text).toContain("позвали кнопкой 1, из них вступили 1");
+    const live = formatLive(await readLive(database.db, catalog, NOW));
+    expect(live).toContain(
+      "6 участников, позвали кнопкой 1, из них вступили 1",
+    );
+    expect(live).not.toContain("позваны и не вступили");
+  });
+});
+
+// Бот по игре (metrics-3 M24, сценарий 2 auto-tasks-metrics-3): 8 человек,
+// шестеро вошли через Telegram, один из них заблокировал бота при отправке.
+describe("бот в отчёте пилота (metrics-3 M24)", () => {
+  const linkTelegram = (user: TestUser, chatId: string) =>
+    database.db.insert(identities).values({
+      userId: user.id,
+      provider: "telegram",
+      subject: `sub-${chatId}`,
+      chatId,
+    });
+
+  const botGame = async () => {
+    const owner = await server.newUser({ name: "Айгерим" });
+    const created = (
+      await server.request(owner, "POST", "/santa", {
+        title: TITLE,
+        budget: 2000,
+        exchangeDate: "2026-12-25",
+        participantIds: [],
+      })
+    ).json() as { game: { id: string } };
+    const id = created.game.id;
+    const { code } = (
+      await server.request(owner, "POST", "/share-links", {
+        kind: "santa",
+        targetId: id,
+      })
+    ).json() as { code: string };
+    const everyone = [owner];
+    for (const name of NAMES.slice(1).concat(["Улан", "Чолпон"])) {
+      const member = await newVia("santa_invite", name);
+      await server.request(member, "POST", `/santa/${id}/join`);
+      everyone.push(member);
+    }
+    for (const [index, user] of everyone.slice(0, 6).entries()) {
+      await linkTelegram(user, `chat-${index + 1}`);
+    }
+    expect(
+      (await server.request(owner, "POST", `/santa/${id}/draw`)).statusCode,
+    ).toBe(200);
+    // Как после sender.ts: пятеро получили, шестой заблокировал бота.
+    const queued = await database.db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.refId, id));
+    expect(queued).toHaveLength(6);
+    const blocked = everyone[5] as TestUser;
+    for (const row of queued) {
+      await database.db
+        .update(notifications)
+        .set(
+          row.userId === blocked.id
+            ? { nextAt: null, error: "blocked" }
+            : { sentAt: new Date(clock.now()), nextAt: null },
+        )
+        .where(eq(notifications.id, row.id));
+    }
+    await database.db
+      .update(identities)
+      .set({ botBlockedAt: new Date(clock.now()) })
+      .where(eq(identities.userId, blocked.id));
+    return { id, code, everyone };
+  };
+
+  it("8 участников, 6 с Telegram, 1 заблокировал → «могут получать 5 из 8», «дошло 5, не дошло 1»", async () => {
+    const game = await botGame();
+    const text = await report({ gameCode: game.code });
+    expect(text).toContain(
+      "бот: могут получать 5 из 8 участников (вошли через Telegram, не выключили и не заблокировали бота)",
+    );
+    expect(text).toContain(
+      "бот, жеребьёвка прошла — дошло 5, не дошло 1 (заблокировали бота 1)",
+    );
+    expect(text).not.toContain("бот выключен");
+    expect(text).not.toContain("chat-");
+  });
+
+  it("токена в окружении нет (CLI с ноутбука) — те же цифры из базы и пометка", async () => {
+    const game = await botGame();
+    const withToken = await report({ gameCode: game.code, botEnabled: true });
+    const without = await report({ gameCode: game.code, botEnabled: false });
+    expect(without).toContain(
+      "в этом окружении токена бота нет — показаны сообщения из базы",
+    );
+    expect(without).not.toContain("бот выключен");
+    const botOf = (text: string) =>
+      text.split("\n").filter((line) => line.startsWith("  бот"));
+    expect(botOf(without)).toEqual(botOf(withToken));
+  });
+});
+
+describe("заходили после обмена — одна группа, один источник (metrics-3 M26)", () => {
+  it("все шестеро пришли по ссылке: строка игры и строка когорты — одно число; сессия без захода не в счёт", async () => {
+    // NOW — 28.11; обмен 01.12.
+    const game = await fullGame({
+      exchangeDate: "2026-12-01",
+      open: false,
+      ownerVia: "santa_invite",
+    });
+    const [first, second, third] = game.members as [
+      TestUser,
+      TestUser,
+      TestUser,
+    ];
+    clock.advance(5 * DAY);
+    for (const person of [first, second]) {
+      await server.request(person, "GET", "/me");
+    }
+    // Сессия третьего «жива» после обмена, но в продукт он не заходил.
+    await database.db
+      .update(sessions)
+      .set({ lastUsedAt: new Date(clock.now()) })
+      .where(eq(sessions.userId, third.id));
+    const text = await report({ gameCode: game.code });
+    expect(text).toContain(
+      "участники игры, заходившие после обмена: 2 из 6 (33%)",
+    );
+    expect(text).toContain(
+      "заходили после обмена (пришедшие по ссылке, и не вступившие тоже): 2 из 6 (33%)",
+    );
+    expect(text).toContain("собрали 5 «Хочу» (могли отправить): 0 из 6 (0%)");
+  });
+});
+
 describe("люди: одно «новых профилей», честное «удалили» (metrics-2 M19)", () => {
   it("профиль без ссылок удалён → «удалили профиль: 1», «новых профилей» не уменьшилось", async () => {
     await newVia("feed", "Айгерим");
@@ -606,8 +908,16 @@ const longest: PilotData = {
     exchangeDate: "2026-12-25",
     exchangePassed: true,
     drawn: true,
-    invited: 9999,
     joined: 9999,
+    ownerJoined: true,
+    button: { invited: 9999, joined: 9999 },
+    invite: {
+      opened: 9999,
+      openedJoined: 999,
+      anonOpens: 9999,
+      created: 9999,
+      createdJoined: 9999,
+    },
     joinHours: 9999,
     opened: 9999,
     openHours: 0.2,
@@ -624,24 +934,39 @@ const longest: PilotData = {
       withWishlist: 9999,
       enoughInBudget: 9999,
     },
+    // Все виды сообщений, у каждого — все причины (metrics-3 M24).
     bot: {
-      sent: 9999,
-      waiting: 9999,
-      failed: 9999,
-      reasons: [
-        "blocked",
-        "no_chat",
-        "disabled",
-        "network",
-        "sender",
-        "http_500",
-        "http_429",
-        "unknown",
-      ].map((reason) => ({ reason, count: 999 })),
+      reachable: 9999,
+      kinds: [
+        "santa_drawn",
+        "santa_new_letter",
+        "santa_draw_failed",
+        "santa_draw_tomorrow",
+        "santa_exchange_soon",
+        "plan_results",
+      ].map((kind) => ({
+        kind,
+        sent: 9999,
+        waiting: 9999,
+        failed: 9999,
+        reasons: [
+          "blocked",
+          "no_chat",
+          "no_identity",
+          "disabled",
+          "network",
+          "sender",
+          "http_500",
+          "http_429",
+          "unknown",
+        ].map((reason) => ({ reason, count: 999 })),
+      })),
     },
   },
+  expected: 9999,
   cohort: {
     size: 9999,
+    unlocked: 9999,
     shared: 9999,
     outsiders: 9999,
     plans: 9999,
@@ -702,21 +1027,88 @@ describe("текст отчёта пилота", () => {
     if (!santa) throw new Error("нет игры в образце");
     const text = formatPilot({
       ...longest,
-      santa: { ...santa, joined: 3, invited: 3, opened: 1, bought: 1 },
-      cohort: { size: 4, shared: 1, outsiders: 0, plans: 0, returned: 1 },
+      santa: { ...santa, joined: 3, opened: 1, bought: 1 },
+      cohort: {
+        size: 4,
+        unlocked: 2,
+        shared: 1,
+        outsiders: 0,
+        plans: 0,
+        returned: 1,
+      },
       goals: { companies: 0, steps: { first_swipe_feed: 2 } },
     });
     expect(text).toContain("в игре 3 чел. — меньше 5, мало данных");
     expect(text).not.toContain("купили 1 из 3");
     expect(text).toContain("пришли 4 чел. — меньше 5, мало данных");
+    // metrics-3 M26: «могли отправить» — тоже только от 5 человек.
+    expect(text).not.toContain("могли отправить");
     expect(text).toContain(
       "первый свайп за 10 секунд: мало данных (2 чел. из ленты)",
     );
   });
 
-  it("бот выключен — так и написано", () => {
-    expect(formatPilot({ ...longest, botEnabled: false })).toContain(
-      "бот выключен: сообщения только в журнале",
+  it("бот выключен и сообщений в базе нет — так и написано", () => {
+    const santa = longest.santa;
+    if (!santa) throw new Error("нет игры в образце");
+    const text = formatPilot({
+      ...longest,
+      botEnabled: false,
+      santa: { ...santa, bot: { reachable: 0, kinds: [] } },
+    });
+    expect(text).toContain("бот выключен: сообщения только в журнале");
+    expect(text).toContain("бот: могут получать 0 из 9999 участников");
+  });
+
+  // metrics-3 M24: CLI с ноутбука без TELEGRAM_BOT_TOKEN — цифры из базы.
+  it("токена в окружении нет, а сообщения в базе есть — цифры и пометка", () => {
+    const santa = longest.santa;
+    if (!santa) throw new Error("нет игры в образце");
+    const text = formatPilot({
+      ...longest,
+      botEnabled: false,
+      santa: {
+        ...santa,
+        bot: {
+          reachable: 5,
+          kinds: [
+            {
+              kind: "santa_drawn",
+              sent: 5,
+              waiting: 0,
+              failed: 1,
+              reasons: [{ reason: "blocked", count: 1 }],
+            },
+          ],
+        },
+      },
+    });
+    expect(text).not.toContain("бот выключен");
+    expect(text).toContain(
+      "в этом окружении токена бота нет — показаны сообщения из базы",
     );
+    expect(text).toContain(
+      "бот, жеребьёвка прошла — дошло 5, не дошло 1 (заблокировали бота 1)",
+    );
+  });
+
+  it("никто не вскрыл письмо с записанным числом — не «0 из 0» (metrics-3 M27)", () => {
+    const santa = longest.santa;
+    if (!santa) throw new Error("нет игры в образце");
+    const text = formatPilot({
+      ...longest,
+      santa: { ...santa, atOpen: { opened: 0, enough: 0, none: 0 } },
+    });
+    expect(text).toContain(
+      "Санта открыл письмо — у подопечного 3+ в бюджете: писем с этим числом ещё нет",
+    );
+    expect(text).not.toContain("0 из 0");
+  });
+
+  it("«вышли из Telegram» вместо «другое» (metrics-3 M24)", () => {
+    const text = formatPilot(longest);
+    expect(text).toContain("вышли из Telegram 5994");
+    const botLines = text.split("\n").filter((line) => line.includes("бот"));
+    expect(botLines.join("\n")).not.toContain("другое");
   });
 });

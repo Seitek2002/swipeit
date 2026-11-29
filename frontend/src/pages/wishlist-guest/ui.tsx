@@ -11,6 +11,7 @@ import { Copy, X } from "lucide-react";
 import {
   GuestWishlistHeader,
   GuestWishlistView,
+  guestListTitle,
 } from "@/widgets/guest-wishlist";
 
 import { type ReserveAccess } from "@/features/reserve-gift";
@@ -56,6 +57,7 @@ import {
   deletedWishlistAction,
   deletedWishlistMineText,
   guestNextStep,
+  guestTabTitle,
   isDeletedWishlistError,
 } from "./model";
 
@@ -186,13 +188,28 @@ const NextStepPlaque = ({
   );
 };
 
+// Вкладка гостя — «Вишлист: Тимур — SwipeIt» (ux-8 NH06): статичный экспорт
+// знает только общий «SwipeIt», имя приходит из ссылки. Ушли со страницы —
+// заголовок прежний. null — ссылка битая: вкладка как была.
+const useGuestTabTitle = (ownerName: null | string, listName?: string) => {
+  const title = ownerName === null ? null : guestTabTitle(ownerName, listName);
+  useEffect(() => {
+    if (title === null) return;
+    const previous = document.title;
+    document.title = title;
+    return () => {
+      document.title = previous;
+    };
+  }, [title]);
+};
+
 // Ссылка удалённого вишлиста (spec-multi-wishlists §5.2): пустая бирка в
 // линию и «Этот вишлист удалили». Другу — его профиль, остальным — свой
 // вишлист. owner — из снимка ссылки; у короткой ссылки его нет.
 const DeletedWishlist = ({
   owner,
 }: {
-  owner?: { gender?: "female" | "male"; name: string; userId?: string };
+  owner?: { name: string; userId?: string };
 }) => {
   const friends = useFriends();
   const { data: me } = useMe();
@@ -243,6 +260,7 @@ const GuestScreen = ({
     shareUnlocked: summary.shareUnlocked,
   });
   const isMine = Boolean(me && ownerUserId && me.id === ownerUserId);
+  useGuestTabTitle(wishlist.owner.name, guestListTitle(wishlist));
 
   return (
     <GuestWishlistView
@@ -366,6 +384,8 @@ const LongLinkGuest = ({ encoded }: { encoded: string }) => {
   // (имя, повод, сообщение) — сразу из ссылки (UX-аудит H2).
   const decoded = decodeWishlist(encoded);
   const isValid = decoded !== null;
+  // Пока снимок грузится — вкладка уже по имени из ссылки (NH06).
+  useGuestTabTitle(decoded?.owner.name ?? null, decoded?.listName);
   const queryClient = useQueryClient();
   // guestId — всегда: у профиля мок возьмёт его самого, а гостя без профиля
   // запомнит по нему для «Открывал по ссылке» (X03).
@@ -394,7 +414,6 @@ const LongLinkGuest = ({ encoded }: { encoded: string }) => {
       <div role="status" aria-label="Загружаем вишлист">
         <GuestWishlistHeader
           owner={decoded.owner}
-          ownerGender={decoded.owner.gender}
           listName={decoded.listName}
           occasion={decoded.occasion}
           message={decoded.message}

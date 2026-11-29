@@ -39,8 +39,11 @@ export const OwnWishlist = ({ view, wishlist, initialOpen = false }: Props) => {
       queryClient.setQueryData(santaKeys.detail(gameId), next);
       void queryClient.invalidateQueries({ queryKey: santaKeys.list() });
       setOpen(false);
-      const name = next.me?.wishlist?.name;
-      if (name) toast(santaSeesToast(name));
+      const chosen = next.me?.wishlist;
+      // Пустой — «там пока пусто» (WM03): Санте не из чего выбрать.
+      const empty =
+        lists.find((list) => list.id === chosen?.id)?.activeCount === 0;
+      if (chosen) toast(santaSeesToast(chosen.name, empty));
     },
     onError: (error) =>
       toast(

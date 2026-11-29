@@ -112,11 +112,17 @@ export const decisionCandidates = (
 
 // За что можно голосовать в «Выбрать самим»: пул барабана, а если он
 // пуст — вся колода (без совпадений выбирать всё равно из чего-то надо).
+// Совпадение одно (auto-tasks-ux-8 OS11) — к нему ещё и «Почти»: иначе
+// голосование из одного варианта.
 export const voteCandidates = (
   plan: MatchInput,
   activities?: ReadonlyArray<{ id: string }>,
 ): string[] => {
-  const { pool } = decisionCandidates(plan, activities);
+  const { pool, source } = decisionCandidates(plan, activities);
+  if (source === "matches" && pool.length === 1) {
+    const { almost } = computeMatches(plan, activities);
+    return [...new Set([...pool, ...almost.map((m) => m.activityId)])];
+  }
   if (pool.length > 0) return pool;
   const available = activities
     ? new Set(activities.map((activity) => activity.id))

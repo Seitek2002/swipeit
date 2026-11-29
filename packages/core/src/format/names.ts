@@ -18,44 +18,36 @@ export const genitive = (name: string, gender?: "female" | "male"): string => {
   return trimmed;
 };
 
-// Родительный, которому можно верить (ux-7 NG02): имя изменилось или пол
-// известен (женское на согласную и правда не склоняется — «Айгерим»).
-// null — пол неизвестен и имя на согласную: «Вишлист Эрлан» было бы ошибкой
-// у мужского имени, а угадывать по имени нельзя.
-export const knownGenitive = (
-  name: string,
-  gender?: "female" | "male",
-): null | string => {
+// Родительный, которому можно верить (ux-7 NG02, ux-8 NH02): только если
+// имя изменилось — «Даны», «Тани». Пол мы не собираем («для него / для неё»
+// в профиле — фильтр ленты, а не пол человека), поэтому имя на согласную не
+// склоняем: «Вишлист Эрлан» было бы ошибкой у мужского имени, а угадывать по
+// имени нельзя. null — не склоняется.
+export const knownGenitive = (name: string): null | string => {
   const trimmed = name.trim();
   if (!trimmed) return null;
-  const result = genitive(trimmed, gender);
-  return result !== trimmed || gender ? result : null;
+  const result = genitive(trimmed);
+  return result !== trimmed ? result : null;
 };
 
-// Заголовок вишлиста (NG02): «Вишлист Даны» одной строкой — или, если имя
-// не просклонять, подпись «Вишлист» над крупным «Эрлан». Без имени —
+// Заголовок вишлиста (NG02, NH02): «Вишлист Даны» одной строкой — или, если
+// имя не просклонять, подпись «Вишлист» над крупным «Эрлан». Без имени —
 // просто «Вишлист».
 export type WishlistTitle = { caption?: string; title: string };
 
-export const wishlistTitle = (
-  name: string,
-  gender?: "female" | "male",
-): WishlistTitle => {
+export const wishlistTitle = (name: string): WishlistTitle => {
   const trimmed = name.trim();
   if (!trimmed) return { title: "Вишлист" };
-  const owner = knownGenitive(trimmed, gender);
+  const owner = knownGenitive(trimmed);
   return owner
     ? { title: `Вишлист ${owner}` }
     : { caption: "Вишлист", title: trimmed };
 };
 
-// Тот же заголовок одной строкой — для превью ссылки и вкладки: «Вишлист
-// Даны», «Вишлист: Эрлан».
-export const wishlistTitleText = (
-  name: string,
-  gender?: "female" | "male",
-): string => {
-  const { caption, title } = wishlistTitle(name, gender);
+// Тот же заголовок одной строкой — для превью ссылки, вкладки и скринридера:
+// «Вишлист Даны», «Вишлист: Эрлан».
+export const wishlistTitleText = (name: string): string => {
+  const { caption, title } = wishlistTitle(name);
   return caption ? `${caption}: ${title}` : title;
 };
 

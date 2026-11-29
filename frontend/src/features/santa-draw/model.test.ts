@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   drawConfirmText,
+  earlyDrawLine,
   exclusionsLine,
   namesakeGroup,
   namesakeNote,
@@ -134,5 +135,37 @@ describe("вишлисты в подтверждении жеребьёвки (Z
 
   it("все готовы — одной фразой", () => {
     expect(wishlistsLine(READY)).toBe("У всех вишлисты готовы.");
+  });
+});
+
+describe("жеребьёвка раньше даты (auto-tasks-ux-8 OS01)", () => {
+  const plain = (text: string) => text.replace(/ /g, " ");
+  const drawAt = new Date(2026, 11, 6, 20, 0).toISOString();
+
+  it("подтверждение называет дату, сколько в игре и сколько позванных не вступило", () => {
+    expect(
+      plain(
+        drawConfirmText({
+          wishlists: READY,
+          namesakes: null,
+          exclusions: [],
+          early: { drawAt, joined: 3, waiting: 2 },
+        }),
+      ),
+    ).toBe(
+      "Жеребьёвка назначена на 6 декабря, 20:00. Если провести сейчас, кто не успел вступить, уже не вступит. Сейчас в игре: 3. Позвали, но ещё не вступили: 2. Поменять пары потом нельзя. У всех вишлисты готовы. Исключений нет: пара может выпасть друг другу.",
+    );
+  });
+
+  it("все позванные вступили — без строки про позванных", () => {
+    expect(plain(earlyDrawLine({ drawAt, joined: 3, waiting: 0 }))).toBe(
+      "Жеребьёвка назначена на 6 декабря, 20:00. Если провести сейчас, кто не успел вступить, уже не вступит. Сейчас в игре: 3.",
+    );
+  });
+
+  it("без даты или после неё — подтверждение как раньше", () => {
+    expect(
+      drawConfirmText({ wishlists: READY, namesakes: null, exclusions: [] }),
+    ).toMatch(/^Поменять пары потом нельзя\./);
   });
 });

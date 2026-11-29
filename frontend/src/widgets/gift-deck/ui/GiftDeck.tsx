@@ -59,6 +59,7 @@ import {
 } from "@/shared/lib/image-cache";
 import { usePreloaderDone, usePreloaderHold } from "@/shared/lib/preloader";
 import { useConnectionStatus } from "@/shared/lib/realtime";
+import { cn } from "@/shared/lib/utils";
 import { Button, EmptyState, toast } from "@/shared/ui";
 
 import {
@@ -620,6 +621,28 @@ export const GiftDeck = ({
       />
     );
 
+  // Пустой стол: «Вернуть» прибита к низу колоды (bottom-4, 40 px). Кнопки
+  // EmptyState держим выше неё — на 360×640 «Отправить выбор» налезала на
+  // «Вернуть» (ux-8 NH01): отступ снизу на ряд «Вернуть» и 16 px зазора.
+  // Не влезло — прокрутка внутри стола, верх не обрезается. Скелетон —
+  // как был.
+  const aboveUndo = (node: ReactNode) => (
+    <div
+      className={cn(
+        "flex h-full w-full flex-col overflow-y-auto",
+        history.length > 0 && "pb-[72px]",
+      )}
+    >
+      <div className="my-auto w-full">{node}</div>
+    </div>
+  );
+  const deckEmpty =
+    stopped !== undefined && stopped !== null
+      ? aboveUndo(stopped)
+      : status === "loading" || status === "idle"
+        ? empty
+        : aboveUndo(empty);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {showRibbon ? (
@@ -680,7 +703,7 @@ export const GiftDeck = ({
                 ? `Добавлено в вишлист: ${product.title}`
                 : `Выбрано: ${product.title}`
         }
-        empty={stopped ?? empty}
+        empty={deckEmpty}
       />
       {context.kind === "self" && (
         <CardMenuSheet

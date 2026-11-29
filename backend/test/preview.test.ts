@@ -228,7 +228,7 @@ describe("превью ссылки вишлиста по вишлисту (spec
     expect(closed).not.toContain("День рождения");
   });
 
-  it("мужское имя без пола — «Вишлист: Эрлан», «для него» — «Вишлист Эрлана» (NG02)", async () => {
+  it("имя на согласную — «Вишлист: Эрлан», и «для него» пол не задаёт (NG02, NH02)", async () => {
     const { products } = await testCatalog();
     const titleOf = async (patch: object) => {
       const owner = await person({ name: "Эрлан", ...patch });
@@ -250,7 +250,7 @@ describe("превью ссылки вишлиста по вишлисту (spec
     );
     expect(neutral).not.toContain('content="Вишлист Эрлан"');
     expect(await titleOf({ audience: "male" })).toContain(
-      '<meta property="og:title" content="Вишлист Эрлана">',
+      '<meta property="og:title" content="Вишлист: Эрлан">',
     );
   });
 
