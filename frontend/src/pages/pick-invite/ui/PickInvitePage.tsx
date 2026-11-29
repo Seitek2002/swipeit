@@ -310,9 +310,12 @@ const PickFlow = ({ request }: { request: null | SharedPickRequest }) => {
   }
   if (activeUserId && !me.data && !me.isError) return <PickSkeletonBody />;
 
-  // Уже выбирал по этой ссылке — сразу в ленту.
-  const shown =
-    view ?? ((picks.data?.picks.length ?? 0) > 0 ? "swipe" : "invite");
+  // Уже выбирал по этой ссылке — сразу в ленту. И остаёмся в ней: после
+  // «Выбрать заново» выбор пуст, но друг хочет выбирать, а не читать
+  // приглашение ещё раз (ux-10 NJ02).
+  const hasPicks = (picks.data?.picks.length ?? 0) > 0;
+  if (view === null && hasPicks) setView("swipe");
+  const shown = view ?? (hasPicks ? "swipe" : "invite");
 
   if (shown === "swipe" && me.data) {
     return <PickSwipe request={request} onBack={() => setView("invite")} />;

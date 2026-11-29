@@ -157,7 +157,11 @@ const previewOf = async (db: Db, code: string, now: number): Promise<Preview> =>
         return {
           title: `Тайный Санта «${game.title}»`,
           description: `бюджет ${formatPrice(game.budget)}, обмен ${formatDayMonth(game.exchangeDate)}`,
-          path: `/santa/join/?id=${game.id}`,
+          // Код ссылки — экрану вступления (metrics-5 M29): он один раз в
+          // фоне откроет GET /share/:code, и открытие посчитается. Здесь не
+          // считаем: превью читают и боты мессенджеров. Экран по ?id=
+          // открывается сразу, без ожидания ответа.
+          path: `/santa/join/?id=${game.id}&s=${code}`,
         };
       }
       default:

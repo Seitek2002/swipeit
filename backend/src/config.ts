@@ -77,7 +77,11 @@ const ConfigSchema = z.object({
   // Лимиты запросов (R01) — администратор поднимет их без нового образа.
   RATE_ALL_SESSION: z.coerce.number().int().min(1).default(300),
   RATE_ALL_IP: z.coerce.number().int().min(1).default(600),
-  RATE_USERS_MINUTE: z.coerce.number().int().min(1).default(20),
+  // Новые профили с одного IP в минуту (POST /users без токена). Офис на
+  // одном Wi-Fi — один IP, и «Вступить» по ссылке из чата нажимают разом:
+  // 120 хватает офису из 20–30 человек, а «ферму» профилей держит часовой
+  // лимит (auto-tasks-metrics-5).
+  RATE_USERS_MINUTE: z.coerce.number().int().min(1).default(120),
   RATE_USERS_HOUR: z.coerce.number().int().min(1).default(200),
   RATE_SHARE_SESSION: z.coerce.number().int().min(1).default(60),
   RATE_SHARE_IP: z.coerce.number().int().min(1).default(300),

@@ -47,7 +47,10 @@ const people = Number(valueOf("--people") ?? 25);
 if (!Number.isInteger(people) || people < 5 || people > 30) {
   fail("--people: целое число от 5 до 30");
 }
-const usersPerMinute = Number(valueOf("--users-per-minute") ?? 20);
+// Темп новых профилей: половина лимита сервера по умолчанию
+// (RATE_USERS_MINUTE = 120) — офис нажимает «Вступить» почти разом, а запас
+// остаётся живым людям за тем же адресом.
+const usersPerMinute = Number(valueOf("--users-per-minute") ?? 60);
 if (!Number.isInteger(usersPerMinute) || usersPerMinute < 1) {
   fail("--users-per-minute: целое число больше 0");
 }

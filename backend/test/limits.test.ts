@@ -120,8 +120,53 @@ describe("лимиты по сессии (R01)", () => {
     expect(statuses.filter((status) => status === 429)).toEqual([]);
   }, 180_000);
 
-  it("POST /users: 21-й за минуту — 429 с Retry-After; 201-й за час — 429", async () => {
-    for (let index = 0; index < 20; index += 1) {
+  it("офис по ссылке из чата: 29 человек без профиля жмут «Вступить» за одну минуту с одного IP — ни одного 429", async () => {
+    const owner = asPerson(await signUp());
+    await call(owner, "PATCH", "/me", { name: "Айгерим" });
+    const game = (
+      await call(owner, "POST", "/santa", {
+        title: "Офис",
+        budget: 2000,
+        exchangeDate: "2026-12-25",
+        participantIds: [],
+      })
+    ).json() as { game: { id: string } };
+    const id = game.game.id;
+    const { code } = (
+      await call(owner, "POST", "/share-links", { kind: "santa", targetId: id })
+    ).json() as { code: string };
+    const statuses: number[] = [];
+    // В игре до 30 человек: организатор и 29 коллег.
+    for (let index = 0; index < 29; index += 1) {
+      clock.advance(1_500);
+      // Ссылка из чата → превью → экран вступления: фон GET /share/:code и
+      // гостевой GET /santa/:id, потом «Вступить».
+      statuses.push(
+        (await app.inject({ method: "GET", url: `/s/${code}` })).statusCode,
+        (await app.inject({ method: "GET", url: `/v1/share/${code}` }))
+          .statusCode,
+        (await app.inject({ method: "GET", url: `/v1/santa/${id}` }))
+          .statusCode,
+      );
+      const created = await app.inject({
+        method: "POST",
+        url: "/v1/users",
+        payload: { via: "santa_invite" },
+      });
+      statuses.push(created.statusCode);
+      const colleague = asPerson(created);
+      statuses.push(
+        (await call(colleague, "GET", `/santa/${id}`)).statusCode,
+        (await call(colleague, "PATCH", "/me", { name: `Коллега ${index}` }))
+          .statusCode,
+        (await call(colleague, "POST", `/santa/${id}/join`)).statusCode,
+      );
+    }
+    expect(statuses.filter((status) => status !== 200)).toEqual([]);
+  }, 120_000);
+
+  it("POST /users: 121-й за минуту — 429 с Retry-After; 201-й за час — 429", async () => {
+    for (let index = 0; index < 120; index += 1) {
       expect((await signUp()).statusCode).toBe(200);
     }
     const blocked = await signUp();
@@ -131,7 +176,7 @@ describe("лимиты по сессии (R01)", () => {
 
     // Дальше — по одному в 3,5 с: минутный лимит не мешает, часовой — 200.
     clock.advance(60_000);
-    let created = 20;
+    let created = 120;
     while (created < 200) {
       clock.advance(3_500);
       expect((await signUp()).statusCode).toBe(200);
@@ -140,6 +185,23 @@ describe("лимиты по сессии (R01)", () => {
     clock.advance(3_500);
     expect((await signUp()).statusCode).toBe(429);
   }, 180_000);
+
+  it("лимит новых профилей задаёт администратор: RATE_USERS_MINUTE=5 — 6-й за минуту 429", async () => {
+    await app.close();
+    app = buildApp({
+      config: loadConfig({ LOG_LEVEL: "silent", RATE_USERS_MINUTE: "5" }),
+      db: database,
+      catalog: await testCatalog(),
+      clock,
+      random: createSeededRandom("limits-env"),
+    });
+    for (let index = 0; index < 5; index += 1) {
+      expect((await signUp()).statusCode).toBe(200);
+    }
+    expect((await signUp()).statusCode).toBe(429);
+    clock.advance(60_000);
+    expect((await signUp()).statusCode).toBe(200);
+  });
 
   it("один токен: 301-й запрос за минуту — 429; другой токен с того же IP — 200", async () => {
     const first = asPerson(await signUp());

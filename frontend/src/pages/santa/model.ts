@@ -38,13 +38,20 @@ export const santaCardStatus = (
     if (drawFailedNow(summary)) {
       return { text: DRAW_FAILED_STATUS, accent: summary.role === "owner" };
     }
+    // Та же строка, что под конвертом (W09). Все в сборе — организатору
+    // пора тянуть пары (V09): выделяем — и раньше, чем нехватку его
+    // собственных желаний (auto-tasks-ux-10-santa): иначе карточка молчит о
+    // главном деле организатора.
+    const text = gatheringStatus(summary);
+    const ownerMayDraw =
+      text === ALL_IN &&
+      summary.role === "owner" &&
+      !drawScheduledAhead(summary.game, now);
+    if (ownerMayDraw) return { text, accent: true };
     // Мне мало желаний в бюджете игры (R06): Санте будет не из чего выбрать.
     if (wishes) {
       return { text: wishesText(wishes, summary.game.budget), accent: true };
     }
-    // Та же строка, что под конвертом (W09). Все в сборе — организатору
-    // пора тянуть пары (V09): выделяем.
-    const text = gatheringStatus(summary);
     if (text === ALL_IN) {
       // «По дате» до даты (auto-tasks-ux-8 OS01): тянуть пары не пора —
       // дата жеребьёвки, как под конвертом, без выделения.

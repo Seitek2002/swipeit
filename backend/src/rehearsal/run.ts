@@ -28,7 +28,8 @@ export type RehearsalOptions = {
   multiWishlists?: boolean;
   opsToken?: string;
   people: number;
-  // Темп создания профилей: лимит R01 — 20 в минуту с IP.
+  // Темп создания профилей: лимит R01 — RATE_USERS_MINUTE с IP (по
+  // умолчанию 120 в минуту).
   usersPerMinute: number;
 };
 
@@ -113,6 +114,18 @@ const inBatches = async <T>(
         .slice(start, start + size)
         .map((item, offset) => task(item, start + offset)),
     );
+  }
+};
+
+// Куда превью /s/<код> переводит человека (location.replace) — так же, как
+// браузер телефона. Нет скрипта перехода — null.
+export const previewTarget = (html: string): null | URL => {
+  const match = /location\.replace\(("[^"]*")\)/.exec(html)?.[1];
+  if (!match) return null;
+  try {
+    return new URL(JSON.parse(match) as string);
+  } catch {
+    return null;
   }
 };
 
@@ -288,22 +301,36 @@ export const runRehearsal = async (
     const code = link.body.code;
 
     // ── 2. Новички по ссылке ───────────────────────────────────────
-    // Как фронт (metrics-4 M28): useInviteCode открывает ссылку без
-    // профиля, «Вступить» создаёт профиль «по приглашению в Санту» и сразу
-    // читает игру, потом шторка имени. Вступают ниже, пачками. Ещё двое
-    // создали профиль и бросили шторку имени — в игру не входят.
+    // Как в продакшене (metrics-4 M28, metrics-5 M29): ссылка из чата
+    // /s/<код> → превью → /santa/join/?id=<игра>&s=<код>; экран открывается
+    // по id, а фронт один раз в фоне шлёт GET /share/:code без профиля.
+    // «Вступить» создаёт профиль «по приглашению в Санту» и сразу читает
+    // игру, потом шторка имени. Вступают ниже, пачками. Ещё двое создали
+    // профиль и бросили шторку имени — в игру не входят.
     begin(
       `2. Новички по ссылке: ${n - 1} и ещё ${DROPPED} бросили шторку имени, не больше ${options.usersPerMinute} профилей в минуту`,
     );
     let rateLimited = 0;
     let resolved = 0;
     let previewed = 0;
+    let fromChat = 0;
     for (let index = 1; index < n + DROPPED; index += 1) {
+      const page = await api.raw(`/s/${code}`, undefined, "/s/:code");
+      const target = previewTarget(page.text);
+      const shared = target?.searchParams.get("s") ?? "";
+      if (
+        page.status === 200 &&
+        target?.pathname.endsWith("/santa/join/") &&
+        target.searchParams.get("id") === gameId &&
+        shared === code
+      ) {
+        fromChat += 1;
+      }
       const share = await api.call<{ gameId?: string; kind?: string }>(
         null,
         "GET",
         "/share/:code",
-        { params: { code } },
+        { params: { code: shared || code } },
       );
       if (share.body.kind === "santa" && share.body.gameId === gameId) {
         resolved += 1;
@@ -343,6 +370,11 @@ export const runRehearsal = async (
       `создано ${n} профилей участников и ${DROPPED} бросивших`,
       people.length === n && dropped.length === DROPPED,
       `${people.length} из ${n}, ${dropped.length} из ${DROPPED}`,
+    );
+    check(
+      "превью /s/<код> ведёт на экран вступления с id игры и кодом ссылки",
+      fromChat === n - 1 + DROPPED,
+      `${fromChat} из ${n - 1 + DROPPED}`,
     );
     check(
       "GET /share/:code без профиля ведёт в игру",

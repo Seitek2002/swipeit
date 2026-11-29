@@ -143,9 +143,11 @@ export const createClient = (
     };
   };
 
-  // Не маршрут контракта: /v1/health, /v1/ops/report.
-  const raw = async (path: string, token?: string) => {
-    const key = `GET ${path.split("?")[0] ?? path}`;
+  // Не маршрут контракта: /v1/health, /v1/ops/report, превью /s/<код>.
+  // route — подпись в таблице времени ответов вместо адреса: в адресе
+  // превью код ссылки, а таблицу печатаем.
+  const raw = async (path: string, token?: string, route?: string) => {
+    const key = `GET ${route ?? path.split("?")[0] ?? path}`;
     const started = performance.now();
     try {
       const response = await fetch(`${base}${path}`, {

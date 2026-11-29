@@ -2,12 +2,33 @@ import { describe, expect, it } from "vitest";
 
 import {
   closedInvite,
+  inviteCodes,
   inviteHeading,
   joinInput,
   lostProfileHint,
   lostProfileMessage,
   showWishlistChoice,
 } from "./model";
+
+describe("коды ссылки по адресу экрана (M29)", () => {
+  it("?id=&s= из превью /s/<код> — экран по id, код только для счёта открытия", () => {
+    expect(inviteCodes({ id: "sg_1", s: "Ab12Cd34" })).toEqual({
+      resolve: "",
+      open: "Ab12Cd34",
+    });
+  });
+
+  it("только ?s= — сначала узнать игру; только ?id= — ни того, ни другого", () => {
+    expect(inviteCodes({ id: "", s: "Ab12Cd34" })).toEqual({
+      resolve: "Ab12Cd34",
+      open: "",
+    });
+    expect(inviteCodes({ id: "sg_1", s: "" })).toEqual({
+      resolve: "",
+      open: "",
+    });
+  });
+});
 
 describe("приглашение, по которому не вступить (S04, Z01)", () => {
   it("не был в игре, жеребьёвка прошла — «новых не берём», потерянный профиль — тихой кнопкой", () => {

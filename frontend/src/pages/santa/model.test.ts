@@ -73,7 +73,7 @@ describe("«Собери вишлист» в карточке — по сост�
       summary(
         status
           ? { status, role: "participant", me: { envelope: "opened" } }
-          : {},
+          : { role: "participant" },
       ),
       gap,
       now,
@@ -95,5 +95,17 @@ describe("«Собери вишлист» в карточке — по сост�
       "Ничего в бюджете 2 000 сом",
     );
     expect(text("empty", "drawn").text).toBe("Собери вишлист");
+  });
+
+  it("организатору «Все в сборе» важнее своих желаний; «По дате» до даты — желания (ux-10)", () => {
+    expect(santaCardStatus(summary({}), "over-budget", now)).toEqual({
+      text: "Все в сборе — можно тянуть пары",
+      accent: true,
+    });
+    const dated = summary({ drawAt: new Date(2026, 11, 6, 20).toISOString() });
+    expect(santaCardStatus(dated, "few", now)).toEqual({
+      text: "Мало желаний в бюджете",
+      accent: true,
+    });
   });
 });

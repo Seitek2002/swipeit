@@ -125,3 +125,22 @@ export const useInviteCode = (code: string): InviteCodeState => {
     retry: () => void query.refetch(),
   };
 };
+
+// Ссылка из чата в remote (auto-tasks-metrics-5 M29): превью /s/<код> ведёт
+// на экран с ?id=<игра>&s=<код>. Экран открывается сразу по id, а код один
+// раз в фоне уходит в GET /share/:code — так сервер считает открытие
+// приглашения (превью само не считает: его читают и боты мессенджеров).
+// Ответ не нужен и экран его не ждёт. Один раз на загрузку экрана:
+// перечитывание, фокус окна и новый рендер повторно не спрашивают. В local
+// и lan кодов нет — ничего. Пустой code — ничего.
+export const useInviteOpen = (code: string) => {
+  const remote = useAppMode() === "remote";
+  useQuery({
+    queryKey: inviteKeys.code(code),
+    queryFn: () => getShareTarget(code),
+    enabled: remote && Boolean(code),
+    staleTime: Infinity,
+    // Счёт не стоит второго запроса: не вышло — не беда.
+    retry: false,
+  });
+};

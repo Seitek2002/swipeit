@@ -8,6 +8,7 @@ import {
   funnelDaily,
   identities,
   notifications,
+  santaGames,
   santaInviteOpens,
   sessions,
   users,
@@ -75,8 +76,45 @@ const newVia = async (via: string, name: string): Promise<TestUser> => {
   return user;
 };
 
-// Новичок по ссылке-приглашению — как фронт (metrics-4 M28): useInviteCode
-// открывает ссылку без профиля, «Вступить» создаёт профиль «по приглашению»
+// Браузер телефона и боты превью мессенджеров.
+const PHONE =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+const BOTS = [
+  "TelegramBot (like TwitterBot)",
+  "WhatsApp/2.23.20.0 A",
+  "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)",
+];
+
+// Превью /s/<код> — куда оно переводит (location.replace).
+const previewTarget = async (code: string, userAgent = PHONE) => {
+  const html = (
+    await server.app.inject({
+      method: "GET",
+      url: `/s/${code}`,
+      headers: { "user-agent": userAgent },
+    })
+  ).body;
+  const target = /location\.replace\(("[^"]*")\)/.exec(html)?.[1];
+  expect(target).toBeDefined();
+  return new URL(JSON.parse(target ?? '""') as string);
+};
+
+// Ссылка из чата — как в продакшене (metrics-5 M29): /s/<код> → превью →
+// /santa/join/?id=<игра>&s=<код>. Экран открывается по id, а фронт один раз
+// в фоне шлёт GET /share/:code — с профилем, если он есть. Возвращает id.
+const fromChat = async (code: string, user: null | TestUser = null) => {
+  const target = await previewTarget(code);
+  expect(target.pathname).toBe("/santa/join/");
+  const s = target.searchParams.get("s") ?? "";
+  expect(s).toBe(code);
+  expect((await server.request(user, "GET", `/share/${s}`)).statusCode).toBe(
+    200,
+  );
+  return target.searchParams.get("id") ?? "";
+};
+
+// Новичок по ссылке-приглашению — как фронт (metrics-4 M28, metrics-5 M29):
+// ссылка из чата без профиля, «Вступить» создаёт профиль «по приглашению»
 // и сразу читает игру, потом шторка имени и вступление. stop — где человек
 // бросил: «sheet» — шторку имени, «link» — экран вступления.
 const newcomer = async (
@@ -86,9 +124,7 @@ const newcomer = async (
   { stop, opens = 1 }: { opens?: number; stop?: "link" | "sheet" } = {},
 ): Promise<null | TestUser> => {
   for (let index = 0; index < opens; index += 1) {
-    expect(
-      (await server.request(null, "GET", `/share/${code}`)).statusCode,
-    ).toBe(200);
+    expect(await fromChat(code)).toBe(id);
   }
   if (stop === "link") return null;
   const created = (
@@ -575,9 +611,10 @@ describe("заходили после обмена (metrics-2 M21)", () => {
 // дважды). Двое создали профиль и бросили шторку имени, двое открыли и
 // ушли. Двое с давним профилем открыли ссылку с профилем, вступил один.
 // family — в тот же период вторая игра «Семья»: четыре новичка, все
-// вступили. После жеребьёвки офиса ссылку открыли ещё раз без профиля.
+// вступили. Боты превью прочли ссылку. После жеребьёвки офиса ссылку
+// открыли ещё раз без профиля и с профилем — уже не в счёт.
 // Правда: вступили 11, с профилем открыли 13, не вступили 3, без профиля
-// 15 открытий, новых профилей по приглашению 11, из них вступили 9.
+// 14 открытий, новых профилей по приглашению 11, из них вступили 9.
 const officeByLink = async ({ family = false }: { family?: boolean } = {}) => {
   const owner = await server.newUser({ name: "Гульнара" });
   const earlier = [
@@ -600,8 +637,10 @@ const officeByLink = async ({ family = false }: { family?: boolean } = {}) => {
       targetId: id,
     })
   ).json() as { code: string };
-  await server.request(owner, "GET", `/share/${code}`);
+  await fromChat(code, owner);
   await server.request(owner, "GET", `/santa/${id}`);
+  // Боты превью читают /s/<код> без JavaScript — не открытие.
+  for (const bot of BOTS) await previewTarget(code, bot);
   // Фоновое перечитывание — не открытие.
   await server.app.inject({
     method: "GET",
@@ -624,7 +663,7 @@ const officeByLink = async ({ family = false }: { family?: boolean } = {}) => {
   }
   // Давний профиль: ссылка уже с профилем, потом экран вступления.
   for (const person of earlier) {
-    await server.request(person, "GET", `/share/${code}`);
+    await fromChat(code, person);
     await server.request(person, "GET", `/santa/${id}`);
   }
   const [stayed, left] = earlier as [TestUser, TestUser];
@@ -639,7 +678,8 @@ const officeByLink = async ({ family = false }: { family?: boolean } = {}) => {
   expect(
     (await server.request(owner, "POST", `/santa/${id}/draw`)).statusCode,
   ).toBe(200);
-  await server.request(null, "GET", `/share/${code}`);
+  // После жеребьёвки — не в счёт (M29 п. 3).
+  await fromChat(code);
   return {
     id,
     code,
@@ -701,7 +741,7 @@ describe("вступили по ссылке — честный знаменат
       "вступили: 11 (организатор и 10 по ссылке); от ссылки до вступления",
     );
     expect(text).toContain(
-      "открыли приглашение: с профилем 13, из них не вступили 3; без профиля открыли 15 раз (с повторами; вступившие тоже сначала открывают без профиля)",
+      "открыли приглашение: с профилем 13, из них не вступили 3; без профиля открыли 14 раз (с повторами; вступившие тоже сначала открывают без профиля)",
     );
     expect(text).toContain(
       "из открывших — новых профилей по приглашению: 11, из них вступили 9 (82%)",
@@ -712,7 +752,7 @@ describe("вступили по ссылке — честный знаменат
     // Воронка: раз на человека с профилем, без профиля — каждый раз.
     // Первый шаг не меньше вступивших по ссылке (10).
     expect(await stepTotal("santa_invite_opened")).toBe(13);
-    expect(await stepTotal("santa_invite_opened_anon")).toBe(15);
+    expect(await stepTotal("santa_invite_opened_anon")).toBe(14);
     expect(await stepTotal("santa_joined")).toBe(11);
     for (const secret of [
       game.id,
@@ -755,34 +795,59 @@ describe("вступили по ссылке — честный знаменат
     expect(opened).toBe(17);
     expect(byLink).toBe(14);
     expect(opened).toBeGreaterThanOrEqual(byLink);
-    // Без профиля в воронке — с верным склонением: 15 + 4 = 19 раз; ещё
-    // три — 22 раза.
-    for (let index = 0; index < 3; index += 1) {
-      await server.request(null, "GET", `/share/${family.code}`);
+    // Без профиля в воронке — с верным склонением: 14 + 4 = 18 раз; ещё
+    // четыре — 22 раза.
+    for (let index = 0; index < 4; index += 1) {
+      await fromChat(family.code);
     }
     expect(
       formatFunnel(await readFunnel(database.db, 1, clock.now()), 1),
     ).toContain("приглашение в игру открыли без профиля: 22 раза");
-    // Новичок «Семьи» потом открыл и офисную ссылку: в офисе он «с
-    // профилем», но не новый профиль офиса — его профиль от «Семьи».
+    // Новичок «Семьи» потом открыл офисную ссылку — офис уже разыгран, не
+    // в счёт (M29 п. 3).
     const cousin = family.members[0] as TestUser;
     clock.advance(HOUR);
-    await server.request(cousin, "GET", `/share/${alone.code}`);
+    await fromChat(alone.code, cousin);
     await server.request(cousin, "GET", `/santa/${alone.id}`);
-    const after = await report({ gameCode: alone.code });
-    expect(after).toContain(
-      "открыли приглашение: с профилем 14, из них не вступили 4",
-    );
-    expect(after).toContain(
-      "из открывших — новых профилей по приглашению: 11, из них вступили 9 (82%)",
-    );
+    expect(inviteLines(await report({ gameCode: alone.code }))).toEqual(before);
+    // И ссылку игры отдела, которая ещё в сборе: там он «с профилем», но не
+    // новый профиль отдела — его профиль от «Семьи».
+    const dept = await server.newUser({ name: "Отдел" });
+    const deptGame = (
+      (
+        await server.request(dept, "POST", "/santa", {
+          title: "Отдел",
+          budget: 1000,
+          exchangeDate: "2026-12-26",
+          participantIds: [],
+        })
+      ).json() as { game: { id: string } }
+    ).game.id;
+    const deptCode = (
+      (
+        await server.request(dept, "POST", "/share-links", {
+          kind: "santa",
+          targetId: deptGame,
+        })
+      ).json() as { code: string }
+    ).code;
+    expect(await fromChat(deptCode, cousin)).toBe(deptGame);
+    await server.request(cousin, "GET", `/santa/${deptGame}`);
+    const deptOpens = await database.db
+      .select()
+      .from(santaInviteOpens)
+      .where(eq(santaInviteOpens.gameId, deptGame));
+    expect(deptOpens.map((row) => row.userId)).toEqual([cousin.id]);
+    expect(
+      formatFunnel(await readFunnel(database.db, 1, clock.now()), 1),
+    ).toContain("приглашение в игру открыли без профиля: 22 раза");
   });
 
   it("«Семья» в разгар сбора офиса — числа офиса те же, что без неё", async () => {
     const game = await officeByLink({ family: true });
     const text = await report({ gameCode: game.code });
     expect(text).toContain(
-      "открыли приглашение: с профилем 13, из них не вступили 3; без профиля открыли 15 раз",
+      "открыли приглашение: с профилем 13, из них не вступили 3; без профиля открыли 14 раз",
     );
     expect(text).toContain(
       "из открывших — новых профилей по приглашению: 11, из них вступили 9 (82%)",
@@ -848,6 +913,92 @@ describe("вступили по ссылке — честный знаменат
     );
     expect(await opens()).toBe(1);
     expect(await stepTotal("santa_invite_opened")).toBe(0);
+  });
+
+  it("ссылка из чата (M29): боты превью, перечитывание, участник, убранный и опоздавший после жеребьёвки — не открытия", async () => {
+    const owner = await server.newUser({ name: "Айгерим" });
+    const created = (
+      await server.request(owner, "POST", "/santa", {
+        title: TITLE,
+        budget: 2000,
+        exchangeDate: "2026-12-25",
+        participantIds: [],
+      })
+    ).json() as { game: { id: string } };
+    const id = created.game.id;
+    const { code } = (
+      await server.request(owner, "POST", "/share-links", {
+        kind: "santa",
+        targetId: id,
+      })
+    ).json() as { code: string };
+    const opens = async () =>
+      (
+        await database.db
+          .select()
+          .from(santaInviteOpens)
+          .where(eq(santaInviteOpens.gameId, id))
+      ).length;
+    const shareAs = (headers: Record<string, string>) =>
+      server.app.inject({ method: "GET", url: `/v1/share/${code}`, headers });
+    // Число у игры — его показывает отчёт пилота (в игре меньше 5 — строки
+    // нет, поэтому читаем само число).
+    const anonOpens = async () =>
+      (
+        await database.db
+          .select({ count: santaGames.inviteOpensAnon })
+          .from(santaGames)
+          .where(eq(santaGames.id, id))
+      )[0]?.count;
+
+    // Боты превью читают /s/<код> — счёт не меняется. Бот, который всё же
+    // выполнил скрипт экрана, — тоже.
+    for (const bot of BOTS) {
+      await previewTarget(code, bot);
+      expect((await shareAs({ "user-agent": bot })).statusCode).toBe(200);
+    }
+    expect(await stepTotal("santa_invite_opened_anon")).toBe(0);
+    // Человек со ссылкой из чата — одно открытие; экран перечитывает — нет.
+    expect(await fromChat(code)).toBe(id);
+    expect(
+      (await shareAs({ "user-agent": PHONE, "x-swipeit-refetch": "1" }))
+        .statusCode,
+    ).toBe(200);
+    expect(await stepTotal("santa_invite_opened_anon")).toBe(1);
+    expect(await anonOpens()).toBe(1);
+
+    // Участник и убранный открывают ссылку с профилем — не открытие.
+    const member = await newVia("santa_invite", "Азамат");
+    await server.request(member, "POST", `/santa/${id}/join`);
+    await fromChat(code, member);
+    const removed = await newVia("santa_invite", "Нурай");
+    await server.request(removed, "POST", `/santa/${id}/join`);
+    expect(
+      (
+        await server.request(
+          owner,
+          "DELETE",
+          `/santa/${id}/members/${removed.id}`,
+        )
+      ).statusCode,
+    ).toBe(200);
+    await fromChat(code, removed);
+    expect(await opens()).toBe(0);
+
+    // После жеребьёвки — ни с профилем, ни без.
+    const third = await newVia("santa_invite", "Бакыт");
+    await server.request(third, "POST", `/santa/${id}/join`);
+    expect(
+      (await server.request(owner, "POST", `/santa/${id}/draw`)).statusCode,
+    ).toBe(200);
+    const late = await newVia("feed", "Опоздал");
+    await fromChat(code, late);
+    await server.request(late, "GET", `/santa/${id}`);
+    await fromChat(code);
+    expect(await opens()).toBe(0);
+    expect(await stepTotal("santa_invite_opened")).toBe(0);
+    expect(await stepTotal("santa_invite_opened_anon")).toBe(1);
+    expect(await anonOpens()).toBe(1);
   });
 
   it("--expected 16 → «вступили 11 из 16 ожидаемых»; больше ожидаемых — без «> 100%»", async () => {

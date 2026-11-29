@@ -31,5 +31,6 @@ export {
   joinPath,
   shareTargetPath,
   useInviteCode,
+  useInviteOpen,
   usePrefetchInvite,
 } from "./invite-url";

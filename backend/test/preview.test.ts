@@ -137,7 +137,13 @@ describe("превью коротких ссылок (B16)", () => {
     const santaHtml = (await preview(santa.code, "TelegramBot")).body;
     expect(santaHtml).toContain("Тайный Санта «Офис»");
     expect(santaHtml).toContain("обмен 27");
-    expect(santaHtml).toContain(`/santa/join/?id=${game.game.id}`);
+    // Код ссылки — экрану вступления (M29): в скрипте как есть, в HTML — &amp;.
+    expect(santaHtml).toContain(
+      `/santa/join/?id=${game.game.id}&s=${santa.code}"`,
+    );
+    expect(santaHtml).toContain(
+      `/santa/join/?id=${game.game.id}&amp;s=${santa.code}`,
+    );
 
     const plan = (
       await call(owner, "POST", "/plans", {

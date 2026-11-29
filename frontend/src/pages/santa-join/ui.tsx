@@ -36,7 +36,7 @@ import {
 import { REMOTE_COPY, ROUTES } from "@/shared/config";
 import { useAppMode } from "@/shared/lib/app-status";
 import { clock } from "@/shared/lib/clock";
-import { copyText, useInviteCode } from "@/shared/lib/dom";
+import { copyText, useInviteCode, useInviteOpen } from "@/shared/lib/dom";
 import { pluralize } from "@/shared/lib/format";
 import { inAppJoinText } from "@/shared/lib/in-app-browser";
 import { useSessionStore } from "@/shared/store";
@@ -61,6 +61,7 @@ import {
   LOST_PROFILE_ACTION,
   ONLY_CHOSEN_NOTE,
   closedInvite,
+  inviteCodes,
   inviteHeading,
   joinInput,
   lostProfileHint,
@@ -240,9 +241,14 @@ const JoinContent = () => {
   const params = useSearchParams();
   const id = params?.get("id") ?? "";
   // Короткая ссылка remote: ?s=<код> вместо id — сначала узнаём у сервера,
-  // какая это игра (BACKEND.md §6.2).
-  const code = id ? "" : (params?.get("s") ?? "");
+  // какая это игра (BACKEND.md §6.2). С id и кодом (превью /s/<код>, M29)
+  // экран открывается сразу, а код в фоне засчитывает открытие.
+  const { resolve: code, open: openedCode } = inviteCodes({
+    id,
+    s: params?.get("s") ?? "",
+  });
   const invite = useInviteCode(code);
+  useInviteOpen(openedCode);
   const meId = useSessionStore((state) => state.activeUserId);
   const mode = useAppMode();
   // Без профиля в lan и remote игру отдают превью с ролью guest (X07):
