@@ -912,7 +912,7 @@ lan/
 - В `out/` должен лежать пустой файл `.nojekyll`, иначе GitHub Pages не отдаст папку `_next/`. Класть его в `public/`.
 - В CI: `npm ci` → `npm run catalog:sync` → `npm run check` → `npm run build`. Если `check` упал — деплоя нет.
 - На Pages (`https`) `/api/health` не запрашивается — сразу режим `local` (T29).
-- **Браузеры:** iOS Safari ≥ 16.4 (его требует Tailwind v4), Chrome / Chrome Android / Edge ≥ 131, Firefox ≥ 133, Samsung Internet ≥ 27. Полифилы Next остаются: iPhone 8 и X не обновляются дальше iOS 16 (решение PM 29.11.2026, T32).
+- **Браузеры:** iOS Safari ≥ 16.4 (его требует Tailwind v4), Chrome / Chrome Android / Edge ≥ 131, Firefox ≥ 133, Samsung Internet ≥ 27. Полифилы Next остаются: iPhone 8 и X не обновляются дальше iOS 16 (решение PM 29.11.2026, T32). Модуль полифилов — 0,3 КБ gzip; Lighthouse за это пишет «Legacy JavaScript» ~13,5 КБ — это оценка, не ошибка, чинить не нужно. Ориентир размера — `npm run check:bundle -w frontend` в CI (JS первого экрана `/gifts/` ≤ 390 КБ gzip), Lighthouse — справочно.
 - Pages — это HTTPS, поэтому системное «Поделиться», буфер обмена и service worker там работают. Манифест и service worker — со `scope` и `start_url` под `basePath`.
 
 ### Превью ссылки
