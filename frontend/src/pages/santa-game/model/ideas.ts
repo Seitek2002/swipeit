@@ -7,7 +7,9 @@ import type { Audience } from "@/shared/config";
 // подарки из каталога в бюджете игры. Вкус подопечного не используем — он
 // приватный (BACKEND §4.6); свайпов не пишем. Кому подарок — «для неё / для
 // него» из профиля (auto-tasks-ux-8 OS02): коллеге-мужчине не предлагаем
-// тени. Не знаем — только подарки для всех.
+// тени. Не знаем — только подарки для всех. Детские вещи (kids, решение PM
+// 29.11.2026) — не идея для взрослого коллеги: лента self их и так не
+// отдаёт, но правило здесь — явное, на случай другого источника товаров.
 
 export const SANTA_IDEAS_COUNT = 6;
 export const SANTA_IDEAS_PER_CATEGORY = 2;
@@ -23,8 +25,8 @@ export const fitsWard = (product: Pick<Product, "audience">, ward?: Audience) =>
   product.audience === "all" || product.audience === ward;
 
 // Из ленты — до 6 подарков не дороже бюджета (по нижней цене), для
-// подопечного (fitsWard), не больше двух из одной категории и без того, что
-// уже в вишлисте подопечного.
+// подопечного (fitsWard), не детские, не больше двух из одной категории и без
+// того, что уже в вишлисте подопечного.
 export const santaIdeas = (
   products: readonly Product[],
   budget: number,
@@ -37,6 +39,7 @@ export const santaIdeas = (
     if (ideas.length >= SANTA_IDEAS_COUNT) break;
     if (product.priceMin > budget) continue;
     if (!fitsWard(product, audience)) continue;
+    if (product.kids === true) continue;
     if (wishlistProductIds.has(product.id)) continue;
     const used = perCategory.get(product.category) ?? 0;
     if (used >= SANTA_IDEAS_PER_CATEGORY) continue;

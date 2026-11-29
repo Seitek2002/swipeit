@@ -8,8 +8,10 @@ import { ROUTES } from "@/shared/config";
 
 import {
   activatedToast,
+  canPickListFor,
   deleteListDialog,
   emptyListText,
+  keepNameTogether,
   listChipLabel,
   listDeletedToast,
   listHref,
@@ -145,7 +147,7 @@ describe("deleteListDialog (spec §2.7, WL02, WL12, WM05)", () => {
 
   it("обычный — сколько и куда переедут, ссылка закроется", () => {
     expect(deleteListDialog(base)).toEqual({
-      title: "Удалить вишлист «День рождения»?",
+      title: "Удалить вишлист «День\u00a0рождения»?",
       description: `12 желаний перенесём в «${DEFAULT_WISHLIST_NAME}».\nСсылка на этот вишлист перестанет работать.`,
     });
   });
@@ -335,5 +337,45 @@ describe("«Поменять» в тосте удаления (OR02)", () => {
     expect(santaChangeAction([{ id: "sg_1" }], 1, go)).toBeUndefined();
     expect(santaChangeAction([{ id: "sg_1" }], 2, go)?.label).toBe("Поменять");
     expect(santaChangeAction([], 3, go)).toBeUndefined();
+  });
+});
+
+describe("неразрывный пробел в названии диалога удаления (T30, 3.17)", () => {
+  it("короткое название не рвётся внутри «ёлочек»", () => {
+    expect(
+      deleteListDialog({
+        defaultName: DEFAULT_WISHLIST_NAME,
+        given: 0,
+        isMain: false,
+        name: "8 Марта",
+        santaGames: [],
+        sent: false,
+        snapshotLinks: false,
+        wishes: 0,
+      }).title,
+    ).toBe("Удалить вишлист «8\u00a0Марта»?");
+    expect(keepNameTogether("Для дома")).toBe("Для\u00a0дома");
+  });
+
+  it("до 16 символов — одной строкой, длиннее — переносится как обычно", () => {
+    expect(keepNameTogether("Подарки на НГ 26")).toBe(
+      "Подарки\u00a0на\u00a0НГ\u00a026",
+    );
+    expect(keepNameTogether("Подарки на Новый год")).toBe(
+      "Подарки на Новый год",
+    );
+  });
+});
+
+describe("«Переместить / Скопировать» в меню желания (T30, 3.8)", () => {
+  it("один вишлист — пунктов нет", () => {
+    expect(canPickListFor({ enabled: true, lists: [general()] })).toBe(false);
+    expect(canPickListFor({ enabled: true, lists: [] })).toBe(false);
+  });
+
+  it("два и больше — есть; флаг выключен — нет", () => {
+    const lists = [general(), list("wl_bd", "День рождения")];
+    expect(canPickListFor({ enabled: true, lists })).toBe(true);
+    expect(canPickListFor({ enabled: false, lists })).toBe(false);
   });
 });

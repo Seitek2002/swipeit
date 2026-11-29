@@ -225,15 +225,14 @@ const isStillReferenced = async (tx: Tx, id: string) => {
   return Boolean(rows[0]?.found);
 };
 
-export const deleteMe: ServerHandler = async (ctx) => {
-  const me = await lockMe(ctx);
+// Удалить человека и его данные — то, что делает DELETE /me, без счётчика
+// воронки: его ставит тот, кто зовёт (DELETE /me — profile_deleted; вход
+// через Telegram с пустым профилем телефона — profile_merged, BACKEND §3.3).
+// Строка users уже под FOR UPDATE у вызывающего.
+export const removeUser = async (ctx: ServerContext, id: string) => {
   const { tx } = ctx;
-  const id = me.id;
   // Кому «перечитай» в конце — друзья и соучастники; считаем до удаления.
   const audience = await audienceOf(tx, id);
-  // Ушёл (metrics-2 M19): +1 за день, пока строка ещё есть — свой профиль
-  // не считаем. Физически удалённого потом не найти, а счётчик остаётся.
-  await countEvent(tx, "profile_deleted", ctx.clock.now(), id);
 
   await deleteLonelyOwned(tx, id);
   await handOverPlans(ctx, id);
@@ -308,5 +307,13 @@ export const deleteMe: ServerHandler = async (ctx) => {
     { type: "db:changed", scope: ["users", "plans", "santa"] },
     audience,
   );
+};
+
+export const deleteMe: ServerHandler = async (ctx) => {
+  const me = await lockMe(ctx);
+  // Ушёл (metrics-2 M19): +1 за день, пока строка ещё есть — свой профиль
+  // не считаем. Физически удалённого потом не найти, а счётчик остаётся.
+  await countEvent(ctx.tx, "profile_deleted", ctx.clock.now(), me.id);
+  await removeUser(ctx, me.id);
   return { ok: true };
 };

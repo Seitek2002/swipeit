@@ -907,11 +907,17 @@ export const runRehearsal = async (
         /CONFLICT: \d+, из них свои\/репетиция: [1-9]/.test(plain.text),
       );
       check(
-        "в отчёте нет id игры, людей и названия",
-        ![gameId, TITLE, ...people.map((person) => person.id)].some(
+        "в отчёте нет id игры и людей",
+        ![gameId, ...people.map((person) => person.id)].some(
           (secret) =>
             report.text.includes(secret) || plain.text.includes(secret),
         ),
+      );
+      // «Сейчас» подписывает игры названием (решение PM 29.11, 3.4); игра
+      // репетиции служебная — в обычном отчёте её названия нет.
+      check(
+        "в «Сейчас» со служебными игра — названием, в обычном её нет",
+        report.text.includes(`«${TITLE}»`) && !plain.text.includes(TITLE),
       );
       // North Star по игре (metrics-2 M15): отчёт пилота со своими видит
       // покупки из вишлиста — по броням этой игры, а не по шагам людей.

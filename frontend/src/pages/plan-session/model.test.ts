@@ -9,6 +9,7 @@ import {
   laggingOf,
   resultNote,
   timedOutTitle,
+  voteNote,
   voteProgress,
   voteStatus,
   withoutMeNote,
@@ -231,5 +232,14 @@ describe("кнопка «Продлить» называет срок (auto-task
     expect(extendLabel(at(1, 5, 52))).toBe("Продлить до 20:00");
     expect(extendLabel(at(1, 19))).toBe("Продлить до завтра, 20:00");
     expect(extendLabel(at(1, 23, 40))).toBe("Продлить до завтра, 20:00");
+  });
+});
+
+describe("«Выбрать самим» — сколько хотят (T30, 3.15)", () => {
+  it("«2 хотят, 1 голос»; без лайков — «никто не хочет»", () => {
+    expect(voteNote(2, 1)).toBe("2 хотят, 1 голос");
+    expect(voteNote(1, 0)).toBe("1 хочет, пока без голосов");
+    expect(voteNote(5, 3)).toBe("5 хотят, 3 голоса");
+    expect(voteNote(0, 0)).toBe("никто не хочет, пока без голосов");
   });
 });

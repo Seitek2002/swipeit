@@ -163,20 +163,28 @@ export const readySheetOf = ({
 };
 
 // Тост «Подстроили ленту…» и шторка «Вишлист готов» в одну секунду делили
-// главный момент новичка (NG08): тост ждёт, пока шторку закроют.
+// главный момент новичка (NG08): тост ждёт, пока шторку закроют. Так же он
+// не перебивает тост «Добавлено в «…»» того же свайпа (T30, 3.17): тост
+// один, а отметка «уже сказали» к ответу сервера записана — второго шанса
+// у тоста вишлиста нет.
 //   now — показать сразу; after-sheet — после шторки (она открыта или
-//   откроется после банта); none — показывать нечего.
+//   откроется после банта); after-toast — когда закроется тост вишлиста;
+//   none — показывать нечего.
 export const tasteToastTiming = ({
+  listToastShowing = false,
   sheetOpen,
   tasteJustFormed,
   unlocking,
 }: {
+  // Тост «Добавлено в «…»» ещё на экране.
+  listToastShowing?: boolean;
   sheetOpen: boolean;
   tasteJustFormed: boolean;
   unlocking: boolean;
-}): "after-sheet" | "none" | "now" => {
+}): "after-sheet" | "after-toast" | "none" | "now" => {
   if (!tasteJustFormed) return "none";
-  return sheetOpen || unlocking ? "after-sheet" : "now";
+  if (sheetOpen || unlocking) return "after-sheet";
+  return listToastShowing ? "after-toast" : "now";
 };
 
 // Свайп колоды на сервер. wishlistId — «В „Для дома“» из меню карточки:

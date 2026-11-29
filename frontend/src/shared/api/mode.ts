@@ -84,9 +84,22 @@ const probe = async (): Promise<Environment> => {
 // своём адресе (BACKEND.md §9.1). Сервер не ответит — остаёмся в remote и
 // показываем «Нет связи»: уйди мы в local, человек создал бы профиль в
 // браузере и потом потерял бы его.
+//
+// Спрашивать /api/health есть смысл, только если страницу мог отдать
+// LAN-сервер (T29): он работает по http (lan/server.ts, телефоны открывают
+// http://192.168.x.x:4000, сам ноутбук — http://localhost:4000). Страница по
+// https — GitHub Pages, Cloudflare, приложение Capacitor — это всегда local:
+// запрос на первом открытии стоил до секунды (первый байт Pages 0.65–1.7 с)
+// и задерживал первый кадр, а ответ заранее известен.
+export const mayBeLanPage = (protocol: string, apiOrigin: string): boolean =>
+  apiOrigin !== "" || protocol === "http:";
+
 const detect = async (): Promise<Environment> => {
   const base = getRemoteApiBase();
   if (base) return { mode: "remote", remote: { base } };
+  if (!mayBeLanPage(window.location.protocol, API_ORIGIN)) {
+    return { mode: "local" };
+  }
   return probe();
 };
 

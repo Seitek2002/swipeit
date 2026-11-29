@@ -9,6 +9,7 @@ import {
   sentKey,
   sentReminder,
   sentSignatureOf,
+  shareLabelName,
   shareListLabel,
   shareListName,
   shareMessageText,
@@ -340,5 +341,26 @@ describe("отметка отправки по вишлисту (G06, §4.5)", (
         snapshotLinks: true,
       }),
     ).toBe("default");
+  });
+});
+
+describe("строка над поводом при 2+ вишлистах (T30, 3.16)", () => {
+  const main = { isDefault: true, name: DEFAULT_WISHLIST_NAME };
+
+  it("главный «Мои желания» назван, когда вишлистов несколько", () => {
+    expect(shareLabelName(main, true)).toBe(DEFAULT_WISHLIST_NAME);
+    expect(shareListLabel(DEFAULT_WISHLIST_NAME)).toBe("Вишлист «Мои желания»");
+    expect(shareLabelName({ isDefault: false, name: "8 Марта" }, true)).toBe(
+      "8 Марта",
+    );
+  });
+
+  it("один вишлист — строки у «Мои желания» нет, как раньше", () => {
+    expect(shareLabelName(main, false)).toBeUndefined();
+    expect(shareLabelName(undefined, true)).toBeUndefined();
+  });
+
+  it("открытка и чат по-прежнему без названия главного", () => {
+    expect(shareListName(main)).toBeUndefined();
   });
 });

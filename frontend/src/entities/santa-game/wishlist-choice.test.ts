@@ -10,6 +10,7 @@ import {
   santaChoiceRows,
   santaListCaption,
   wishesInBudgetOf,
+  withFirst,
 } from "./wishlist-choice";
 
 const list = (
@@ -172,5 +173,32 @@ describe("пустые вишлисты свёрнуты (WL10)", () => {
     expect(one.hidden).toEqual([]);
     expect(moreEmptyListsLabel(2)).toBe("Ещё 2 пустых вишлиста");
     expect(moreEmptyListsLabel(21)).toBe("Ещё 21 пустой вишлист");
+  });
+});
+
+describe("выбранный по умолчанию — первой строкой (T30, 3.15)", () => {
+  const lists = [
+    list("wl_main", "Мои желания", { isDefault: true, activeCount: 5 }),
+    list("wl_bday", "День рождения", { activeCount: 2 }),
+    list("wl_ny", "Новый год", { activeCount: 3 }),
+  ];
+
+  it("«Новый год» по умолчанию — первым, остальные по порядку", () => {
+    const first = defaultSantaWishlistId(lists);
+    expect(first).toBe("wl_ny");
+    expect(withFirst(lists, first).map((item) => item.id)).toEqual([
+      "wl_ny",
+      "wl_main",
+      "wl_bday",
+    ]);
+  });
+
+  it("нет такого — порядок ряда", () => {
+    expect(withFirst(lists, undefined).map((item) => item.id)).toEqual([
+      "wl_main",
+      "wl_bday",
+      "wl_ny",
+    ]);
+    expect(withFirst(lists, "wl_gone")).toEqual(lists);
   });
 });

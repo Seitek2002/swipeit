@@ -1,6 +1,6 @@
 import type { SantaWardItem } from "@/entities/santa-game";
 
-import { formatDayMonth, pluralize } from "@/shared/lib/format";
+import { formatDayMonth, formatPrice, pluralize } from "@/shared/lib/format";
 
 // Письмо Санты, когда подопечный сменил вишлист после жеребьёвки
 // (auto-tasks-ux-7 OR07): купленное не из нового вишлиста (outsideList) —
@@ -29,3 +29,8 @@ export const boughtOutsideLine = (title: string) => `Твоя покупка: ${
 // 6 декабря». Ни имени, ни названия вишлиста: оно личное.
 export const listUpdatedCaption = (listUpdatedAt: string | undefined) =>
   listUpdatedAt ? `Вишлист обновлён ${formatDayMonth(listUpdatedAt)}` : null;
+
+// Над идеями, когда вишлист подопечного пуст (T30, 3.15). Имя — в
+// именительном: «у Тимура» без пола не построить («у Айгерим»).
+export const emptyWardIdeasLine = (name: string, budget: number) =>
+  `${name}: вишлист пока пустой. Вот что есть до ${formatPrice(budget)}`;

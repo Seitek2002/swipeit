@@ -2,10 +2,14 @@
 
 import { AppHeader } from "@/widgets/app-header";
 
-import { isTelegramLoginEnabled, multiWishlistsIn } from "@/shared/api";
+import {
+  isRemoteBuild,
+  isTelegramLoginEnabled,
+  multiWishlistsIn,
+} from "@/shared/api";
 import { ROUTES } from "@/shared/config";
 import { useAppMode } from "@/shared/lib/app-status";
-import { Screen, ScreenBody, Skeleton } from "@/shared/ui";
+import { Screen, ScreenBody } from "@/shared/ui";
 
 import { privacyText } from "./privacy-model";
 
@@ -28,14 +32,15 @@ const PrivacyList = ({ items }: { items: string[] }) => (
 );
 
 export const PrivacyPage = () => {
-  // Текст зависит от режима: он известен после запуска вкладки.
-  const mode = useAppMode();
-  const text = mode
-    ? privacyText(mode, {
-        multiWishlists: multiWishlistsIn(mode),
-        telegram: isTelegramLoginEnabled(),
-      })
-    : null;
+  // Текст зависит от режима. Экран рисуется до запуска вкладки, уже в
+  // статическом HTML (T29, BEFORE_READY_PATHS): до запуска режим берём из
+  // сборки — сборка для сервера всегда remote, демо — local. В «Локальной
+  // сети» после запуска текст сменится на свой.
+  const mode = useAppMode() ?? (isRemoteBuild() ? "remote" : "local");
+  const text = privacyText(mode, {
+    multiWishlists: multiWishlistsIn(mode),
+    telegram: isTelegramLoginEnabled(),
+  });
 
   return (
     <Screen>
@@ -48,13 +53,7 @@ export const PrivacyPage = () => {
         showAvatar={false}
       />
       <ScreenBody className="px-5 pt-2 pb-6">
-        {!text ? (
-          <div className="flex flex-col gap-3">
-            {[0, 1, 2].map((index) => (
-              <Skeleton key={index} className="h-12" />
-            ))}
-          </div>
-        ) : text.kind === "demo" ? (
+        {text.kind === "demo" ? (
           <>
             <p className="text-body text-paper">{text.text}</p>
             {text.items ? <PrivacyList items={text.items} /> : null}

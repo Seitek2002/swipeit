@@ -4,6 +4,7 @@ import { type ImageCache, type ImageStatus, createImageCache } from "./cache";
 
 export type { ImageStatus } from "./cache";
 export { type PlanCard, preloadPlan } from "./plan";
+export { CATALOG_THUMB_WIDTHS, catalogSrcSet } from "./srcset";
 
 let cache: ImageCache | null = null;
 

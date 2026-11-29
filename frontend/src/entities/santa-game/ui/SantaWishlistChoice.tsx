@@ -12,12 +12,16 @@ import {
   moreEmptyListsLabel,
   santaChoiceRows,
   santaListCaption,
+  withFirst,
 } from "../wishlist-choice";
 
 type Props = {
   // Бюджет игры для подписи «3 в бюджете 2 000 сом»; null — не задан.
   budget: null | number;
   disabled?: boolean;
+  // Какой вишлист поставить первой строкой (T30, 3.15) — выбранный по
+  // умолчанию; не задан — порядок ряда.
+  firstId?: string;
   label: string;
   lists: readonly WishlistSummary[];
   onChange: (id: string) => void;
@@ -33,12 +37,14 @@ type Props = {
 export const SantaWishlistChoice = ({
   budget,
   disabled = false,
+  firstId,
   label,
-  lists,
+  lists: rowLists,
   onChange,
   renderCover,
   value,
 }: Props) => {
+  const lists = withFirst(rowLists, firstId);
   const inBudget = useWishesInBudget(lists, budget, true);
   // Пустые свёрнуты (WL10): при 9 вишлистах блок не уводит «Кто играет»
   // на второй экран.

@@ -2,13 +2,16 @@
 
 import { useRequireName } from "@/features/ask-name";
 
+import { useMe } from "@/entities/user";
+
 import { answerPickRequest } from "@/shared/api";
 import { absoluteUrl } from "@/shared/lib/dom";
 import { pluralize } from "@/shared/lib/format";
 import type { SharedPickRequest } from "@/shared/lib/share-codec";
+import { usePickSentStore } from "@/shared/store";
 import { BottomSheet, ShareActions } from "@/shared/ui";
 
-import { answerShareText } from "../model";
+import { answerShareText, pickSentKey, pickSignature } from "../model";
 
 type Props = {
   // Подпись NameSheet, если сервер ответит NAME_REQUIRED.
@@ -33,9 +36,21 @@ export const SendPicksSheet = ({
 }: Props) => {
   // Имя друга едет в ссылке-ответе: NAME_REQUIRED — NameSheet поверх и повтор.
   const requireName = useRequireName(caption, request.toName);
+  const { data: me } = useMe();
 
   const getPayload = async () => {
-    const { url } = await answerPickRequest(request.id);
+    const { answer, url } = await answerPickRequest(request.id);
+    // Ссылку собрали («Поделиться», «Скопировать», QR) — запоминаем, что
+    // отправили: повторное открытие приглашения скажет «Выбор отправлен».
+    const userId = me?.id;
+    if (userId) {
+      usePickSentStore
+        .getState()
+        .remember(
+          pickSentKey(userId, request.id),
+          pickSignature(answer.picks.map((pick) => pick.productId)),
+        );
+    }
     return {
       title: "Мой выбор подарков",
       text: answerShareText(count),

@@ -22,6 +22,7 @@ import { useMyWishlist } from "@/entities/wishlist";
 
 import { REMOTE_COPY, rendersBeforeReady } from "@/shared/config";
 import { useAppMode, useAppReady, useAppStatus } from "@/shared/lib/app-status";
+import { usePreloaderDone } from "@/shared/lib/preloader";
 import { useRemoteSessionStore, useSessionStore } from "@/shared/store";
 import { Button, EmptyState } from "@/shared/ui";
 
@@ -118,13 +119,19 @@ const EnvironmentGate = ({ children }: { children: ReactNode }) => {
 // читают данные и шину — их подключаем только после запуска. В remote
 // демо-панели нет (BACKEND.md §3.4): перемотка, боты и «Смотреть как» — только
 // в демо.
+//
+// Точки таб-бара и демо-панель включаются, когда прелоадер ушёл (T29): под
+// ним их всё равно не видно, а их запросы (игры, планы, вишлист, даты) и
+// чанк панели шли в одну очередь с профилем и лентой первого экрана.
 export const AppFrame = ({ children }: { children: ReactNode }) => {
   const ready = useAppReady();
+  const revealed = usePreloaderDone();
   const demo = useAppMode() !== "remote";
+  const extras = ready && revealed;
   return (
     <AppShell
-      tabBar={ready ? <AppTabBar /> : <TabBar />}
-      overlay={ready && demo ? <DemoPanel /> : null}
+      tabBar={extras ? <AppTabBar /> : <TabBar />}
+      overlay={extras && demo ? <DemoPanel /> : null}
     >
       <EnvironmentGate>
         <SessionGate>{children}</SessionGate>

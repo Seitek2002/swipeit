@@ -104,3 +104,28 @@ export const deckEndSendText = ({
 // голый адрес в чате непонятен.
 export const answerShareText = (count: number) =>
   `Вот что мне нравится — ${pluralize(count, ["подарок", "подарка", "подарков"])}`;
+
+// Отметка «выбор отправлен» на устройстве (T30, 3.5; shared/store/pick-sent):
+// у каждой ссылки-фильтра своя, у каждого профиля своя.
+export const pickSentKey = (userId: string, requestId: string) =>
+  `${userId}:${requestId}`;
+
+// Отпечаток выбора: порядок «Хочу» не важен.
+export const pickSignature = (ids: readonly string[]) =>
+  [...ids].sort().join(",");
+
+// Повторное открытие приглашения: выбор отправлен и с тех пор не менялся —
+// экран «Выбор отправлен». Поменял выбор (или выбрал заново) — снова лента:
+// новую ссылку ещё не отправляли.
+export const isPickSent = (sent: string | undefined, ids: readonly string[]) =>
+  ids.length > 0 && sent === pickSignature(ids);
+
+// Подпись под «Выбор отправлен». Имя — подлежащим, в именительном (P11,
+// G07). Лимит выбран — заменить подарок можно только «Выбрать заново»; без
+// лимита можно и добавить.
+export const pickSentText = (fromName: string, full: boolean) =>
+  `${fromName} увидит его по твоей ссылке. ${
+    full
+      ? "Чтобы заменить подарок, выбери заново и отправь ссылку снова."
+      : "Можно добавить подарки и отправить ссылку снова."
+  }`;

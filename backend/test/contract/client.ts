@@ -77,14 +77,35 @@ export const testCatalog = () =>
 
 // Флаги функций клиента (config/features): по умолчанию — как в тестах и
 // демо, всё включено. multiWishlists: false — сервер с
-// FEATURE_MULTI_WISHLISTS=0 и мок с выключенным флагом.
-export type ClientOptions = { multiWishlists?: boolean };
+// FEATURE_MULTI_WISHLISTS=0 и мок с выключенным флагом. kidsIds — товары
+// каталога с пометкой kids: true (TECH_SPEC §5): до партии Товароведа в
+// каталоге таких нет, тесты ставят пометку сами.
+export type ClientOptions = {
+  kidsIds?: readonly string[];
+  multiWishlists?: boolean;
+};
+
+const catalogFor = async ({
+  kidsIds = [],
+}: ClientOptions): Promise<ServerCatalog> => {
+  const base = await testCatalog();
+  if (kidsIds.length === 0) return base;
+  const kids = new Set(kidsIds);
+  const products = base.products.map((product) =>
+    kids.has(product.id) ? { ...product, kids: true as const } : product,
+  );
+  return {
+    ...base,
+    products,
+    productsById: new Map(products.map((product) => [product.id, product])),
+  };
+};
 
 export const createMockClient = async (
   now = NOW,
   options: ClientOptions = {},
 ): Promise<ApiClient> => {
-  const { products, activities, meta } = await testCatalog();
+  const { products, activities, meta } = await catalogFor(options);
   const clock = createFixedClock(now);
   const db = createMemoryDb(async () =>
     createSeedDb({ products: [...products], now: clock.now() }),
@@ -161,6 +182,7 @@ export const createServerClient = async (
   await resetDb(database);
   let current = now;
   const hub = createRecordingHub();
+  const catalog = await catalogFor(options);
   const app = buildApp({
     config: testConfig(
       options.multiWishlists === false
@@ -168,7 +190,7 @@ export const createServerClient = async (
         : { FEATURE_MULTI_WISHLISTS: "1" },
     ),
     db: database,
-    catalog: await testCatalog(),
+    catalog,
     clock: { now: () => current },
     random: createSeededRandom("contract"),
     hub,
@@ -209,7 +231,7 @@ export const createServerClient = async (
     expire: async () => {
       const result = await runSchedulerOnce({
         db: database,
-        catalog: await testCatalog(),
+        catalog,
         clock: { now: () => current },
         random: createSeededRandom("contract"),
         hub,

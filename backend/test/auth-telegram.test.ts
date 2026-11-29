@@ -11,7 +11,13 @@ import { loadConfig } from "../src/config";
 import {
   funnelDaily,
   identities,
+  planParticipants,
+  plans,
+  reservations,
+  santaGames,
+  santaMembers,
   sessions,
+  uploads,
   users,
   wishlistItems,
   wishlists,
@@ -411,6 +417,23 @@ describe("вход через Telegram: шаги воронки (M10)", () => {
         row.count,
       ]),
     );
+  // Таблицы, где ещё встречается id (любое поле, и jsonb тоже).
+  const mentions = async (id: string) => {
+    const { rows: tables } = await database.pool.query<{ tablename: string }>(
+      `select tablename from pg_tables where schemaname = 'public'
+       and tablename not like '__drizzle%'`,
+    );
+    const found: Record<string, number> = {};
+    for (const { tablename } of tables) {
+      const { rows } = await database.pool.query<{ count: string }>(
+        `select count(*) from "${tablename}" t where row_to_json(t)::text like $1`,
+        [`%${id}%`],
+      );
+      const count = Number(rows[0]?.count ?? 0);
+      if (count > 0) found[tablename] = count;
+    }
+    return found;
+  };
   const exists = async (id: string) =>
     (
       await database.db
@@ -419,7 +442,7 @@ describe("вход через Telegram: шаги воронки (M10)", () => {
         .where(eq(users.id, id))
     ).length === 1;
 
-  it("A привязан; новый телефон B пустой → вход в A: telegram_restored +1, profile_merged +1, B пока остаётся", async () => {
+  it("A привязан; новый телефон B пустой → вход в A: telegram_restored +1, profile_merged +1, B удалён", async () => {
     const first = await signUp();
     await login(first, idToken(await nonce(first)));
     expect(await steps()).toMatchObject({ telegram_linked: 1 });
@@ -427,33 +450,174 @@ describe("вход через Telegram: шаги воронки (M10)", () => {
     const second = await signUp();
     const response = await login(second, idToken(await nonce(second)));
     expect(response.json()).toMatchObject({ status: "switched" });
+    // «Новые профили» не считают человека дважды: дубль B снят.
     expect(await steps()).toMatchObject({
-      profile_created: 2,
+      profile_created: 1,
       telegram_linked: 1,
       telegram_restored: 1,
       profile_merged: 1,
     });
-    // Удалять ли пустой B — решение PM (M10 п. 2): пока профиль цел.
-    expect(await exists(second.id)).toBe(true);
-    // У B есть «Общий» (spec-multi-wishlists §3.3), но профиль пустой:
-    // isEmptyProfile считает желания, а не вишлисты.
+    // Пустой B удалён сразу, как DELETE /me (BACKEND §3.3, решение PM
+    // 29.11): у него был главный вишлист (spec-multi-wishlists §3.3), но
+    // isEmptyProfile считает желания, а не вишлисты. Не «удалил профиль».
+    expect(await exists(second.id)).toBe(false);
+    expect((await steps()).profile_deleted).toBeUndefined();
     expect(
       await database.db
         .select({ id: wishlists.id })
         .from(wishlists)
         .where(eq(wishlists.ownerId, second.id)),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
 
     // Третий телефон: дубль снова +1, «вернул профиль» — раз на человека.
     const third = await signUp();
     await login(third, idToken(await nonce(third)));
     expect(await steps()).toMatchObject({
+      profile_created: 1,
       telegram_restored: 1,
       profile_merged: 2,
     });
     const [row] = await database.db.select().from(funnelDaily).limit(1);
     expect(Object.keys(row ?? {}).sort()).toEqual(["count", "day", "step"]);
   });
+
+  it("пустой B со свайпами, датой и дружбой → удалён целиком, токен B закрыт, в базе о нём ничего", async () => {
+    const first = await signUp();
+    await login(first, idToken(await nonce(first)));
+    const second = await signUp();
+    const { products } = await testCatalog();
+    expect(
+      (
+        await call(second, "POST", "/swipes", {
+          productId: products[0]?.id,
+          decision: "pass",
+          context: { kind: "self" },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (await call(second, "POST", "/me/dates", { date: "06-02" })).statusCode,
+    ).toBe(200);
+    const friend = await signUp();
+    await database.db.transaction((tx) =>
+      makeFriends(tx, second.id, friend.id, "wishlist_link", {
+        now: () => NOW,
+      }),
+    );
+
+    const response = await login(second, idToken(await nonce(second)));
+    const body = response.json() as { me: MeResponse; token: string };
+    expect(body.me.id).toBe(first.id);
+    expect(await exists(second.id)).toBe(false);
+    expect(await mentions(second.id)).toEqual({});
+    expect((await call(second, "GET", "/me")).statusCode).toBe(401);
+    // Новая сессия — на A.
+    expect(
+      ((await call(body.token, "GET", "/me")).json() as MeResponse).id,
+    ).toBe(first.id);
+    expect(await steps()).toMatchObject({
+      profile_created: 2,
+      profile_merged: 1,
+      telegram_restored: 1,
+    });
+    expect((await steps()).profile_deleted).toBeUndefined();
+  });
+
+  // Непустой профиль телефона (BACKEND §3.3): остаётся как есть, дублем не
+  // считается. Желания — через confirm (тест ниже), остальное — сразу.
+  const at = new Date(NOW);
+  const filled: Array<
+    [string, (me: string, other: string) => Promise<unknown>]
+  > = [
+    [
+      "участник чужого плана",
+      async (me, other) => {
+        await database.db.insert(plans).values({
+          id: "pl_1",
+          title: "Кино",
+          ownerId: other,
+          mode: "live",
+          status: "lobby",
+          filters: {},
+          deck: ["a_1"],
+        });
+        await database.db.insert(planParticipants).values([
+          { planId: "pl_1", userId: other, joinedAt: at },
+          { planId: "pl_1", userId: me, joinedAt: at },
+        ]);
+      },
+    ],
+    [
+      "в игре Санты",
+      async (me, other) => {
+        await database.db.insert(santaGames).values({
+          id: "sg_1",
+          title: "Офис",
+          ownerId: other,
+          budget: 2000,
+          exchangeDate: "2026-12-25",
+          status: "gathering",
+        });
+        await database.db.insert(santaMembers).values([
+          { gameId: "sg_1", userId: other, state: "joined" },
+          { gameId: "sg_1", userId: me, state: "joined" },
+        ]);
+      },
+    ],
+    [
+      "бронь у друга",
+      (me, other) =>
+        database.db.insert(reservations).values({
+          id: "r_1",
+          ownerRef: other,
+          itemKey: "p_0002",
+          reserverId: me,
+          reserverName: "Асель",
+          at,
+        }),
+    ],
+    [
+      "загруженное фото",
+      (me) =>
+        database.db
+          .insert(uploads)
+          .values({ key: "up_1", ownerId: me, mime: "image/webp", bytes: 10 }),
+    ],
+    [
+      "желание «Подарили»",
+      (me) =>
+        database.db.insert(wishlistItems).values({
+          id: "wi_given",
+          ownerId: me,
+          sourceKind: "product",
+          productId: "p_0001",
+          sortOrder: 0,
+          status: "given",
+          addedAt: at,
+        }),
+    ],
+  ];
+  it.each(filled)(
+    "B непустой (%s) → вход в A сразу, B остаётся, profile_merged не растёт",
+    async (_label, fill) => {
+      const first = await signUp();
+      await login(first, idToken(await nonce(first)));
+      const second = await signUp();
+      await fill(second.id, first.id);
+      const response = await login(second, idToken(await nonce(second)));
+      expect(response.json()).toMatchObject({
+        status: "switched",
+        me: { id: first.id },
+      });
+      expect(await exists(second.id)).toBe(true);
+      // Сессия B закрыта: телефон забыл токен.
+      expect((await call(second, "GET", "/me")).statusCode).toBe(401);
+      const counted = await steps();
+      expect(counted.profile_merged).toBeUndefined();
+      expect(counted.profile_deleted).toBeUndefined();
+      expect(counted.profile_created).toBe(2);
+    },
+  );
 
   it("в B есть желание → confirm, потом вход: profile_merged не растёт", async () => {
     const first = await signUp();
@@ -470,6 +634,9 @@ describe("вход через Telegram: шаги воронки (M10)", () => {
     const counted = await steps();
     expect(counted.telegram_restored).toBe(1);
     expect(counted.profile_merged).toBeUndefined();
+    // B с желанием цел.
+    expect(await exists(second.id)).toBe(true);
+    expect(await wishesOf(second.id)).toHaveLength(1);
   });
 
   it("«Сессия закончилась» → вход в A: telegram_restored без дубля; новый профиль с Telegram — telegram_linked", async () => {

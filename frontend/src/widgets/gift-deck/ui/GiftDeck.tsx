@@ -191,6 +191,10 @@ export const GiftDeck = ({
   // ждёт её (NG08). Ref: читают колбэки ответа свайпа.
   const readyOpenRef = useRef(false);
   const tastePending = useRef(false);
+  // Тост «Добавлено в «…»» этого экрана: тост вкуса его не перебивает, а
+  // ждёт (T30, 3.17). cancelTasteWait — отмена ожидания при уходе с экрана.
+  const listToastId = useRef<null | number>(null);
+  const cancelTasteWait = useRef<(() => void) | undefined>(undefined);
 
   // Запросы свайпов — строго по очереди: «Вернуть» не должно обогнать сам
   // свайп (у мока случайная задержка 150–450 ms).
@@ -229,6 +233,7 @@ export const GiftDeck = ({
     () => () => {
       clearTimeout(bowTimer.current);
       clearTimeout(menuTimer.current);
+      cancelTasteWait.current?.();
     },
     [],
   );
@@ -414,7 +419,7 @@ export const GiftDeck = ({
     if (notice.seen && notice.seen !== seen) writeWishTargetSeen(notice.seen);
     noteWishlistUse(lists.activeId);
     if (notice.show && lists.active) {
-      toast(addedToast(lists.active.name), {
+      listToastId.current = toast(addedToast(lists.active.name), {
         below: toastBelow,
       });
     }
@@ -454,7 +459,7 @@ export const GiftDeck = ({
       onLike?.(product, direction);
       if (target) {
         noteWishlistUse(target.id);
-        toast(addedToast(target.name), {
+        listToastId.current = toast(addedToast(target.name), {
           below: toastBelow,
           action: { label: "Отменить", onClick: () => undoIfLast(product.id) },
         });
@@ -480,12 +485,19 @@ export const GiftDeck = ({
         setLikes(response.wishCount);
         const unlocking = Boolean(response.shareJustUnlocked) && !hideRibbon;
         const taste = tasteToastTiming({
+          listToastShowing:
+            listToastId.current !== null &&
+            toast.isShowing(listToastId.current),
           sheetOpen: readyOpenRef.current,
           tasteJustFormed:
             Boolean(response.tasteJustFormed) && context.kind === "self",
           unlocking,
         });
         if (taste === "now") showTasteToast();
+        if (taste === "after-toast") {
+          cancelTasteWait.current?.();
+          cancelTasteWait.current = toast.whenIdle(showTasteToast);
+        }
         if (taste === "after-sheet") tastePending.current = true;
         if (unlocking) {
           readyOpenRef.current = true;

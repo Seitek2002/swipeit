@@ -17,7 +17,8 @@ import {
 
 import type { ServerContext, ServerHandler } from "../context";
 import { identities, users, wishlistItems } from "../db/schema";
-import { reachStep } from "../domains/funnel/steps";
+import { reachStep, uncountCreated } from "../domains/funnel/steps";
+import { removeUser } from "../domains/users/delete";
 import { createUser } from "../domains/users/handlers";
 import {
   lockMe,
@@ -300,15 +301,32 @@ export const createTelegramAuth = ({
     return row?.value ?? 0;
   };
 
-  // Профиль телефона, в котором ничего нет (M10): ни желаний, ни свайпов,
-  // ни планов, ни игр. Брошенный при входе в другой — дубль человека.
+  // Профиль телефона, в котором ничего нет (BACKEND §3.3, решение PM
+  // 29.11.2026): ни желаний (удалённые не в счёт, «Подарили» — в счёт), ни
+  // участия в планах и играх (и приглашения в игру тоже), ни броней — своих
+  // и на свой вишлист, ни загруженных фото. Свайпы, даты, вкус и дружбы
+  // после открытого вишлиста — не в счёт: они уходят вместе с профилем.
+  // Сверх списка PM, чтобы не сломать чужую ссылку: «Выбери подарок сам» —
+  // свои ссылки-фильтры и ответы на чужие, ссылки на вишлист.
   const isEmptyProfile = async (ctx: ServerContext, userId: string) => {
     const { rows } = await ctx.tx.execute<{ used: boolean }>(sql`
       select
-        exists (select 1 from wishlist_items where owner_id = ${userId})
-        or exists (select 1 from product_swipes where user_id = ${userId})
+        exists (
+          select 1 from wishlist_items
+          where owner_id = ${userId} and deleted_at is null
+        )
+        or exists (select 1 from plans where owner_id = ${userId})
         or exists (select 1 from plan_participants where user_id = ${userId})
+        or exists (select 1 from santa_games where owner_id = ${userId})
         or exists (select 1 from santa_members where user_id = ${userId})
+        or exists (
+          select 1 from reservations
+          where reserver_id = ${userId} or owner_ref = ${userId}
+        )
+        or exists (select 1 from uploads where owner_id = ${userId})
+        or exists (select 1 from pick_requests where from_user_id = ${userId})
+        or exists (select 1 from pick_answers where by_user_id = ${userId})
+        or exists (select 1 from share_links where owner_id = ${userId})
         as used
     `);
     return !rows[0]?.used;
@@ -340,8 +358,9 @@ export const createTelegramAuth = ({
 
   // POST /auth/telegram { idToken, confirmSwitch? } (§3.3):
   // - у Telegram нет профиля → привязать к профилю этого телефона;
-  // - есть → новая сессия на тот профиль; профиль этого телефона остаётся как
-  //   есть, его сессия закрывается (токен телефон всё равно забывает);
+  // - есть → новая сессия на тот профиль; пустой профиль этого телефона
+  //   удаляется, непустой остаётся как есть, его сессия закрывается (токен
+  //   телефон всё равно забывает);
   // - профиля нет и здесь («Сессия закончилась») → новый профиль с Telegram.
   const loginHandler: ServerHandler = async (
     ctx,
@@ -395,13 +414,23 @@ export const createTelegramAuth = ({
       if (!row) throw badToken();
       await refreshIdentity(ctx, claims);
       // Люди, а не профили (M10): вернул свой профиль; пустой профиль этого
-      // телефона — дубль. Сам профиль остаётся (§3.3, решение PM — M10 п. 2).
+      // телефона — дубль. Он удаляется сразу, как DELETE /me (BACKEND §3.3,
+      // решение PM 29.11.2026): токена у него больше нет, хранить ничьи
+      // данные незачем. В воронке — profile_merged, не profile_deleted:
+      // человек не уходил. Непустой остаётся как есть, его сессия
+      // закрывается (токен телефон всё равно забывает).
       const now = ctx.clock.now();
-      if (ctx.userId && (await isEmptyProfile(ctx, ctx.userId))) {
-        await reachStep(ctx.tx, ctx.userId, "profile_merged", now);
+      if (ctx.userId) {
+        await lockMe(ctx);
+        if (await isEmptyProfile(ctx, ctx.userId)) {
+          await reachStep(ctx.tx, ctx.userId, "profile_merged", now);
+          await uncountCreated(ctx.tx, ctx.userId);
+          await removeUser(ctx, ctx.userId);
+        } else if (ctx.sessionId) {
+          await revokeSession(ctx.tx, ctx.sessionId, ctx.clock);
+        }
       }
       await reachStep(ctx.tx, row.id, "telegram_restored", now);
-      if (ctx.sessionId) await revokeSession(ctx.tx, ctx.sessionId, ctx.clock);
       const { token } = await createSession(
         ctx.tx,
         row.id,

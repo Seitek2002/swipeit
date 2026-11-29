@@ -38,6 +38,16 @@ const time = (iso: string) =>
 export const formatDeadline = (iso: string) =>
   `До ${formatDayMonth(iso)}, ${time(iso)}`;
 
+// Срок на экране вступления в план «До даты» (T30, 3.15): «Листаем до
+// 30 ноября, 20:00» — формат шторки «Отправь план в чат». null — у плана
+// нет срока.
+export const swipeUntilLine = (
+  plan: Pick<PlanSession, "deadline" | "mode">,
+): null | string =>
+  plan.mode === "deadline" && plan.deadline
+    ? `Листаем ${formatDeadline(plan.deadline).replace(/^До /, "до ")}`
+    : null;
+
 export type PlanStatusView = { live: boolean; text: string };
 
 // Статус в списке планов (DESIGN.md §8.7): «Идёт сейчас» — мятой точкой,

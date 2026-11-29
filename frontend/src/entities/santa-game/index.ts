@@ -58,6 +58,7 @@ export {
   santaInviteText,
   santaJoinDeadline,
   santaMainAction,
+  santaOwnerLine,
   santaTerms,
 } from "./model";
 export { ExclusionList } from "./ui/ExclusionList";

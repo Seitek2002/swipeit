@@ -4,9 +4,13 @@ import {
   answerShareText,
   countPicks,
   deckEndSendText,
+  isPickSent,
   pickFullText,
   pickGoalText,
   pickProgress,
+  pickSentKey,
+  pickSentText,
+  pickSignature,
   pickedIds,
   progressText,
   startButtonText,
@@ -102,5 +106,33 @@ describe("счётчик выбора по ссылке-фильтру", () => {
   it("ссылка-ответ: текст для «Скопировать» и «Поделиться» (NG07)", () => {
     expect(answerShareText(3)).toBe("Вот что мне нравится — 3 подарка");
     expect(answerShareText(1)).toBe("Вот что мне нравится — 1 подарок");
+  });
+});
+
+describe("повторное открытие после отправки (T30, 3.5)", () => {
+  it("отметка — своя у профиля и у ссылки", () => {
+    expect(pickSentKey("u_1", "pr_1")).toBe("u_1:pr_1");
+  });
+
+  it("выбор не менялся — «Выбор отправлен», порядок не важен", () => {
+    const sent = pickSignature(["p_2", "p_1"]);
+    expect(isPickSent(sent, ["p_1", "p_2"])).toBe(true);
+  });
+
+  it("поменял выбор, выбрал заново или не отправлял — снова лента", () => {
+    const sent = pickSignature(["p_1"]);
+    expect(isPickSent(sent, ["p_3"])).toBe(false);
+    expect(isPickSent(sent, ["p_1", "p_3"])).toBe(false);
+    expect(isPickSent(sent, [])).toBe(false);
+    expect(isPickSent(undefined, ["p_1"])).toBe(false);
+  });
+
+  it("подпись: на пределе — выбрать заново, без предела — добавить", () => {
+    expect(pickSentText("Тимур", true)).toBe(
+      "Тимур увидит его по твоей ссылке. Чтобы заменить подарок, выбери заново и отправь ссылку снова.",
+    );
+    expect(pickSentText("Тимур", false)).toBe(
+      "Тимур увидит его по твоей ссылке. Можно добавить подарки и отправить ссылку снова.",
+    );
   });
 });

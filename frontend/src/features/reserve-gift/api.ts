@@ -134,13 +134,14 @@ export const useReserve = (ownerId: string, { share }: ReserveAccess = {}) => {
   });
 };
 
+// Тост «Бронь снята» с «Вернуть» показывает ReserveControl (T30, 3.7): только
+// он знает, как забронировать заново.
 export const useCancelReservation = (ownerId: string) => {
   const queryClient = useQueryClient();
   const { guestId } = useReserver();
   return useMutation({
     mutationFn: (id: string) =>
       deleteReservation(id, getMode() === "remote" ? undefined : guestId),
-    onSuccess: () => toast("Бронь снята"),
     onError: () => toast("Не получилось снять бронь", { tone: "error" }),
     onSettled: () =>
       queryClient.invalidateQueries({

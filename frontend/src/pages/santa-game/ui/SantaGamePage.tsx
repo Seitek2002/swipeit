@@ -27,6 +27,7 @@ import {
   santaCollectHref,
   santaInviteText,
   santaMainAction,
+  santaOwnerLine,
   santaTerms,
   useSantaGame,
 } from "@/entities/santa-game";
@@ -399,6 +400,12 @@ const GameContent = () => {
       <div>
         <p className="text-title-2">{view.game.title}</p>
         <p className="text-caption text-rose mt-0.5">{santaTerms(view.game)}</p>
+        {/* «Ты организатор» (T30, 3.13) — под условиями, до календаря. */}
+        {santaOwnerLine(view) && (
+          <p className="text-caption text-paper font-semibold">
+            {santaOwnerLine(view)}
+          </p>
+        )}
         {/* День обмена — в календарь телефона (auto-tasks P07): уведомлений
             в первой версии нет, событие — бесплатное напоминание. */}
         <button

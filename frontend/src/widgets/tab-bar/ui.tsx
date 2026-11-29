@@ -8,6 +8,7 @@ import { Gift, Heart, type LucideIcon, Mail, Ticket } from "lucide-react";
 import { useWishlistSummary } from "@/entities/wishlist";
 
 import { ROUTES, type TabId, getActiveTab, hasTabBar } from "@/shared/config";
+import { usePreloaderDone } from "@/shared/lib/preloader";
 import { cn } from "@/shared/lib/utils";
 
 type Props = {
@@ -49,6 +50,10 @@ export const TabBar = ({
   // TabBar, spec-multi-wishlists §2.8): копия не в счёт, и число не зависит
   // от того, какой вишлист открыт. С одним вишлистом — как раньше.
   const wishCount = useWishlistSummary().wishCount;
+  // Предзагрузка разделов (Next prefetch: HTML и RSC четырёх экранов) — только
+  // когда первый экран уже виден (T29): до этого она шла в одну очередь с
+  // профилем и лентой и отодвигала первую карточку.
+  const prefetch = usePreloaderDone() ? undefined : false;
   if (!hasTabBar(pathname)) return null;
   const active = getActiveTab(pathname);
 
@@ -63,6 +68,7 @@ export const TabBar = ({
           <Link
             key={id}
             href={href}
+            prefetch={prefetch}
             aria-current={isActive ? "page" : undefined}
             className={cn(
               "rounded-chip relative flex flex-col items-center justify-center gap-[3px]",

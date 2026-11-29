@@ -57,8 +57,9 @@ export const STEP_LABELS: Record<
     label: "приглашение в игру открыли без профиля",
     unit: "раз",
   },
-  // metrics-3 M23: и организатор — он вступает, создав игру.
-  santa_joined: { label: "в игре (с организатором)", unit: "чел." },
+  // metrics-3 M23: и организатор — он вступает, создав игру. Подпись —
+  // решение PM 29.11 (вопросы для PM, 1.7).
+  santa_joined: { label: "вступили (с организатором)", unit: "чел." },
   santa_member_wishlist: {
     label: "в выбранном вишлисте 3+ желания",
     unit: "чел.",
@@ -86,7 +87,9 @@ export const STEP_LABELS: Record<
   returned_d7: { label: "вернулись через неделю", unit: "чел." },
   telegram_linked: { label: "привязали Telegram", unit: "чел." },
   telegram_restored: { label: "вернули профиль (Telegram)", unit: "чел." },
-  profile_merged: { label: "пустой дубль при входе", unit: "чел." },
+  // BACKEND §3.3: пустой профиль телефона при входе через Telegram удалён;
+  // в «новых профилях» он уже снят (uncountCreated).
+  profile_merged: { label: "пустой дубль удалён при входе", unit: "чел." },
   wishlist_list_created: { label: "создали свой вишлист", unit: "чел." },
   wishlist_list_shared: { label: "отправили не главный", unit: "чел." },
   deck_menu_to_list: { label: "из меню карточки в другой", unit: "чел." },

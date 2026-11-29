@@ -106,6 +106,16 @@ const movedText = (wishes: number, given: number) =>
     .filter(Boolean)
     .join(" и ");
 
+// Название в «ёлочках» в заголовке диалога не рвётся посередине (ux-9,
+// T30 3.17): «Удалить вишлист «8 / Марта»?» читалось как два слова.
+// Правило: короткое название (до 16 символов — тот же предел, что у
+// названия в тосте) держится одной строкой — пробелы внутри становятся
+// неразрывными; длинное переносится как обычно, иначе оно вылезло бы за
+// край диалога на 360 px.
+const KEEP_TOGETHER_MAX = 16;
+export const keepNameTogether = (name: string) =>
+  name.length <= KEEP_TOGETHER_MAX ? name.replace(/ /g, "\u00a0") : name;
+
 // ConfirmDialog удаления (spec §2.7, DESIGN.md §7): куда переедут желания,
 // куда полетят «Хочу», что увидит Санта, что будет со ссылкой. Каждое
 // следствие — своей строкой (ux-8 WM05), название «Общего» — не в каждой.
@@ -121,7 +131,7 @@ export const deleteListDialog = ({
 }: ListDeletion): { description: string; title: string } => {
   const moved = movedText(wishes, given);
   return {
-    title: `Удалить вишлист «${name}»?`,
+    title: `Удалить вишлист «${keepNameTogether(name)}»?`,
     description: [
       moved ? `${moved} перенесём в «${defaultName}».` : "",
       isMain
@@ -220,6 +230,14 @@ export const emptyListText = (isMain: boolean) =>
           "Пока пусто. Пусть «Хочу» попадают сюда — и свайпай ленту. Или перенеси сюда желания: ⋮ у желания в другом вишлисте.",
         action: "Свайпать в этот вишлист",
       };
+
+// «Переместить / Скопировать в другой вишлист» в меню ⋮ желания — только
+// когда есть куда (T30, 3.8): с одним вишлистом выбор открывал бы одно
+// «+ Новый вишлист». Новый вишлист заводят кнопкой «+ Новый вишлист» на
+// экране. Флаг выключен — меню как раньше.
+export const canPickListFor = (
+  state: Pick<WishlistsState, "enabled" | "lists">,
+) => state.enabled && state.lists.length >= 2;
 
 export const activatedToast = (name: string) =>
   `Теперь «Хочу» попадают в «${name}»`;

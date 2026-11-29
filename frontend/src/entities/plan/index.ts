@@ -20,6 +20,7 @@ export {
   type PlanSummary,
   type PlanView,
   planStatus,
+  swipeUntilLine,
   tallyVotes,
   voteCandidates,
 } from "./model";

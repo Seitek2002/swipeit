@@ -1,4 +1,5 @@
 import { extendedDeadlineAt } from "@/shared/api";
+import { pluralize } from "@/shared/lib/format";
 
 // Подпись строки итогов (UX-аудит W05). После «Показать итоги сейчас»
 // считаются только долиставшие — так и пишем: «2 из 2 долиставших — все
@@ -17,6 +18,20 @@ export const resultNote = (
     return closedEarly ? `${of} — все за` : `все ${total} — «Все за»`;
   }
   return `${of} — большинство за`;
+};
+
+// Подпись варианта в «Выбрать самим» (T30, 3.15): сколько хотят и сколько
+// голосов — без лайков голосуют вслепую, особенно когда совпадений нет и
+// голосуют по всей колоде. «Никто не хочет» вместо «0 хотят».
+export const voteNote = (likes: number, votes: number): string => {
+  const want =
+    likes > 0
+      ? pluralize(likes, ["хочет", "хотят", "хотят"])
+      : "никто не хочет";
+  const counted = votes
+    ? pluralize(votes, ["голос", "голоса", "голосов"])
+    : "пока без голосов";
+  return `${want}, ${counted}`;
 };
 
 // Подписи итогов плана по тому, из чего крутит барабан (auto-tasks P12):

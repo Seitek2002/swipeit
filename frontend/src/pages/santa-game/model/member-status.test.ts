@@ -4,6 +4,7 @@ import {
   memberStatus,
   needsWishes,
   ownWishesHint,
+  santaSeesAfterDraw,
   santaSeesLine,
   santaSeesToast,
 } from "./member-status";
@@ -42,7 +43,7 @@ describe("статус участника Санты (X08, Z03)", () => {
     expect(memberStatus(overBudget, me)).toBe("add-cheaper");
     expect(needsWishes(overBudget)).toBe(true);
     expect(ownWishesHint(overBudget, 2000)).toBe(
-      "Ничего в бюджете 2 000 сом — добавь пару желаний подешевле",
+      "В твоём вишлисте ничего до 2 000 сом — добавь пару подешевле",
     );
     expect(ownWishesHint(joined(0), 2000)).toBe(
       "Собери вишлист, чтобы твоему Санте было проще",
@@ -57,7 +58,7 @@ describe("статус участника Санты (X08, Z03)", () => {
     const short = { short: true };
     const overBudget = { ...joined(0), hasWishlist: true };
     expect(ownWishesHint(overBudget, 2000, short)?.replace(/ /g, " ")).toBe(
-      "Ничего в бюджете 2 000 сом",
+      "В вишлисте ничего до 2 000 сом",
     );
     expect(ownWishesHint(joined(2), 2000, short)).toBe(
       "Мало желаний в бюджете",
@@ -110,6 +111,14 @@ describe("выбранный вишлист в игре (spec-multi-wishlists §
     // WM03: выбрал пустой — тост говорит об этом.
     expect(santaSeesToast("8 Марта", true)).toBe(
       "Санта увидит «8 Марта» — там пока пусто",
+    );
+  });
+});
+
+describe("смена вишлиста после жеребьёвки (T30, 3.14)", () => {
+  it("называет вишлист, что Санта видит сейчас", () => {
+    expect(santaSeesAfterDraw("Мои желания")).toBe(
+      "Твой Санта, возможно, уже выбрал подарок из «Мои желания». Новый вишлист он увидит сразу",
     );
   });
 });

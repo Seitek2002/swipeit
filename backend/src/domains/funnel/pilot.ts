@@ -152,7 +152,8 @@ export type PilotData = {
   people: {
     // Из оставшихся в базе: удалённых физически здесь нет (metrics-2 M19).
     byVia: Array<{ count: number; via: null | string }>;
-    // profile_created из funnel_daily — то же число, что в воронке.
+    // profile_created из funnel_daily — то же число, что в воронке. Пустой
+    // дубль, удалённый при входе через Telegram, уже снят (BACKEND §3.3).
     created: number;
     // profile_deleted из funnel_daily: и физически, и строкой без личного.
     deleted: number;
@@ -852,7 +853,7 @@ export const formatPilot = (data: PilotData): string => {
     ...(people.merged === undefined
       ? []
       : [
-          `  из новых — пустые дубли, брошенные при входе через Telegram: ${people.merged}`,
+          `  пустые дубли удалены при входе через Telegram (в «новых» не считаются): ${people.merged}`,
         ]),
     ...(people.returnedD1 === undefined
       ? []

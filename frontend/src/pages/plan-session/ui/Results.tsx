@@ -26,7 +26,6 @@ import {
   votePlan,
 } from "@/shared/api";
 import { withBasePath } from "@/shared/lib/base-path";
-import { pluralize } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 import { Button, ConfirmDialog, EmptyState, toast } from "@/shared/ui";
 
@@ -34,6 +33,7 @@ import {
   approveWarning,
   drumLabels,
   resultNote,
+  voteNote,
   voteProgress,
   voteStatus,
   withoutMeNote,
@@ -97,7 +97,7 @@ export const Results = ({ view, meId }: Props) => {
     .filter((person) => counted.has(person.id))
     .map((person) => person.name);
   const byId = new Map(activities.map((activity) => [activity.id, activity]));
-  const { matches, almost } = computeMatches(plan, activities);
+  const { matches, almost, likesById } = computeMatches(plan, activities);
   const candidates = decisionCandidates(plan, activities);
   const votable = voteCandidates(plan, activities);
   const tally = tallyVotes(plan, activities);
@@ -238,17 +238,23 @@ export const Results = ({ view, meId }: Props) => {
 
   const rows: Array<{ activity: Activity; note: string; strong: boolean }> =
     voting
-      ? votable.flatMap((id) => {
+      ? // Совпадений нет — голосуют по всей колоде: сверху то, что хотят
+        // больше (T30, 3.15). sort стабильный — при равных порядок колоды.
+        (candidates.source === "none"
+          ? [...votable].sort(
+              (a, b) => (likesById[b] ?? 0) - (likesById[a] ?? 0),
+            )
+          : votable
+        ).flatMap((id) => {
           const activity = byId.get(id);
           const count = votes.get(id) ?? 0;
+          // «2 хотят, 1 голос» (T30, 3.15): не голосовать вслепую.
           return activity
             ? [
                 {
                   activity,
                   strong: count > 0,
-                  note: count
-                    ? pluralize(count, ["голос", "голоса", "голосов"])
-                    : "пока без голосов",
+                  note: voteNote(likesById[id] ?? 0, count),
                 },
               ]
             : [];
@@ -311,10 +317,13 @@ export const Results = ({ view, meId }: Props) => {
                 size="sm"
                 // Свой голос — бумага с галочкой, а не мандарин: мандарин на
                 // экране один (DESIGN.md §1, принцип 2; auto-tasks V07).
+                // Только ✓ без слов (T30, 3.15): «✓ Мой голос» на 360 px
+                // обрезал название варианта; диктору — «Мой голос».
                 variant={myVote === row.activity.id ? "paper" : "secondary"}
+                className={cn(myVote === row.activity.id && "w-11 px-0")}
                 icon={
                   myVote === row.activity.id ? (
-                    <Check aria-hidden size={16} strokeWidth={2.25} />
+                    <Check aria-hidden size={18} strokeWidth={2.25} />
                   ) : undefined
                 }
                 aria-pressed={myVote === row.activity.id}
@@ -322,7 +331,7 @@ export const Results = ({ view, meId }: Props) => {
                 loading={vote.isPending && vote.variables === row.activity.id}
                 onClick={() => vote.mutate(row.activity.id)}
               >
-                {myVote === row.activity.id ? "Мой голос" : "Голос"}
+                {myVote === row.activity.id ? null : "Голос"}
               </Button>
             )}
           </ResultRow>

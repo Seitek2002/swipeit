@@ -14,7 +14,7 @@ import {
   useRequireName,
 } from "@/features/ask-name";
 
-import { usePlan } from "@/entities/plan";
+import { swipeUntilLine, usePlan } from "@/entities/plan";
 import { type User, useCreateUser, useMe } from "@/entities/user";
 
 import {
@@ -255,6 +255,7 @@ const JoinContent = () => {
   );
   const closed =
     view.plan.status === "results" || view.plan.status === "decided";
+  const until = swipeUntilLine(view.plan);
 
   // Подписи о дружбе нет (auto-tasks-ux-8 OS05): вступление в план, как и в
   // Санту (OR04), другом организатора не делает.
@@ -266,6 +267,11 @@ const JoinContent = () => {
           {owner ? `${owner.name} зовёт тебя` : "Тебя зовут"}
         </p>
         <h1 className="text-title-1 mt-1">{view.plan.title}</h1>
+        {/* «До даты» — до какого срока листать (T30, 3.15), как срок
+            вступления в Санту. */}
+        {!closed && until && (
+          <p className="text-body text-paper mt-2 font-semibold">{until}</p>
+        )}
         <div className="paper rounded-paper shadow-paper mt-5 flex items-center gap-3 px-4 py-3.5">
           <AvatarStack
             people={view.participants.map((person) => ({

@@ -9,6 +9,8 @@ import {
   PAGE_SIZE,
   audienceShift,
   contextKey,
+  hidesKids,
+  isForKids,
   matchesFilters,
   parseContextKey,
   rankProducts,
@@ -488,18 +490,23 @@ describe("обучающая карточка (п. 2)", () => {
     expect(withGuide.map((p) => p.id)).toEqual(without.map((p) => p.id));
   });
 
-  it("фильтры (аудитория, бюджет, категории) её не убирают — первой всё равно она (Y03)", () => {
+  it("не проходит фильтры (аудитория, бюджет, категории) — её нет, лента как без неё (решение PM 29.11)", () => {
     const female = products.find(
       (p) => p.category === "home" && p.audience === "female",
     )!;
+    const maleFilters = { ...EMPTY_FILTERS, audience: "male" as const };
     const male = rankProducts({
       ...base,
       products,
-      filters: { ...EMPTY_FILTERS, audience: "male" },
+      filters: maleFilters,
       guideId: female.id,
     });
-    expect(male[0]?.id).toBe(female.id);
-    expect(male.filter((p) => p.id === female.id)).toHaveLength(1);
+    expect(male.map((p) => p.id)).not.toContain(female.id);
+    expect(male.map((p) => p.id)).toEqual(
+      rankProducts({ ...base, products, filters: maleFilters }).map(
+        (p) => p.id,
+      ),
+    );
 
     const withGuide = [
       ...products,
@@ -511,34 +518,58 @@ describe("обучающая карточка (п. 2)", () => {
       }),
     ];
     const budget = { ...EMPTY_FILTERS, budget: { min: 0, max: 2000 } };
-    const cheap = rankProducts({
-      ...base,
-      products: withGuide,
-      filters: budget,
-      guideId: "guide",
-    });
-    expect(cheap[0]?.id).toBe("guide");
-    // Остальная лента — те же товары, что без неё: только в бюджете.
-    expect(
-      cheap
-        .slice(1)
-        .map((p) => p.id)
-        .sort(),
-    ).toEqual(
-      rankProducts({ ...base, products: withGuide, filters: budget })
-        .map((p) => p.id)
-        .sort(),
-    );
+    for (const explore of [true, false]) {
+      const cheap = rankProducts({
+        ...base,
+        products: withGuide,
+        explore,
+        filters: budget,
+        guideId: "guide",
+      });
+      // Обучающей карточки нет; первая карточка порции — в бюджете: на неё
+      // клиент положит слой подсказки.
+      expect(cheap.map((p) => p.id)).not.toContain("guide");
+      expect(cheap[0]!.priceMin).toBeLessThanOrEqual(2000);
+      expect(cheap.map((p) => p.id)).toEqual(
+        rankProducts({
+          ...base,
+          products: withGuide,
+          explore,
+          filters: budget,
+        }).map((p) => p.id),
+      );
+    }
 
-    const explore = rankProducts({
+    const tech = rankProducts({
       ...base,
       products: withGuide,
       explore: true,
       filters: { ...EMPTY_FILTERS, categories: ["tech"] },
       guideId: "guide",
     });
-    expect(explore[0]?.id).toBe("guide");
-    expect(explore.slice(1).every((p) => p.category === "tech")).toBe(true);
+    expect(tech.map((p) => p.id)).not.toContain("guide");
+    expect(tech.every((p) => p.category === "tech")).toBe(true);
+  });
+
+  it("проходит фильтр бюджета — первой, как без фильтра", () => {
+    const withGuide = [
+      ...products,
+      product({
+        id: "guide",
+        category: "home",
+        priceMin: 1500,
+        priceMax: 1500,
+      }),
+    ];
+    const ranked = rankProducts({
+      ...base,
+      products: withGuide,
+      explore: true,
+      filters: { ...EMPTY_FILTERS, budget: { min: 0, max: 2000 } },
+      guideId: "guide",
+    });
+    expect(ranked[0]?.id).toBe("guide");
+    expect(ranked.filter((p) => p.id === "guide")).toHaveLength(1);
   });
 
   it("обучающий товар забронирован (guideId нет) + бюджет 2 000 — первая карточка в бюджете (G08)", () => {
@@ -616,5 +647,49 @@ describe("магазины в фильтре (UX-аудит M1)", () => {
   it("старый выбор «Другой магазин» — любой «другой»", () => {
     expect(matchesFilters(kivano, withShops(["other"]))).toBe(true);
     expect(matchesFilters(ali, withShops(["other"]))).toBe(false);
+  });
+});
+
+describe("детские вещи (TECH_SPEC §5 kids, решение PM 29.11)", () => {
+  const products = [
+    ...realisticCatalog(),
+    product({ id: "kid_1", category: "kids", kids: true, popularity: 1 }),
+    product({ id: "kid_2", category: "hobby", kids: true, popularity: 1 }),
+  ];
+
+  it("hideKids — их нет ни в разведке, ни дальше; без флага — есть", () => {
+    for (const explore of [true, false]) {
+      const hidden = rankProducts({
+        ...base,
+        products,
+        explore,
+        hideKids: true,
+      }).map((p) => p.id);
+      expect(hidden).not.toContain("kid_1");
+      expect(hidden).not.toContain("kid_2");
+      expect(hidden).toHaveLength(products.length - 2);
+      const shown = rankProducts({ ...base, products, explore }).map(
+        (p) => p.id,
+      );
+      expect(shown).toContain("kid_1");
+      expect(shown).toContain("kid_2");
+    }
+  });
+
+  it("обучающая карточка с kids при hideKids — её нет", () => {
+    const ranked = rankProducts({
+      ...base,
+      products,
+      hideKids: true,
+      guideId: "kid_1",
+    });
+    expect(ranked.map((p) => p.id)).not.toContain("kid_1");
+  });
+
+  it("правило: своя лента прячет детские вещи, лента по ссылке-фильтру — нет", () => {
+    expect(hidesKids({ kind: "self" })).toBe(true);
+    expect(hidesKids({ kind: "pick", requestId: "pk_1" })).toBe(false);
+    expect(isForKids({ kids: true })).toBe(true);
+    expect(isForKids({})).toBe(false);
   });
 });

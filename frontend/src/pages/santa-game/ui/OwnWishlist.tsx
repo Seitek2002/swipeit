@@ -11,7 +11,7 @@ import { isApiError, santaKeys, setSantaWishlist } from "@/shared/api";
 import { BottomSheet, toast } from "@/shared/ui";
 
 import {
-  SANTA_SEES_AFTER_DRAW,
+  santaSeesAfterDraw,
   santaSeesLine,
   santaSeesToast,
 } from "../model/member-status";
@@ -81,8 +81,11 @@ export const OwnWishlist = ({ view, wishlist, initialOpen = false }: Props) => {
         title="Какой вишлист увидит твой Санта"
       >
         <div className="flex flex-col gap-3 pb-2">
+          {/* До жеребьёвки Санты ещё нет — строки нет (T30, 3.14). */}
           {view.game.status === "drawn" && (
-            <p className="text-body text-rose">{SANTA_SEES_AFTER_DRAW}</p>
+            <p className="text-body text-rose">
+              {santaSeesAfterDraw(wishlist.name)}
+            </p>
           )}
           <SantaWishlistChoice
             label="Какой вишлист увидит твой Санта"

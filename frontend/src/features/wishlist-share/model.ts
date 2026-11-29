@@ -177,6 +177,16 @@ export const shareListName = (
 
 export const shareListLabel = (listName: string) => `Вишлист «${listName}»`;
 
+// Строка над поводом — для владельца, не для гостя (T30, 3.16): при двух
+// вишлистах и больше она называет и главный «Мои желания», иначе не
+// проверить, что уходит нужный. Открытка и текст для чата — как увидят
+// гости: у «Мои желания» без названия (shareListName).
+export const shareLabelName = (
+  list: Pick<Wishlist, "isDefault" | "name"> | undefined,
+  hasManyLists: boolean,
+): string | undefined =>
+  hasManyLists && list ? list.name : shareListName(list);
+
 // Ключ отметки «что было при отправке» (G06): у каждого вишлиста своя
 // отправка — «userId:wishlistId» (§4.5). Вишлист неизвестен (старый ответ
 // без wishlist) — прежний ключ «userId».

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type PlanSession, planStatus } from "./model";
+import { type PlanSession, planStatus, swipeUntilLine } from "./model";
 
 const plan = (patch: Partial<PlanSession> = {}): PlanSession => ({
   id: "pl_1",
@@ -59,5 +59,16 @@ describe("planStatus — итоги", () => {
     expect(planStatus(decided, "Кино", { resultsSeen: true }).text).toBe(
       "Решено: Кино",
     );
+  });
+});
+
+describe("срок при вступлении в «До даты» (T30, 3.15)", () => {
+  it("«Листаем до 30 ноября, 20:00»; без срока — ничего", () => {
+    const deadline = new Date(2026, 10, 30, 20, 0).toISOString();
+    expect(
+      swipeUntilLine(plan({ mode: "deadline", deadline }))?.replace(/ /g, " "),
+    ).toBe("Листаем до 30 ноября, 20:00");
+    expect(swipeUntilLine(plan({ mode: "live" }))).toBeNull();
+    expect(swipeUntilLine(plan({ mode: "deadline" }))).toBeNull();
   });
 });

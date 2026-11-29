@@ -18,6 +18,7 @@ import {
 import {
   SantaWishlistField,
   chosenSantaWishlistId,
+  defaultSantaWishlistId,
   ownerName,
   santaJoinDeadline,
   santaTerms,
@@ -448,6 +449,7 @@ const JoinContent = () => {
             <SantaWishlistField
               lists={wishlists.lists}
               value={chosenList}
+              firstId={defaultSantaWishlistId(wishlists.lists)}
               budget={view.game.budget}
               disabled={join.isPending}
               onChange={setPickedList}

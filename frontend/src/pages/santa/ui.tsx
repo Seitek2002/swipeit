@@ -12,6 +12,7 @@ import {
   type SantaSummary,
   type SantaWishesGap,
   santaMainAction,
+  santaOwnerLine,
   santaTerms,
   useSantaGames,
 } from "@/entities/santa-game";
@@ -46,6 +47,9 @@ const GameCard = ({
   // ссылка в чат. Кнопка вне ссылки на игру: кнопка в ссылке — недопустимая
   // разметка.
   const invite = santaMainAction(summary, now) === "invite";
+  // Своей строкой под условиями (T30, 3.13): статус в ряду аватаров
+  // остаётся главным ответом «что дальше».
+  const owner = santaOwnerLine(summary);
   return (
     <li className="paper rounded-paper shadow-paper">
       <Link
@@ -57,6 +61,9 @@ const GameCard = ({
       >
         <p className="text-title-2 truncate">{summary.game.title}</p>
         <p className="text-caption text-ink-soft">{santaTerms(summary.game)}</p>
+        {owner && (
+          <p className="text-caption text-ink font-semibold">{owner}</p>
+        )}
         <div className="mt-2 flex items-center gap-2">
           <AvatarStack
             people={summary.members.map((member) => ({

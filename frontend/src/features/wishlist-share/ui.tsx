@@ -63,6 +63,7 @@ import {
   type WhenIcon,
   displayOccasion,
   knownOccasionFor,
+  shareLabelName,
   shareListLabel,
   shareListName,
   shareMessageText,
@@ -201,6 +202,10 @@ export const WishlistShareSheet = ({
   // Название — только когда вишлистов несколько (флаг включён, есть id).
   const listName = wishlistId ? shareListName(wishlist?.wishlist) : undefined;
   const hasManyLists = useActiveWishlist().hasMany && Boolean(wishlistId);
+  // Строка над поводом на шаге отправки: при 2+ вишлистах — и у главного.
+  const labelName = wishlistId
+    ? shareLabelName(wishlist?.wishlist, hasManyLists)
+    : undefined;
   const target = wishlistId ? { wishlistId } : {};
   const dates = useQuery({
     queryKey: userKeys.dates(),
@@ -595,9 +600,9 @@ export const WishlistShareSheet = ({
         {current === "send" && (
           <div className="flex flex-col gap-5 pb-2">
             <div className="flex flex-col gap-1">
-              {listName && (
+              {labelName && (
                 <p className="text-label text-rose break-words">
-                  {shareListLabel(listName)}
+                  {shareListLabel(labelName)}
                 </p>
               )}
               <div className="flex items-center justify-between gap-3">

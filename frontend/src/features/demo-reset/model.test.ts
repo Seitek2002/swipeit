@@ -38,6 +38,7 @@ describe("сброс демо-данных на устройстве (G10)", () 
         "swipeit:gift-filters",
         "swipeit:guest",
         "swipeit:santa-nudge-intro",
+        "swipeit:pick-sent",
       ]),
     );
   });

@@ -139,6 +139,21 @@ export const ReserveControl = ({
     else nameGuard.run(() => reserveAs());
   };
 
+  // Сняли бронь — тост с «Вернуть», 7 с, как у остальных отмен (T30, 3.7):
+  // случайный тап больше не снимает её молча. «Вернуть» — та же бронь
+  // заново, с тем же именем. Успели забронировать другие — скажет CONFLICT.
+  const handleCancel = (reservationId: string) =>
+    cancel.mutate(reservationId, {
+      onSuccess: () =>
+        toast("Бронь снята", {
+          action: {
+            label: "Вернуть",
+            onClick: () =>
+              reserveAs(reserver.isGuest ? reserver.name : undefined),
+          },
+        }),
+    });
+
   const handleName = () => {
     const trimmed = name.trim();
     if (!trimmed) return;
@@ -180,7 +195,7 @@ export const ReserveControl = ({
             variant="ghost"
             className="text-ink-soft"
             loading={cancel.isPending}
-            onClick={() => id && cancel.mutate(id)}
+            onClick={() => id && handleCancel(id)}
           >
             Отменить
           </Button>

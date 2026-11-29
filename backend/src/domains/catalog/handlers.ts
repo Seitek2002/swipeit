@@ -15,6 +15,7 @@ import { matchesPlanFilters } from "@swipeit/core/logic/activities";
 import { catalogStores } from "@swipeit/core/logic/catalog-stores";
 import {
   contextKey,
+  hidesKids,
   parseContextKey,
   rankProducts,
 } from "@swipeit/core/logic/feed";
@@ -78,6 +79,8 @@ const rankForUser = async (ctx: ServerContext, query: FeedQuery) => {
       !(await reservedGuide(ctx, user.id))
         ? GUIDE_PRODUCT_ID
         : undefined,
+    // Детские вещи — не в своей ленте (TECH_SPEC §5 kids), правило — в core.
+    hideKids: hidesKids(context),
     userId: user.id,
     dateKey: toDateKey(ctx.clock.now()),
   });

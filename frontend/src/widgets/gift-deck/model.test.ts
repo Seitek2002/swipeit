@@ -248,6 +248,38 @@ describe("тост вкуса и «Вишлист готов» (NG08)", () => {
   });
 });
 
+describe("тост вкуса не перебивает «Добавлено в «…»» (T30, 3.17)", () => {
+  it("тост вишлиста на экране — тост вкуса после него", () => {
+    expect(
+      tasteToastTiming({
+        listToastShowing: true,
+        sheetOpen: false,
+        tasteJustFormed: true,
+        unlocking: false,
+      }),
+    ).toBe("after-toast");
+  });
+
+  it("шторка важнее: тост вкуса — после шторки; тост закрылся — сразу", () => {
+    expect(
+      tasteToastTiming({
+        listToastShowing: true,
+        sheetOpen: false,
+        tasteJustFormed: true,
+        unlocking: true,
+      }),
+    ).toBe("after-sheet");
+    expect(
+      tasteToastTiming({
+        listToastShowing: false,
+        sheetOpen: false,
+        tasteJustFormed: true,
+        unlocking: false,
+      }),
+    ).toBe("now");
+  });
+});
+
 describe("свайп колоды на сервер", () => {
   const previous = getTransport();
   afterEach(() => setTransport(previous));

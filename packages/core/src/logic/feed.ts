@@ -53,6 +53,15 @@ export const matchesFilters = (product: Product, filters: ProductFilters) => {
   return matchesAudience(product, filters.audience ?? "all");
 };
 
+// Детские вещи (TECH_SPEC §5 `kids`, решение PM 29.11.2026): лента «для
+// себя» их не показывает — взрослому в свой вишлист детский набор для
+// рисования не нужен. Лента по ссылке-фильтру (pick) — как раньше: друг
+// выбирает подарок тому, кто прислал ссылку, а это может быть и ребёнок.
+// Одно правило для мока, LAN-сервера и backend.
+export const isForKids = (product: Pick<Product, "kids">) =>
+  product.kids === true;
+export const hidesKids = (context: SwipeContext) => context.kind === "self";
+
 export const PAGE_SIZE = 10;
 // Разведка в каждой порции: 2 места из 10 — категориям, которые ещё не
 // пробовали, чтобы лента не замкнулась на первых лайках.
@@ -239,12 +248,15 @@ export type RankInput = {
   // Первая порция-разведка: в self ещё нет ни одного свайпа.
   explore: boolean;
   filters: ProductFilters;
-  // Обучающая карточка (п. 2): этот товар первым, если он ещё не свайпнут и
-  // не лежит в колоде. Фильтры его не убирают (UX-аудит Y03): это подсказка,
-  // а не товар, — пришедший из Санты с бюджетом «до 2 000» тоже её увидит.
-  // Обработчик передаёт id, пока deck_guide не отмечена в своей ленте; в
-  // ленте по ссылке-фильтру — нет.
+  // Обучающая карточка (п. 2): этот товар первым, если он ещё не свайпнут, не
+  // лежит в колоде и проходит все фильтры, включая бюджет (решение PM
+  // 29.11.2026, заменяет Y03). Не проходит — его нет, а слой подсказки
+  // клиент кладёт на первую карточку порции: её «Хочу» идёт в вишлист как
+  // обычно. Обработчик передаёт id, пока deck_guide не отмечена в своей
+  // ленте; в ленте по ссылке-фильтру — нет.
   guideId?: string;
+  // Без детских вещей (isForKids): обработчик передаёт hidesKids(context).
+  hideKids?: boolean;
   products: readonly Product[];
   profile: FeedProfile;
   userId: string;
@@ -259,6 +271,7 @@ export const rankProducts = ({
   excludeIds,
   explore,
   guideId,
+  hideKids = false,
   userId,
   dateKey,
 }: RankInput): Product[] => {
@@ -270,7 +283,9 @@ export const rankProducts = ({
   const ranked = products
     .filter(
       (product) =>
-        !excludeIds.has(product.id) && matchesFilters(product, filters),
+        !excludeIds.has(product.id) &&
+        !(hideKids && isForKids(product)) &&
+        matchesFilters(product, filters),
     )
     .map((product) => ({
       product,
@@ -286,12 +301,10 @@ export const rankProducts = ({
     )
     .map(({ product }) => product);
 
-  // Свайпнут или лежит в колоде — лента как раньше. Фильтры — не помеха
-  // (Y03): берём из всего каталога.
+  // Свайпнут, лежит в колоде или не проходит фильтры (бюджет, аудитория,
+  // категории, магазины) — лента как без него: берём только из кандидатов.
   const guide = guideId
-    ? products.find(
-        (product) => product.id === guideId && !excludeIds.has(product.id),
-      )
+    ? ranked.find((product) => product.id === guideId)
     : undefined;
   const result: Product[] = explore
     ? explorePage(ranked, jitterSeed, muted, guide)

@@ -14,7 +14,7 @@ import type { FeedResponse } from "../../catalog/types";
 import type { Handler, HandlerContext } from "../context";
 import type { Db } from "../db";
 import { notFound } from "../errors";
-import { contextKey, parseContextKey, rankProducts } from "../feed";
+import { contextKey, hidesKids, parseContextKey, rankProducts } from "../feed";
 import { tasteOf } from "../taste";
 import { parseInput, requireUser } from "./common";
 
@@ -59,6 +59,8 @@ const rankForUser = async (ctx: HandlerContext, db: Db, query: FeedQuery) => {
       )
         ? GUIDE_PRODUCT_ID
         : undefined,
+    // Детские вещи — не в своей ленте (TECH_SPEC §5 kids), правило — в core.
+    hideKids: hidesKids(context),
     userId: user.id,
     dateKey: toDateKey(ctx.clock.now()),
   });

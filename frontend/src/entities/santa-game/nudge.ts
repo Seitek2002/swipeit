@@ -55,9 +55,11 @@ export const santaWishesHint = (
   const price = formatPrice(budget);
   switch (gap) {
     case "over-budget":
+      // С подлежащим (T30, 3.9): «Ничего в бюджете» читалось как «в игре
+      // ничего нет».
       return short
-        ? `Ничего в бюджете ${price}`
-        : `Ничего в бюджете ${price} — добавь пару желаний подешевле`;
+        ? `В вишлисте ничего до ${price}`
+        : `В твоём вишлисте ничего до ${price} — добавь пару подешевле`;
     case "few":
       return short
         ? "Мало желаний в бюджете"

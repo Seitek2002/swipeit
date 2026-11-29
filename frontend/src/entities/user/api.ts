@@ -178,10 +178,16 @@ export const useCreateUser = () => {
 // §3.4). Токена нет — вкладка заново: прелоадер, POST /users, обучающая
 // карточка; другие вкладки перезапустятся по событию storage. notice — тост
 // уже в новом профиле (app/session-gate).
+//
+// Сессию вкладки (activeUserId) здесь не сбрасываем (T29): пока грузится
+// новая страница, старая ещё живёт, и SessionGate на ней видел «запущено, а
+// профиля нет» — уходил свой POST /users, а новая страница создавала второй
+// профиль (два профиля на одно «Начать заново», «Выйти» или «Удалить
+// профиль»). Новая страница берёт пользователя из токена (app/environment),
+// а токена уже нет.
 export const startAnonymousAgain = (notice?: string) => {
   if (notice) rememberRemoteNotice(notice);
   clearRemoteSession();
-  useSessionStore.getState().setActiveUser(null);
   window.location.assign(withBasePath(ROUTES.GIFTS));
 };
 

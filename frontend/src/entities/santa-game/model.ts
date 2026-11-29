@@ -16,6 +16,13 @@ export type { SantaMember, SantaSummary, SantaView, SantaWardItem };
 export const santaTerms = (game: SantaView["game"]) =>
   `Бюджет до ${formatPrice(game.budget)}. Обмен подарками ${formatDayMonth(game.exchangeDate)}.`;
 
+// «Ты организатор» (T30, 3.13): на карточке игры и под заголовком экрана
+// игры. Отдельной строкой рядом с условиями — статус карточки она не
+// вытесняет. Важно после передачи роли: раньше новый организатор видел
+// только «Даришь: Нурай». null — я не организатор.
+export const santaOwnerLine = (view: Pick<SantaView, "role">) =>
+  view.role === "owner" ? "Ты организатор" : null;
+
 export const ALL_IN = "Все в сборе — можно тянуть пары";
 
 // То же у участника и позванного: тянуть пары — не им.

@@ -51,6 +51,20 @@ export const santaChoiceRows = <
   return { shown: lists.filter(keep), hidden };
 };
 
+// Выбранный по умолчанию — первой строкой (T30, 3.15): на экране вступления
+// блок выбора внизу, и третья строка уходила под закреплённую «Вступить в
+// игру». Порядок держим по умолчанию, а не по текущему выбору: тап по
+// строке не должен переставлять список под пальцем.
+export const withFirst = <T extends Pick<WishlistSummary, "id">>(
+  lists: readonly T[],
+  firstId: string | undefined,
+): T[] => {
+  const first = lists.find((list) => list.id === firstId);
+  return first
+    ? [first, ...lists.filter((list) => list !== first)]
+    : [...lists];
+};
+
 const EMPTY_LISTS = [
   "пустой вишлист",
   "пустых вишлиста",

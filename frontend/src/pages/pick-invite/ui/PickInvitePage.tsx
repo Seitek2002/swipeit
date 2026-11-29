@@ -5,10 +5,14 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft } from "lucide-react";
 
-import { GiftDeck, type StoppedDeck } from "@/widgets/gift-deck";
+import {
+  GiftDeck,
+  type StoppedDeck,
+  restartDeckSwipes,
+} from "@/widgets/gift-deck";
 
 import { useRequireName } from "@/features/ask-name";
 import { ActiveFilterChips, describeFilters } from "@/features/product-filters";
@@ -28,7 +32,11 @@ import {
   type SharedPickRequest,
   decodePickRequest,
 } from "@/shared/lib/share-codec";
-import { rememberLinkVia, useSessionStore } from "@/shared/store";
+import {
+  rememberLinkVia,
+  usePickSentStore,
+  useSessionStore,
+} from "@/shared/store";
 import {
   Avatar,
   Brand,
@@ -39,18 +47,22 @@ import {
   IconButton,
   Screen,
   ScreenBody,
+  toast,
 } from "@/shared/ui";
 
 import {
   type PickOverrides,
   deckEndSendText,
+  isPickSent,
   pickFullText,
   pickGoalText,
   pickProgress,
+  pickSentKey,
   pickedIds,
   progressText,
   startButtonText,
 } from "../model";
+import { PickSent } from "./PickSent";
 import { SendPicksSheet } from "./SendPicksSheet";
 
 const TopBar = ({ onBack }: { onBack?: () => void }) => (
@@ -288,7 +300,7 @@ const PickSwipe = ({
 const PickFlow = ({ request }: { request: null | SharedPickRequest }) => {
   const activeUserId = useSessionStore((state) => state.activeUserId);
   const me = useMe();
-  const [view, setView] = useState<"invite" | "swipe" | null>(null);
+  const [view, setView] = useState<"invite" | "sent" | "swipe" | null>(null);
   // Друг без профиля: «Выбрать подарки» создаёт профиль сам (без имени и
   // без вопросов) — свайпам нужен профиль. Имя спросим при отправке выбора.
   const createUser = useCreateUser();
@@ -297,6 +309,16 @@ const PickFlow = ({ request }: { request: null | SharedPickRequest }) => {
     queryFn: () => getMyPicks(request?.id ?? ""),
     enabled: Boolean(request && me.data),
   });
+  // Экран «Выбор отправлен» (T30, 3.5): отметка отправки на устройстве,
+  // шторка «Отправить ещё раз» и «Выбрать заново».
+  const sentSignature = usePickSentStore((state) =>
+    me.data && request
+      ? state.byKey[pickSentKey(me.data.id, request.id)]
+      : undefined,
+  );
+  const [sendOpen, setSendOpen] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const queryClient = useQueryClient();
 
   if (!request) {
     return (
@@ -312,12 +334,67 @@ const PickFlow = ({ request }: { request: null | SharedPickRequest }) => {
 
   // Уже выбирал по этой ссылке — сразу в ленту. И остаёмся в ней: после
   // «Выбрать заново» выбор пуст, но друг хочет выбирать, а не читать
-  // приглашение ещё раз (ux-10 NJ02).
-  const hasPicks = (picks.data?.picks.length ?? 0) > 0;
-  if (view === null && hasPicks) setView("swipe");
-  const shown = view ?? (hasPicks ? "swipe" : "invite");
+  // приглашение ещё раз (ux-10 NJ02). Выбор уже отправлен и не менялся —
+  // «Выбор отправлен» с тем, что выбрано (T30, 3.5).
+  const serverPicks = picks.data?.picks ?? [];
+  const hasPicks = serverPicks.length > 0;
+  const wasSent = isPickSent(
+    sentSignature,
+    serverPicks.map((pick) => pick.productId),
+  );
+  const opened = hasPicks ? (wasSent ? "sent" : "swipe") : null;
+  if (view === null && opened) setView(opened);
+  const shown = view ?? opened ?? "invite";
 
-  if (shown === "swipe" && me.data) {
+  if (shown === "sent" && me.data && hasPicks) {
+    const full =
+      request.maxPicks !== undefined && serverPicks.length >= request.maxPicks;
+    return (
+      <>
+        <TopBar />
+        <PickSent
+          request={request}
+          picks={serverPicks}
+          full={full}
+          restarting={restarting}
+          onResend={() => setSendOpen(true)}
+          onMore={() => setView("swipe")}
+          onRestart={() => {
+            const ids = serverPicks.map((pick) => pick.productId);
+            setRestarting(true);
+            // Как «Выбрать заново» в ленте (ux-9 NJ02): выбранным — «Мимо»,
+            // потом колода с начала. Лента откроется уже без выбора.
+            restartDeckSwipes({ kind: "pick", requestId: request.id }, ids)
+              .then(() => {
+                queryClient.setQueryData(pickKeys.picks(request.id), {
+                  picks: [],
+                });
+                setView("swipe");
+              })
+              .catch(() =>
+                toast("Не получилось начать заново", { tone: "error" }),
+              )
+              .finally(() => {
+                setRestarting(false);
+                void queryClient.invalidateQueries({
+                  queryKey: pickKeys.picks(request.id),
+                });
+              });
+          }}
+        />
+        <SendPicksSheet
+          open={sendOpen}
+          onClose={() => setSendOpen(false)}
+          request={request}
+          count={serverPicks.length}
+          full={full}
+          caption={nameCaption(request)}
+        />
+      </>
+    );
+  }
+
+  if (shown !== "invite" && me.data) {
     return <PickSwipe request={request} onBack={() => setView("invite")} />;
   }
 

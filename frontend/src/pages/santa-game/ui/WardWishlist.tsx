@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 
-import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ExternalLink, Gift, Star } from "lucide-react";
 
 import { ProductDetailsSheet } from "@/features/product-details";
@@ -19,19 +18,20 @@ import {
 } from "@/entities/product";
 import type { SantaWardItem } from "@/entities/santa-game";
 
-import { EMPTY_FILTERS, catalogKeys, getFeed } from "@/shared/api";
 import type { Audience } from "@/shared/config";
 import { withBasePath } from "@/shared/lib/base-path";
 import { formatPrice } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 import { Skeleton } from "@/shared/ui";
 
-import { needsSantaIdeas, santaIdeas } from "../model/ideas";
+import { needsSantaIdeas } from "../model/ideas";
 import {
   boughtOutsideLine,
+  emptyWardIdeasLine,
   listUpdatedCaption,
   splitWardItems,
 } from "../model/ward";
+import { useSantaIdeas } from "./use-santa-ideas";
 
 type OpenDetails = (product: Product, choice?: Record<string, string>) => void;
 
@@ -145,28 +145,6 @@ const WardRow = ({
 
 // Вишлист подопечного (DESIGN.md §8.8): сначала то, что в бюджете игры;
 // дороже бюджета — свёрнуто под «Дороже бюджета: 4».
-// Идеи из каталога в бюджете игры (P05): лента без записи свайпов, с
-// запасом — чтобы набрать 6 из разных категорий. Подопечный «для него /
-// для неё» (OS02) — лента с тем же фильтром, что «Показывать подарки»;
-// не знаем — без фильтра, «для всех» отберёт santaIdeas.
-const useSantaIdeas = (
-  budget: number,
-  enabled: boolean,
-  audience?: Audience,
-) => {
-  const filters = {
-    ...EMPTY_FILTERS,
-    budget: { min: 0, max: budget },
-    ...(audience && audience !== "all" ? { audience } : {}),
-  };
-  return useQuery({
-    queryKey: catalogKeys.feed("santa-ideas", filters),
-    queryFn: () => getFeed({ filters, context: "self", limit: 30 }),
-    enabled,
-    staleTime: Infinity,
-  });
-};
-
 // Идея — в виде строки вишлиста подопечного, но без звезды и заметки.
 const ideaItem = (product: Product): SantaWardItem => ({
   key: product.id,
@@ -192,9 +170,8 @@ const SantaIdeas = ({
   name: string;
   onOpen: OpenDetails;
 }) => {
-  const feed = useSantaIdeas(budget, true, audience);
-  const ideas = santaIdeas(feed.data?.items ?? [], budget, exclude, audience);
-  if (feed.isPending) {
+  const { ideas, pending } = useSantaIdeas({ audience, budget, exclude });
+  if (pending) {
     return <Skeleton tone="paper" className="h-20 rounded-[18px]" />;
   }
   if (ideas.length === 0) return null;
@@ -203,7 +180,7 @@ const SantaIdeas = ({
       <h2 className="text-label">Идеи до {formatPrice(budget)}</h2>
       <p className="text-caption text-rose -mt-1.5">
         {empty
-          ? `Вишлист пока пустой (${name}) — вот что есть в бюджете игры`
+          ? emptyWardIdeasLine(name, budget)
           : "В бюджете мало желаний — вот ещё идеи из каталога"}
       </p>
       <ul className="flex flex-col gap-3">

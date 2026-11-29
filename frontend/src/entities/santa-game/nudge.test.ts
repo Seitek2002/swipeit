@@ -255,7 +255,7 @@ describe("чего не хватает вишлисту (WM03, auto-tasks-ux-9)"
   it("тексты: короткий и полный", () => {
     const nbsp = (text: string) => text.replace(/ /g, " ");
     expect(nbsp(santaWishesHint("over-budget", 2000, { short: true }))).toBe(
-      "Ничего в бюджете 2 000 сом",
+      "В вишлисте ничего до 2 000 сом",
     );
     expect(nbsp(santaWishesHint("few", 2000))).toBe(
       "Мало желаний в бюджете 2 000 сом — добавь пару",

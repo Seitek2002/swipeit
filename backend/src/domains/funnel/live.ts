@@ -7,8 +7,11 @@ import { NOTIFICATION_KINDS } from "../../db/schema";
 import { botKindLabel, botReason } from "./bot-labels";
 
 // Раздел «Сейчас» отчёта живого прогона (auto-tasks-pm-3 R02): что
-// происходит в играх и планах прямо сейчас. Только числа — ни названий, ни
-// id: отчёт уходит владельцу текстом.
+// происходит в играх и планах прямо сейчас. Числа и названия игр — без id и
+// имён людей: отчёт уходит владельцу и админу текстом. Названия игр — решение
+// PM 29.11 (вопросы для PM, 3.4): если отделы заведут свои игры, по номерам
+// «игра 1, игра 2» не понять, какая офисная. Название — то, что видят все
+// участники игры; в отчёте — в одну строку и не длиннее TITLE_MAX.
 //
 // Служебные игры и планы (auto-tasks-metrics-1 M01) — где организатор и все
 // вступившие помечены своими (репетиция, телефоны команды) — не
@@ -21,8 +24,11 @@ import { botKindLabel, botReason } from "./bot-labels";
 const DAY_MS = 24 * 3600_000;
 const QUIET_DAYS = 14;
 const ENOUGH_WISHES = 3;
+const TITLE_MAX = 40;
 
 export type LiveSantaGathering = {
+  // Название игры (3.4) — как его видят участники.
+  title: string;
   // Могут получать бота: вошли через Telegram, есть chat_id, не выключили,
   // не заблокировали (M09).
   botReachable: number;
@@ -35,6 +41,7 @@ export type LiveSantaGathering = {
   withWishlist: number;
 };
 export type LiveSantaDrawn = {
+  title: string;
   botReachable: number;
   bought: number;
   members: number;
@@ -121,8 +128,9 @@ export const readLive = async (
       id: string;
       owner_id: string;
       status: string;
+      title: string;
     }>(sql`
-      select id, budget, status, owner_id,
+      select id, budget, status, owner_id, title,
         draw_failed_at is not null as draw_failed
       from santa_games where exchange_date >= ${today}
     `)
@@ -261,6 +269,7 @@ export const readLive = async (
     ).length;
     if (game.status === "gathering") {
       santaGathering.push({
+        title: game.title,
         botReachable,
         members: joined.length,
         button: {
@@ -280,6 +289,7 @@ export const readLive = async (
       });
     } else {
       santaDrawn.push({
+        title: game.title,
         botReachable,
         members: joined.length,
         opened: joined.filter((member) => member.opened).length,
@@ -450,20 +460,37 @@ const plural = (n: number, forms: [string, string, string]) => {
   return forms[2];
 };
 
+// Название игры в строку отчёта: без переводов строк и управляющих
+// символов, не длиннее TITLE_MAX. Одинаковые названия — с номером: «Офис»,
+// «Офис» (2).
+const gameLabels = (games: ReadonlyArray<{ title: string }>): string[] => {
+  const seen = new Map<string, number>();
+  return games.map(({ title }) => {
+    const clean = title.replace(/[\p{Cc}\s]+/gu, " ").trim() || "без названия";
+    const short =
+      clean.length > TITLE_MAX ? `${clean.slice(0, TITLE_MAX - 1)}…` : clean;
+    const n = (seen.get(short) ?? 0) + 1;
+    seen.set(short, n);
+    return n === 1 ? `«${short}»` : `«${short}» (${n})`;
+  });
+};
+
 export const formatLive = (live: LiveReport): string => {
   const lines = ["Сейчас (игры и планы, активные за 14 дней):", ""];
   lines.push("Санта в сборе:");
   if (live.santaGathering.length === 0) lines.push("  —");
+  const gatheringLabels = gameLabels(live.santaGathering);
   live.santaGathering.forEach((game, index) => {
     lines.push(
-      `  игра ${index + 1}: ${game.members} ${plural(game.members, ["участник", "участника", "участников"])}, ${game.button.invited > 0 ? `позвали кнопкой ${game.button.invited}, из них вступили ${game.button.joined}, ` : ""}с вишлистом ${game.withWishlist}, из них ${ENOUGH_WISHES}+ желания в бюджете — ${game.enoughInBudget}; могут получать бота: ${game.botReachable} из ${game.members}`,
+      `  ${gatheringLabels[index]}: ${game.members} ${plural(game.members, ["участник", "участника", "участников"])}, ${game.button.invited > 0 ? `позвали кнопкой ${game.button.invited}, из них вступили ${game.button.joined}, ` : ""}с вишлистом ${game.withWishlist}, из них ${ENOUGH_WISHES}+ желания в бюджете — ${game.enoughInBudget}; могут получать бота: ${game.botReachable} из ${game.members}`,
     );
   });
   lines.push("Санта после жеребьёвки:");
   if (live.santaDrawn.length === 0) lines.push("  —");
+  const drawnLabels = gameLabels(live.santaDrawn);
   live.santaDrawn.forEach((game, index) => {
     lines.push(
-      `  игра ${index + 1}: открыли письмо ${game.opened} из ${game.members}, купили ${game.bought} из ${game.members}, без подопечного ${game.noWard}; могут получать бота: ${game.botReachable} из ${game.members}`,
+      `  ${drawnLabels[index]}: открыли письмо ${game.opened} из ${game.members}, купили ${game.bought} из ${game.members}, без подопечного ${game.noWard}; могут получать бота: ${game.botReachable} из ${game.members}`,
     );
   });
   lines.push(`Жеребьёвка по дате не прошла: ${live.drawFailed}`);

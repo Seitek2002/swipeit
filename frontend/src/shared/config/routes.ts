@@ -94,7 +94,14 @@ export const requiresProfile = (pathname: null | string): boolean =>
 // JS. Данные, мутации и плашку режима они сами включают по useAppReady().
 // Экраны с профилем сюда не добавлять: до чтения сессии они создали бы
 // второй профиль уже вошедшему человеку.
-const BEFORE_READY_PATHS = new Set(["/credits"]);
+//
+// «Что SwipeIt хранит» (T29) — статичный текст, режим до запуска берётся из
+// сборки. Гостевой /pick/ сюда не входит: его кнопка «Выбрать подарки»
+// создаёт профиль, а запросы ушли бы в мок до выбора транспорта (в lan —
+// мимо ноутбука). Да и выигрыша нет: его HTML — скелетон (адрес ссылки
+// известен только в браузере), а в local вкладка теперь запускается сразу
+// после гидратации (app/environment.ts).
+const BEFORE_READY_PATHS = new Set(["/credits", "/privacy"]);
 
 export const rendersBeforeReady = (pathname: null | string): boolean =>
   BEFORE_READY_PATHS.has(normalize(pathname));

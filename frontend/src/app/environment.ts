@@ -252,6 +252,9 @@ export const startEnvironment = (): Promise<ApiMode> => {
       });
       const realtime = createWsRealtime(wsUrl());
       setRealtime(realtime);
+      // Сверка часов — параллельно с чтением сессии, а не после (T29):
+      // запуск ждёт один ответ ноутбука, а не два подряд.
+      const clockSynced = syncLanClock().catch(() => undefined);
       await useSessionStore.persist.rehydrate();
       realtime.setUserId(getActiveUserId());
       useSessionStore.subscribe((state, previous) => {
@@ -265,7 +268,7 @@ export const startEnvironment = (): Promise<ApiMode> => {
           void syncLanClock().catch(() => undefined);
         }
       });
-      await syncLanClock().catch(() => undefined);
+      await clockSynced;
       // Ноутбук мог перезапуститься, пока вкладка ждала: сверяем часы, а если
       // база новая (другой serverId, например после --reset) — начинаем
       // вкладку заново, иначе профиль записался бы под ключ старого сервера.
@@ -289,3 +292,12 @@ export const startEnvironment = (): Promise<ApiMode> => {
   });
   return started;
 };
+
+// Запуск — сразу при загрузке модуля (T29), как и прогрев мок-сервера выше:
+// режим, сессия, а в remote и сверка часов идут параллельно с гидрацией, а не
+// после неё. «Готово» по-прежнему ставит EnvironmentStarter (app/providers) —
+// только после гидрации: иначе первый кадр клиента разошёлся бы со
+// статическим HTML. Ошибку покажет его повторная попытка.
+if (typeof window !== "undefined") {
+  startEnvironment().catch(() => undefined);
+}

@@ -106,7 +106,7 @@ export const ItemActionsSheet = ({
   canMoveDown: boolean;
   canMoveUp: boolean;
   // «Переместить / Скопировать в другой вишлист» (spec-multi-wishlists
-  // §4.2): флаг включён — видны и при одном вишлисте, так функцию находят.
+  // §4.2): решает страница — только при двух вишлистах и больше (T30, 3.8).
   canPickList?: boolean;
   display?: ItemDisplay;
   hasVariants: boolean;

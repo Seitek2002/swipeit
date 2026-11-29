@@ -61,6 +61,15 @@ beforeEach(() => {
 });
 
 describe("обучающая карточка в каталоге", () => {
+  it("каталог проходит схему целиком; kids — только у вещей для детей", () => {
+    const raw = JSON.parse(readFileSync(catalogPath, "utf8")) as unknown[];
+    expect(parseProducts(raw).dropped).toEqual([]);
+    // Обучающая карточка — не детская: иначе своя лента её не покажет.
+    expect(products.find((p) => p.id === GUIDE_PRODUCT_ID)?.kids).toBe(
+      undefined,
+    );
+  });
+
   it(`${GUIDE_PRODUCT_ID} есть, для всех и с 2+ фото`, () => {
     const guide = products.find((p) => p.id === GUIDE_PRODUCT_ID);
     expect(guide).toBeDefined();
@@ -83,16 +92,29 @@ describe("обучающая карточка в каталоге", () => {
     expect((await feed(user.id)).items[0]?.id).toBe(GUIDE_PRODUCT_ID);
   });
 
-  it("с фильтром «до 2 000 сом» — всё равно первая (Y03), дальше — в бюджете", async () => {
+  it("с фильтром «до 2 000 сом» — его нет, первая карточка в бюджете, её «Хочу» — в вишлисте (решение PM 29.11)", async () => {
     const user = await call<User>("POST", "/users", null, {});
     const page = await feed(user.id, {
       budget: { min: 0, max: 2000 },
       categories: [],
       marketplaces: [],
     });
-    expect(page.items[0]?.id).toBe(GUIDE_PRODUCT_ID);
+    expect(page.items.map((p) => p.id)).not.toContain(GUIDE_PRODUCT_ID);
     expect(page.items.length).toBeGreaterThan(1);
-    expect(page.items.slice(1).every((p) => p.priceMin <= 2000)).toBe(true);
+    expect(page.items.every((p) => p.priceMin <= 2000)).toBe(true);
+    // Слой гайда клиент кладёт на первую карточку — её «Хочу» как обычно.
+    const first = page.items[0]!;
+    await call("POST", "/swipes", user.id, {
+      productId: first.id,
+      decision: "like",
+      context: { kind: "self" },
+    });
+    const wishlist = await call<{
+      items: Array<{ source: { productId?: string } }>;
+    }>("GET", "/wishlist", user.id);
+    expect(wishlist.items.map((item) => item.source.productId)).toEqual([
+      first.id,
+    ]);
   });
 
   it("гость выбрал этот подарок другу — в своей ленте он не первый, бронь снял — снова первый", async () => {

@@ -71,8 +71,9 @@ export const FUNNEL_STEPS = [
   "returned_d1",
   "returned_d7",
   // M10: привязал Telegram к своему профилю; вошёл в уже привязанный с
-  // другого телефона или после «Сессия закончилась»; профиль телефона, пустой,
-  // остался брошенным при таком входе (дубль).
+  // другого телефона или после «Сессия закончилась»; пустой профиль телефона
+  // при таком входе — дубль, он удаляется (BACKEND §3.3, решение PM 29.11):
+  // не «удалил профиль», и в «новых профилях» он снят (uncountCreated).
   "telegram_linked",
   "telegram_restored",
   "profile_merged",
@@ -130,6 +131,35 @@ export const reachStep = async (
       set: { count: sql`${funnelDaily.count} + 1` },
     });
   return true;
+};
+
+// Пустой профиль-дубль удаляется при входе через Telegram (BACKEND §3.3):
+// человек уже посчитан своим первым профилем, поэтому его profile_created
+// снимаем со счётчика того дня, когда дубль создан, — «новые профили» не
+// считают человека дважды ни в воронке, ни в отчёте пилота. Только если шаг
+// был засчитан (свой профиль команды не считался). Зовут до удаления строки.
+export const uncountCreated = async (tx: Tx, userId: string) => {
+  const [row] = await tx
+    .select({ createdAt: users.createdAt })
+    .from(users)
+    .where(
+      and(
+        eq(users.id, userId),
+        sql`${"profile_created" satisfies FunnelStep} = any(${users.funnelSteps})`,
+      ),
+    )
+    .limit(1);
+  if (!row) return;
+  await tx
+    .update(funnelDaily)
+    .set({ count: sql`${funnelDaily.count} - 1` })
+    .where(
+      and(
+        eq(funnelDaily.day, toDateKey(row.createdAt.getTime())),
+        eq(funnelDaily.step, "profile_created"),
+        sql`${funnelDaily.count} > 0`,
+      ),
+    );
 };
 
 const countDay = (tx: Tx, step: FunnelStep, now: number) =>

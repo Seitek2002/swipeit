@@ -11,6 +11,7 @@ import {
   santaInviteText,
   santaJoinDeadline,
   santaMainAction,
+  santaOwnerLine,
 } from "./model";
 
 type LabelView = Parameters<typeof drawLabel>[0];
@@ -189,5 +190,13 @@ describe("главная кнопка до жеребьёвки (auto-tasks-ux-8
     const participant = { ...view(future), role: "participant" as const };
     expect(santaMainAction(participant, now)).toBeNull();
     expect(canDrawEarly(participant, now)).toBe(false);
+  });
+});
+
+describe("«Ты организатор» (T30, 3.13)", () => {
+  it("только у организатора — и после передачи роли", () => {
+    expect(santaOwnerLine({ role: "owner" })).toBe("Ты организатор");
+    expect(santaOwnerLine({ role: "participant" })).toBeNull();
+    expect(santaOwnerLine({ role: "invited" })).toBeNull();
   });
 });

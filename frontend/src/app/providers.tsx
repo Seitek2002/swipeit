@@ -28,6 +28,7 @@ import {
   releasePreloader,
   settlePreloaderApp,
   startPreloader,
+  usePreloaderDone,
 } from "@/shared/lib/preloader";
 import {
   getConnectionStatus,
@@ -253,8 +254,15 @@ const InitialQueriesHold = () => {
 //
 // В remote нет клиентского планировщика: /plans/expire и /santa/tick там не
 // существуют, дедлайны и жеребьёвку по дате считает сам сервер (B13).
+//
+// Боты, дедлайны планов и service worker первому экрану не нужны (T29): их
+// запросы к мок-серверу шли в одну очередь с созданием профиля и лентой и
+// отодвигали первую карточку. Они включаются, когда прелоадер ушёл и экран
+// уже виден. Ботам и дедлайнам это не мешает: боты продолжают начатое
+// (resume), дедлайны и так проверяются раз в 15 секунд.
 const ReadyBridges = () => {
   const ready = useAppReady();
+  const revealed = usePreloaderDone();
   const remote = useAppMode() === "remote";
   if (!ready) return null;
   return (
@@ -262,10 +270,14 @@ const ReadyBridges = () => {
       <RealtimeBridge />
       <SessionCacheReset />
       <ConnectionNotices remote={remote} />
-      <BotsLeader />
-      <ServiceWorker />
-      {!remote && <PlanDeadlines />}
       <InitialQueriesHold />
+      {revealed && (
+        <>
+          <BotsLeader />
+          <ServiceWorker />
+          {!remote && <PlanDeadlines />}
+        </>
+      )}
     </>
   );
 };

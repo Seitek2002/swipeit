@@ -33,6 +33,12 @@ const TARGET = path.resolve(ROOT, "public", "catalog");
 const CACHE = path.resolve(ROOT, "node_modules", ".cache", "catalog-images");
 
 const QUALITY = 55;
+// Уменьшенные копии фото подарков для мелких бирок (T29, гостевой вишлист:
+// фото 96–120 px показывались файлом 864–1080 px). Рядом с исходником:
+// 1.webp → 1.w240.webp и 1.w480.webp. Ширины — те же, что в srcset
+// (shared/lib/image-cache/srcset.ts).
+const THUMB_WIDTHS = [240, 480];
+const THUMB_DIRS = new Set(["products"]);
 // Папки с фото внутри каталога: их файлы пережимаются, остальное копируется.
 const PHOTO_DIRS = new Set(["products", "activities"]);
 const PHOTO_EXT = /\.(?:webp|jpe?g|png)$/i;
@@ -48,7 +54,7 @@ try {
   );
 }
 
-const stats = { files: 0, before: 0, after: 0 };
+const stats = { files: 0, before: 0, after: 0, thumbs: 0 };
 
 const encode = async (buffer, ext) => {
   const image = sharp(buffer);
@@ -59,25 +65,28 @@ const encode = async (buffer, ext) => {
   return image.jpeg({ quality: QUALITY, mozjpeg: true }).toBuffer();
 };
 
-// Один файл фото: из кеша, если исходник не менялся, иначе пережать. Вышло
-// больше исходника — кладём исходник.
+// Пережатое — из кеша, если исходник не менялся; иначе сделать и запомнить.
+const cachedEncode = async (source, ext, variant, make) => {
+  const key = createHash("sha1")
+    .update(source)
+    .update(`${QUALITY}${ext}${variant}`)
+    .digest("hex");
+  const cached = path.join(CACHE, key + ext);
+  if (existsSync(cached)) return readFileSync(cached);
+  const output = await make();
+  mkdirSync(CACHE, { recursive: true });
+  writeFileSync(cached, output);
+  return output;
+};
+
+// Один файл фото. Вышло больше исходника — кладём исходник.
 const compressPhoto = async (from, to) => {
   const source = readFileSync(from);
   const ext = path.extname(from).toLowerCase();
-  const key = createHash("sha1")
-    .update(source)
-    .update(`${QUALITY}${ext}`)
-    .digest("hex");
-  const cached = path.join(CACHE, key + ext);
-  let output;
-  if (existsSync(cached)) {
-    output = readFileSync(cached);
-  } else {
+  const output = await cachedEncode(source, ext, "", async () => {
     const encoded = await encode(source, ext);
-    output = encoded.length < source.length ? encoded : source;
-    mkdirSync(CACHE, { recursive: true });
-    writeFileSync(cached, output);
-  }
+    return encoded.length < source.length ? encoded : source;
+  });
   mkdirSync(path.dirname(to), { recursive: true });
   writeFileSync(to, output);
   stats.files += 1;
@@ -85,14 +94,47 @@ const compressPhoto = async (from, to) => {
   stats.after += output.length;
 };
 
-const copyPhotos = async (from, to) => {
+// 1.webp → 1.w240.webp
+const thumbPath = (file, width) => {
+  const ext = path.extname(file);
+  return `${file.slice(0, -ext.length)}.w${width}${ext}`;
+};
+
+// Уменьшенные копии. Без sharp — копия исходника под тем же именем: srcset
+// на странице не должен вести в 404.
+const writeThumbs = async (from, to) => {
+  const source = readFileSync(from);
+  const ext = path.extname(from).toLowerCase();
+  for (const width of THUMB_WIDTHS) {
+    const output = sharp
+      ? await cachedEncode(source, ext, `w${width}`, async () =>
+          encode(
+            await sharp(source)
+              .resize({ width, withoutEnlargement: true })
+              .toBuffer(),
+            ext,
+          ),
+        )
+      : source;
+    writeFileSync(thumbPath(to, width), output);
+    stats.thumbs += 1;
+  }
+};
+
+const copyPhotos = async (from, to, thumbs) => {
   for (const entry of readdirSync(from)) {
     const source = path.join(from, entry);
     const target = path.join(to, entry);
-    if (statSync(source).isDirectory()) await copyPhotos(source, target);
-    else if (sharp && PHOTO_EXT.test(entry))
-      await compressPhoto(source, target);
-    else cpSync(source, target);
+    if (statSync(source).isDirectory()) {
+      await copyPhotos(source, target, thumbs);
+      continue;
+    }
+    if (sharp && PHOTO_EXT.test(entry)) await compressPhoto(source, target);
+    else {
+      mkdirSync(to, { recursive: true });
+      cpSync(source, target);
+    }
+    if (thumbs && PHOTO_EXT.test(entry)) await writeThumbs(source, target);
   }
 };
 
@@ -119,7 +161,8 @@ const copyFrom = async (dir, names) => {
   for (const name of names) {
     const from = path.join(dir, name);
     if (!existsSync(from)) continue;
-    if (PHOTO_DIRS.has(name)) await copyPhotos(from, path.join(TARGET, name));
+    if (PHOTO_DIRS.has(name))
+      await copyPhotos(from, path.join(TARGET, name), THUMB_DIRS.has(name));
     else cpSync(from, path.join(TARGET, name), { recursive: true });
   }
 };
@@ -159,6 +202,6 @@ if (hasCatalog) {
 if (stats.files > 0) {
   const mb = (bytes) => (bytes / 1024 / 1024).toFixed(1);
   console.log(
-    `catalog:sync — фото: ${stats.files}, ${mb(stats.before)} → ${mb(stats.after)} МБ (качество ${QUALITY})`,
+    `catalog:sync — фото: ${stats.files}, ${mb(stats.before)} → ${mb(stats.after)} МБ (качество ${QUALITY}); уменьшенных копий: ${stats.thumbs}`,
   );
 }

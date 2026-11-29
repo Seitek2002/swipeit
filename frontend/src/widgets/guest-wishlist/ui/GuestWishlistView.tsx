@@ -38,6 +38,7 @@ import { withBasePath } from "@/shared/lib/base-path";
 import { clock } from "@/shared/lib/clock";
 import { useCustomImageUrl } from "@/shared/lib/dom";
 import { formatPrice } from "@/shared/lib/format";
+import { catalogSrcSet } from "@/shared/lib/image-cache";
 import { Chip, StoreTag } from "@/shared/ui";
 
 import { addReservedKey, afterReserveKey } from "../model/after-reserve";
@@ -130,6 +131,7 @@ const CalendarReminder = ({
 // владельца, — фото 16:10, вариант, заметка, магазины и бронь.
 const GuestWishCard = ({
   access,
+  first,
   item,
   ownerId,
   readOnly,
@@ -140,9 +142,13 @@ const GuestWishCard = ({
   occasionDate,
   ownerName,
   reservationChat,
+  titleAs: CardTitle,
 }: {
   access?: ReserveAccess;
   afterReserve?: ReactNode;
+  // Первая бирка — её фото и есть самое крупное на первом экране гостя
+  // (LCP, T29): грузим его первым.
+  first: boolean;
   item: Item;
   nameGuard: NameGuard;
   // Дата повода ("YYYY-MM-DD") и имя владельца — для «Напомнить в
@@ -154,6 +160,9 @@ const GuestWishCard = ({
   ownerName: string;
   readOnly: boolean;
   reservationChat: boolean;
+  // На единицу ниже заголовка страницы: после h1 — h2 (axe heading-order,
+  // T29), на профиле друга после h2 — h3.
+  titleAs: "h2" | "h3";
 }) => {
   const { data: product } = useProduct(item.productId);
   const image = product
@@ -186,9 +195,14 @@ const GuestWishCard = ({
             className="bg-paper-2 relative grid size-[120px] flex-none place-items-center overflow-hidden rounded-[14px] [@media(max-height:700px)]:size-24"
           >
             {image ? (
+              // Фото 96–120 px: копия по размеру показа, а не файл 864–1080
+              // px (T29, Lighthouse «картинки крупнее нужного»).
               <img
                 src={withBasePath(image.src)}
+                srcSet={catalogSrcSet(image.src)}
+                sizes="(max-height: 700px) 96px, 120px"
                 alt={image.alt}
+                fetchPriority={first ? "high" : undefined}
                 className="absolute inset-0 size-full object-cover"
               />
             ) : customImage ? (
@@ -209,7 +223,7 @@ const GuestWishCard = ({
             )}
           </button>
           <div className="min-w-0 flex-1 pt-0.5">
-            <h3 className="text-title-3 line-clamp-3">{title}</h3>
+            <CardTitle className="text-title-3 line-clamp-3">{title}</CardTitle>
             {/* «Очень хочу» владельца видно и гостю (auto-tasks U05): такие
                 желания и так стоят первыми — теперь понятно почему.
                 «Мандарин-чернила», а не шампань: на бумаге шампань бледная. */}
@@ -379,10 +393,11 @@ export const GuestWishlistView = ({
         </p>
       ) : (
         <ul className="flex flex-col gap-4 px-5 pt-[18px] pb-6">
-          {items.map((item) => (
+          {items.map((item, index) => (
             <GuestWishCard
               key={item.key}
               access={access}
+              first={index === 0}
               item={item}
               ownerId={ownerId}
               readOnly={readOnly}
@@ -395,6 +410,7 @@ export const GuestWishlistView = ({
               occasionDate={wishlist.meta.occasion?.date}
               ownerName={wishlist.owner.name}
               reservationChat={reservationChat}
+              titleAs={Title === "h1" ? "h2" : "h3"}
               afterReserve={promoKey === item.key ? promo : null}
             />
           ))}

@@ -81,6 +81,7 @@ import {
 
 import {
   activatedToast,
+  canPickListFor,
   deleteListDialog,
   emptyListText,
   listDeletedToast,
@@ -735,9 +736,8 @@ export const WishlistPage = () => {
         hasVariants={Boolean(sheet?.product?.variants?.length)}
         canMoveUp={sheetIndex > 0}
         canMoveDown={sheetIndex >= 0 && sheetIndex < groupIds.length - 1}
-        // Видны и при одном вишлисте (spec §4.2): тогда в выборе только
-        // «+ Новый вишлист». Флаг выключен — меню как раньше.
-        canPickList={open.enabled && open.lists.length > 0}
+        // Только когда есть куда: с одним вишлистом пунктов нет (T30, 3.8).
+        canPickList={canPickListFor(open)}
         onAction={handleAction}
         onClose={() => setSheet(null)}
       />

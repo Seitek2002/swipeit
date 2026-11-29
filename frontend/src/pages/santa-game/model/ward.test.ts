@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   boughtOutsideLine,
+  emptyWardIdeasLine,
   listUpdatedCaption,
   splitWardItems,
   wardLetterLine,
@@ -40,5 +41,13 @@ describe("письмо после смены вишлиста подопечны
       "Вишлист обновлён 6 декабря",
     );
     expect(listUpdatedCaption(undefined)).toBeNull();
+  });
+});
+
+describe("пустой вишлист подопечного (T30, 3.15)", () => {
+  it("имя в именительном, бюджет — «до 2 000 сом»", () => {
+    expect(plain(emptyWardIdeasLine("Тимур", 2000))).toBe(
+      "Тимур: вишлист пока пустой. Вот что есть до 2 000 сом",
+    );
   });
 });

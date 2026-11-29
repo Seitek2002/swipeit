@@ -54,6 +54,13 @@ export const ProductSchema = z
     // битым, он просто не совпадёт ни с чьими интересами.
     interests: z.array(z.string()),
     audience: z.enum(AUDIENCES),
+    // Вещь, сделанная для детей (TECH_SPEC §5, бриф Товароведа §3 «Детские
+    // вещи»): не в ленте self и не в идеях Санты, в каталоге остаётся. Нет
+    // поля — false. Записанное явно `false` не делает товар битым: то же, что
+    // нет поля.
+    kids: z
+      .union([z.literal(true), z.literal(false).transform(() => undefined)])
+      .optional(),
     priceMin: z.number().nonnegative(),
     priceMax: z.number().nonnegative(),
     images: z.array(ProductImageSchema).min(1),

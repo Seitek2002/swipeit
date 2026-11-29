@@ -11,7 +11,7 @@ import {
   users,
 } from "../src/db/schema";
 import { makeFriends } from "../src/domains/friends/handlers";
-import { formatBot } from "../src/domains/funnel/live";
+import { formatBot, formatLive } from "../src/domains/funnel/live";
 import { formatFunnel, readFunnel } from "../src/domains/funnel/report";
 import {
   createTelegramSender,
@@ -94,7 +94,7 @@ describe("отчёт владельцу (R02)", () => {
     await bare.close();
   });
 
-  it("«Сейчас»: игра на 5 с двумя вишлистами, после жеребьёвки — открыли 2 из 5; ни id, ни имён, ни названий", async () => {
+  it("«Сейчас»: игра на 5 с двумя вишлистами, после жеребьёвки — открыли 2 из 5; игра — названием (3.4), ни id, ни имён", async () => {
     const { products } = await testCatalog();
     const owner = await person("Айгерим");
     const others: Person[] = [];
@@ -123,7 +123,7 @@ describe("отчёт владельцу (R02)", () => {
       });
     }
     const before = (await report(TOKEN)).body;
-    expect(before).toContain("5 участников");
+    expect(before).toContain("«Секретный офис»: 5 участников");
     expect(before).toContain("с вишлистом 2");
 
     await call(owner, "POST", `/santa/${id}/draw`);
@@ -133,13 +133,13 @@ describe("отчёт владельцу (R02)", () => {
     expect(response.statusCode).toBe(200);
     expect(response.headers["content-type"]).toContain("text/plain");
     const text = response.body;
-    expect(text).toContain("открыли письмо 2 из 5");
+    expect(text).toContain("«Секретный офис»: открыли письмо 2 из 5");
+    expect(text).not.toContain("игра 1");
     for (const secret of [
       id,
       owner.id,
       "Айгерим",
       "Азамат",
-      "Секретный офис",
       ...others.map((o) => o.id),
     ]) {
       expect(text).not.toContain(secret);
@@ -279,7 +279,11 @@ const isInternal = async (id: string) =>
   )[0]?.internal;
 
 // Игра: организатор и вступившие (через дружбу, как в тесте выше).
-const santaWith = async (owner: Person, others: readonly Person[]) => {
+const santaWith = async (
+  owner: Person,
+  others: readonly Person[],
+  title = "Секретный офис",
+) => {
   for (const other of others) {
     await database.db.transaction((tx) =>
       makeFriends(tx, owner.id, other.id, "santa", { now: () => NOW }),
@@ -287,7 +291,7 @@ const santaWith = async (owner: Person, others: readonly Person[]) => {
   }
   const created = (
     await call(owner, "POST", "/santa", {
-      title: "Секретный офис",
+      title,
       budget: 2000,
       exchangeDate: "2026-12-25",
       participantIds: [],
@@ -363,25 +367,27 @@ describe("репетиция не попадает в счётчики пило�
 
   it("«Сейчас»: игра своих скрыта — «служебных игр скрыто: 1»; с internal=1 видна; смешанная — видна", async () => {
     const owner = await rehearsalPerson("Айгерим");
-    const id = await santaWith(owner, [
-      await rehearsalPerson("Азамат"),
-      await rehearsalPerson("Нурай"),
-    ]);
+    const id = await santaWith(
+      owner,
+      [await rehearsalPerson("Азамат"), await rehearsalPerson("Нурай")],
+      "Служебная игра",
+    );
     // Организатор свой, но вступил обычный человек — игра настоящая.
     const mixedOwner = await rehearsalPerson("Бакыт");
-    await santaWith(mixedOwner, [await person("Данияр")]);
+    await santaWith(mixedOwner, [await person("Данияр")], "Смешанная игра");
 
     const plain = (await reportWith("days=1")).body;
     expect(plain).toContain("служебных игр скрыто: 1");
     expect(plain).not.toContain("3 участника");
-    expect(plain).toContain("2 участника");
+    expect(plain).toContain("«Смешанная игра»: 2 участника");
+    // Скрытая служебная игра — и без названия.
+    expect(plain).not.toContain("Служебная игра");
     const all = (await reportWith("days=1&internal=1")).body;
-    expect(all).toContain("3 участника");
-    expect(all).toContain("2 участника");
+    expect(all).toContain("«Служебная игра»: 3 участника");
+    expect(all).toContain("«Смешанная игра»: 2 участника");
     expect(all).toContain("служебных игр скрыто: 0");
     for (const text of [plain, all]) {
       expect(text).not.toContain(id);
-      expect(text).not.toContain("Секретный офис");
       expect(text).not.toContain(owner.id);
     }
     // internal=1 — только с тем же токеном: без него весь отчёт 404.
@@ -672,5 +678,40 @@ describe("отчёт пилота по HTTPS (M03)", () => {
       url: "/v1/ops/report?pilot=1&since=2026-11-01",
     });
     expect(bare.statusCode).toBe(404);
+  });
+});
+
+describe("«Сейчас»: названия игр (3.4)", () => {
+  const gathering = {
+    botReachable: 0,
+    button: { invited: 0, joined: 0 },
+    enoughInBudget: 0,
+    members: 3,
+    withWishlist: 0,
+  };
+  const text = (titles: string[]) =>
+    formatLive({
+      bot: { enabled: true, kinds: [] },
+      drawFailed: 0,
+      hidden: { plans: 0, santa: 0 },
+      plans: { avgSize: 0, byStatus: {} },
+      santaDrawn: [],
+      santaGathering: titles.map((title) => ({ ...gathering, title })),
+    });
+
+  it("в одну строку, не длиннее 40 символов; одинаковые — с номером; пустое — «без названия»", () => {
+    const out = text([
+      "Офис\nНовый год",
+      "Офис",
+      "Офис",
+      "Очень длинное название игры отдела продаж и маркетинга",
+      "  ",
+    ]);
+    expect(out).toContain("  «Офис Новый год»: 3 участника");
+    expect(out).toContain("  «Офис»: 3 участника");
+    expect(out).toContain("  «Офис» (2): 3 участника");
+    expect(out).toContain("  «Очень длинное название игры отдела прод…»: 3");
+    expect(out).toContain("  «без названия»: 3 участника");
+    expect(out).not.toContain("игра 1");
   });
 });

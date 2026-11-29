@@ -46,11 +46,38 @@ const listeners = new Set<() => void>();
 
 const emit = () => listeners.forEach((listener) => listener());
 
+// Кто ждёт, пока тостов не станет: второстепенный тост не перебивает
+// главный (T30, 3.17 — «Подстроили ленту…» после «Добавлено в «…»»).
+const idleWaiters = new Set<() => void>();
+
 const dismiss = (id?: number) => {
   if (!current || (id !== undefined && current.id !== id)) return;
   current = null;
   clearTimeout(timer);
   emit();
+  const waiters = [...idleWaiters];
+  idleWaiters.clear();
+  // Первый ждущий может показать свой тост — остальные ждут дальше.
+  for (const waiter of waiters) {
+    if (current) idleWaiters.add(waiter);
+    else waiter();
+  }
+};
+
+// Этот тост ещё на экране (не закрылся и не заменён другим).
+const isShowing = (id: number) => current?.id === id;
+
+// Показать, когда тостов не будет: сразу, если экран свободен. Возвращает
+// отмену — для размонтирования.
+const whenIdle = (callback: () => void): (() => void) => {
+  if (!current) {
+    callback();
+    return () => undefined;
+  }
+  idleWaiters.add(callback);
+  return () => {
+    idleWaiters.delete(callback);
+  };
 };
 
 export const toast = Object.assign(
@@ -77,7 +104,7 @@ export const toast = Object.assign(
     emit();
     return id;
   },
-  { dismiss },
+  { dismiss, isShowing, whenIdle },
 );
 
 const subscribe = (listener: () => void) => {

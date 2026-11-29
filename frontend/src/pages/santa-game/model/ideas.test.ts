@@ -9,6 +9,7 @@ const product = (
   category: string,
   priceMin: number,
   audience: Product["audience"] = "all",
+  kids?: true,
 ) =>
   ({
     id,
@@ -16,6 +17,7 @@ const product = (
     priceMin,
     priceMax: priceMin,
     audience,
+    ...(kids ? { kids } : {}),
   }) as unknown as Product;
 
 describe("идеи для Санты (P05)", () => {
@@ -41,6 +43,20 @@ describe("идеи для Санты (P05)", () => {
       "e1",
     ]);
     expect(ideas.every((p) => p.priceMin <= 2000)).toBe(true);
+  });
+
+  it("детские вещи (kids) не предлагаем, место берёт следующий", () => {
+    const ideas = santaIdeas(
+      [
+        product("k1", "kids", 500, "all", true),
+        product("h1", "hobby", 900, "all", true),
+        product("h2", "hobby", 1200),
+        product("t1", "tech", 1500),
+      ],
+      2000,
+      new Set(),
+    );
+    expect(ideas.map((p) => p.id)).toEqual(["h2", "t1"]);
   });
 
   it("то, что уже в вишлисте подопечного, не повторяем", () => {

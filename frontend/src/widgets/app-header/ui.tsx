@@ -10,6 +10,7 @@ import { ChevronLeft } from "lucide-react";
 import { useMe } from "@/entities/user";
 
 import { ROUTES } from "@/shared/config";
+import { usePreloaderDone } from "@/shared/lib/preloader";
 import { cn } from "@/shared/lib/utils";
 import { Avatar } from "@/shared/ui";
 
@@ -45,6 +46,7 @@ export const AppHeader = ({
 }: Props) => {
   const router = useRouter();
   const { data: me } = useMe();
+  const revealed = usePreloaderDone();
 
   const handleBack = () => {
     const target = resolveBack({
@@ -83,6 +85,9 @@ export const AppHeader = ({
         {showAvatar && (
           <Link
             href={ROUTES.PROFILE}
+            // Профиль — предзагрузкой после первого экрана, как разделы
+            // таб-бара (T29).
+            prefetch={revealed ? undefined : false}
             aria-label="Профиль"
             className="grid size-11 place-items-center rounded-full"
           >

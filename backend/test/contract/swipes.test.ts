@@ -24,10 +24,13 @@ describe.each(CLIENTS)("лента и свайпы — %s", (_name, create) => {
   let api: ApiClient;
   let me: Caller;
   let products: readonly Product[];
+  // Своя лента — без детских вещей (kids): столько карточек в ней всего.
+  let selfCount: number;
   beforeEach(async () => {
     api = await create();
     ({ caller: me } = await api.newUser());
     ({ products } = await testCatalog());
+    selfCount = products.filter((p) => !p.kids).length;
   });
   afterEach(() => api.close());
 
@@ -63,27 +66,62 @@ describe.each(CLIENTS)("лента и свайпы — %s", (_name, create) => {
     expect(page.items).toHaveLength(10);
     expect(page.items[0]?.id).toBe(GUIDE_PRODUCT_ID);
     expect(new Set(page.items.map((p) => p.category)).size).toBe(10);
-    expect(page.total).toBe(products.length);
+    expect(page.total).toBe(selfCount);
     const { count } = await api.call<{ count: number }>(
       me,
       "GET",
       "/catalog/count",
     );
-    expect(count).toBe(products.length);
+    expect(count).toBe(selfCount);
 
     await api.call(me, "POST", "/me/hints", { id: "deck_guide" });
     expect((await feed()).items[0]?.id).not.toBe(GUIDE_PRODUCT_ID);
   });
 
-  it("обучающая карточка: фильтр бюджета её не убирает (Y03)", async () => {
+  it("обучающая карточка дороже бюджета — её нет; первая карточка в бюджете, её «Хочу» — в вишлисте (решение PM 29.11)", async () => {
+    const guide = products.find((p) => p.id === GUIDE_PRODUCT_ID);
+    // p_0049 стоит 2 950 сом: «до 2 000» он не проходит.
+    expect(guide?.priceMin).toBeGreaterThan(2000);
     const filters = JSON.stringify({
       budget: { min: 0, max: 2000 },
       categories: [],
       marketplaces: [],
     });
     const page = await feed({ filters });
+    const ids = page.items.map((p) => p.id);
+    expect(ids).not.toContain(GUIDE_PRODUCT_ID);
+    expect(page.items.length).toBeGreaterThan(1);
+    expect(page.items.every((p) => p.priceMin <= 2000)).toBe(true);
+    // Новый профиль: разведка, 10 разных категорий — как с обучающей.
+    expect(new Set(page.items.map((p) => p.category)).size).toBe(
+      page.items.length,
+    );
+    // Первая карточка порции — та, на которую клиент кладёт слой гайда.
+    const first = page.items[0];
+    const response = await swipe(first?.id ?? "", "like");
+    expect(response.wishlistItemId).toEqual(expect.any(String));
+    const wishlist = await api.call<{
+      items: Array<{ source: { productId?: string } }>;
+      wishCount: number;
+    }>(me, "GET", "/wishlist");
+    expect(wishlist.wishCount).toBe(1);
+    expect(wishlist.items.map((item) => item.source.productId)).toEqual([
+      first?.id,
+    ]);
+    // Без фильтра бюджета (подсказка ещё не отмечена) — обучающая снова
+    // первая: фильтр «до 2 000» её не «съел».
+    expect((await feed()).items[0]?.id).toBe(GUIDE_PRODUCT_ID);
+  });
+
+  it("обучающая карточка в бюджете — первой", async () => {
+    const page = await feed({
+      filters: JSON.stringify({
+        budget: { min: 2000, max: 5000 },
+        categories: [],
+        marketplaces: [],
+      }),
+    });
     expect(page.items[0]?.id).toBe(GUIDE_PRODUCT_ID);
-    expect(page.items.slice(1).every((p) => p.priceMin <= 2000)).toBe(true);
   });
 
   it("обучающий товар выбран другу — первым в своей ленте его нет", async () => {
@@ -115,9 +153,9 @@ describe.each(CLIENTS)("лента и свайпы — %s", (_name, create) => {
     const ids = page.items.map((p) => p.id);
     expect(ids).not.toContain(first?.id);
     expect(ids).not.toContain(second?.id);
-    expect(page.total).toBe(products.length - 2);
+    expect(page.total).toBe(selfCount - 2);
     await undo();
-    expect((await feed()).total).toBe(products.length);
+    expect((await feed()).total).toBe(selfCount);
   });
 
   it("«Вернуть» возвращает вкус точно в прежнее состояние", async () => {
@@ -185,7 +223,7 @@ describe.each(CLIENTS)("лента и свайпы — %s", (_name, create) => {
     expect(response).toMatchObject({ wishCount: 0, tasteJustFormed: false });
     expect(response.wishlistItemId).toBeUndefined();
     expect((await profile()).taste).toBeUndefined();
-    expect((await feed()).total).toBe(products.length);
+    expect((await feed()).total).toBe(selfCount);
     const picked = await feed({ context: "pick:pk_1" });
     expect(picked.items.map((p) => p.id)).not.toContain(id);
   });
@@ -202,7 +240,7 @@ describe.each(CLIENTS)("лента и свайпы — %s", (_name, create) => {
       { context: SELF },
     );
     expect(removed).toBe(1);
-    expect((await feed()).total).toBe(products.length - 1);
+    expect((await feed()).total).toBe(selfCount - 1);
   });
 
   it("ошибки: неизвестный товар — NOT_FOUND, неверное решение — VALIDATION", async () => {
@@ -231,12 +269,10 @@ describe.each(CLIENTS)("лента и свайпы — %s", (_name, create) => {
       limit: 30,
     });
     expect(page.items.length).toBeGreaterThan(0);
-    // Обучающая карточка фильтром не убирается (Y03) — она не товар.
-    expect(
-      page.items
-        .filter((p) => p.id !== GUIDE_PRODUCT_ID)
-        .every((p) => p.priceMin <= 2000),
-    ).toBe(true);
+    // Обучающая карточка дороже бюджета — её среди идей нет (решение PM
+    // 29.11).
+    expect(page.items.map((p) => p.id)).not.toContain(GUIDE_PRODUCT_ID);
+    expect(page.items.every((p) => p.priceMin <= 2000)).toBe(true);
     const me1 = await profile();
     expect(me1.taste).toBeUndefined();
     const wishlist = await api.call<{ items: unknown[]; wishCount: number }>(
@@ -280,6 +316,84 @@ describe.each(CLIENTS)("лента и свайпы — %s", (_name, create) => {
       },
     );
     expect(cheap.length).toBeLessThan(all.length);
+  });
+});
+
+// Детские вещи (TECH_SPEC §5 kids, решение PM 29.11): своя лента их не
+// показывает, лента по ссылке-фильтру — как раньше. В каталоге таких пока
+// нет — пометку ставит тест (ClientOptions.kidsIds).
+describe.each(CLIENTS)("детские вещи в ленте — %s", (_name, create) => {
+  let api: ApiClient;
+  let products: readonly Product[];
+  let kidsIds: string[];
+  beforeEach(async () => {
+    ({ products } = await testCatalog());
+    // Самые популярные товары разных категорий, «для всех» и до 5 000
+    // сом: без фильтра они попали бы в первую порцию, а в ленту друга — в
+    // рамках фильтра.
+    kidsIds = products
+      .filter((p) => p.audience === "all" && p.priceMin <= 5000)
+      .sort((a, b) => b.popularity - a.popularity)
+      .slice(0, 3)
+      .map((p) => p.id);
+    api = await create(undefined, { kidsIds });
+  });
+  afterEach(() => api.close());
+
+  it("своя лента и счётчик — без них; разведка — всё ещё 10 категорий", async () => {
+    const { caller } = await api.newUser();
+    const page = await api.call<FeedResponse>(
+      caller,
+      "GET",
+      "/catalog/feed",
+      undefined,
+      { limit: 50 },
+    );
+    const ids = page.items.map((p) => p.id);
+    for (const id of kidsIds) expect(ids).not.toContain(id);
+    expect(page.total).toBe(products.length - kidsIds.length);
+    expect(new Set(page.items.slice(0, 10).map((p) => p.category)).size).toBe(
+      10,
+    );
+    const { count } = await api.call<{ count: number }>(
+      caller,
+      "GET",
+      "/catalog/count",
+    );
+    expect(count).toBe(products.length - kidsIds.length);
+    // В каталоге они остаются.
+    const one = await api.call<Product>(
+      null,
+      "GET",
+      `/catalog/products/${kidsIds[0]}`,
+    );
+    expect(one.kids).toBe(true);
+  });
+
+  it("лента друга по ссылке-фильтру — с ними, как раньше", async () => {
+    const { caller: sender } = await api.newUser();
+    await api.call(sender, "PATCH", "/me", { name: "Айгерим" });
+    const filters = {
+      budget: { min: 0, max: 5000 },
+      categories: [],
+      marketplaces: [],
+    };
+    const { request } = await api.call<{ request: { id: string } }>(
+      sender,
+      "POST",
+      "/pick-requests",
+      { toName: "Айжан", filters, hidePrices: false },
+    );
+    const { caller: friend } = await api.newUser();
+    const { count } = await api.call<{ count: number }>(
+      friend,
+      "GET",
+      "/catalog/count",
+      undefined,
+      { context: `pick:${request.id}`, filters: JSON.stringify(filters) },
+    );
+    // Все товары в рамках фильтра, детские тоже.
+    expect(count).toBe(products.filter((p) => p.priceMin <= 5000).length);
   });
 });
 

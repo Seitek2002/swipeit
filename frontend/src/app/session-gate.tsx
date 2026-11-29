@@ -28,6 +28,7 @@ import {
 } from "@/shared/store";
 import { Button, EmptyState, ErrorCode, toast } from "@/shared/ui";
 
+import { isWaitingForProfile, shouldCreateProfile } from "./profile-gate";
 import { RouteSkeleton } from "./route-skeleton";
 
 // Режим remote: сервер ответил 401 — токен неверный или сессия закрыта
@@ -84,7 +85,8 @@ export const SessionGate = ({ children }: { children: ReactNode }) => {
   const expired = useRemoteSessionStore((state) => state.expired);
   const remote = useAppMode() === "remote";
   const profileMissing = isApiError(me.error) && me.error.code === "NOT_FOUND";
-  const shouldCreate = ready && mounted && needsProfile && !userId && !expired;
+  const gate = { expired, mounted, needsProfile, ready, userId };
+  const shouldCreate = shouldCreateProfile(gate);
 
   useEffect(() => {
     if (profileMissing) setActiveUser(null);
@@ -114,7 +116,7 @@ export const SessionGate = ({ children }: { children: ReactNode }) => {
     if (notice) toast(notice);
   }, [ready, userId]);
 
-  const waiting = needsProfile && (!ready || !mounted || !userId);
+  const waiting = isWaitingForProfile(gate);
   usePreloaderHold("profile", waiting && !createUser.isError && !expired);
 
   if (needsProfile && expired) return <SessionExpired />;

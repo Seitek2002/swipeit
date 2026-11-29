@@ -1,4 +1,4 @@
-import { WISHLIST_SENT_KEY } from "@/shared/store";
+import { PICK_SENT_KEY, WISHLIST_SENT_KEY } from "@/shared/store";
 
 // Что лежит на устройстве мимо мок-сервера и должно уйти вместе с демо-данными
 // (UX-аудит G10): диалог обещает пустой профиль, а следующий человек видел
@@ -11,7 +11,8 @@ import { WISHLIST_SENT_KEY } from "@/shared/store";
 //   ownUserId — свой профиль до входа демо-пользователем (entities/user);
 //   wish-target-seen — о каком главном вишлисте уже сказал тост первого
 //     «Хочу» (widgets/gift-deck);
-//   wishlist-sent — что было в вишлисте при отправке (G06).
+//   wishlist-sent — что было в вишлисте при отправке (G06);
+//   pick-sent — какой выбор друг отправил по ссылке-фильтру (T30, 3.5).
 // База (swipeit:db:v1) и настройки демо здесь не трогаются: базу сбрасывает
 // сам сервер, а скорость ботов и задержки — настройки показа, не данные.
 export const DEMO_DEVICE_KEYS = [
@@ -22,6 +23,7 @@ export const DEMO_DEVICE_KEYS = [
   "swipeit:ownUserId",
   "swipeit:wish-target-seen",
   WISHLIST_SENT_KEY,
+  PICK_SENT_KEY,
 ] as const;
 
 // Хранилище запрещено (приватный режим) — чистить нечего.

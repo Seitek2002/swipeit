@@ -3,10 +3,13 @@ import { describe, expect, it } from "vitest";
 import type { SantaView } from "@/entities/santa-game";
 
 import {
+  boughtSheetCopy,
   boughtStateOf,
   boughtToast,
   currentBought,
+  currentIdea,
   needsDeferredBought,
+  wardListEmpty,
   withPendingBought,
 } from "./bought";
 
@@ -92,5 +95,36 @@ describe("снять отметку с покупки не из вишлиста
 
   it("ничего не ждём — экран как есть", () => {
     expect(withPendingBought(view, null)).toBe(view);
+  });
+});
+
+describe("пустой вишлист подопечного — «Что подаришь?» (T30, 3.15)", () => {
+  it("пустой: вопрос без желания, «Другое» без «не из вишлиста»", () => {
+    expect(boughtSheetCopy(true)).toEqual({
+      title: "Что подаришь?",
+      caption: null,
+      other: "Другое",
+    });
+    expect(boughtSheetCopy(false).title).toBe("Какой подарок?");
+    expect(boughtSheetCopy(false).other).toBe("Другое — не из вишлиста");
+  });
+
+  it("пустой — нет желаний, кроме купленного не из нового вишлиста", () => {
+    expect(wardListEmpty([])).toBe(true);
+    expect(wardListEmpty([{ outsideList: true }])).toBe(true);
+    expect(wardListEmpty([{ outsideList: true }, {}])).toBe(false);
+  });
+
+  it("идея на сервере — «Другое»: отмечена, пока отметка «Другое»", () => {
+    expect(currentIdea(null, "p_0012")).toBe("p_0012");
+    expect(currentIdea(null, null)).toBeNull();
+    expect(currentIdea(undefined, "p_0012")).toBeNull();
+    expect(currentIdea("item_1", "p_0012")).toBeNull();
+  });
+
+  it("тост называет идею", () => {
+    expect(boughtToast({ bought: true, itemKey: null }, "Термокружка")).toBe(
+      "Отмечено: Термокружка",
+    );
   });
 });
