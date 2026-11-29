@@ -29,7 +29,7 @@ import {
   releasePreloader,
   settlePreloaderApp,
   startPreloader,
-  usePreloadOnFirstAction,
+  usePreloadWhenIdle,
   usePreloaderDone,
 } from "@/shared/lib/preloader";
 import {
@@ -44,8 +44,9 @@ import { toast, useCurrentToast } from "@/shared/ui";
 import { startEnvironment } from "./environment";
 
 // Тосты появляются только по событию — их UI с полным motion грузим не в
-// стартовом бандле (Lighthouse, T20), а при первом действии человека или
-// первом тосте (T31): до того он первому экрану не нужен. Очередь тостов
+// стартовом бандле (Lighthouse, T20), а при простое после первого экрана,
+// первом действии человека или первом тосте (T31, T32): до того он первому
+// экрану не нужен. Очередь тостов
 // живёт в сторе: показанный до загрузки тост не потеряется.
 const loadToaster = () =>
   import("@/shared/ui/toast").then((module) => module.Toaster);
@@ -59,7 +60,7 @@ const ToasterHost = () => {
   const [shown, setShown] = useState(false);
   // Производное состояние: после первого тоста Toaster остаётся на месте.
   if (current && !shown) setShown(true);
-  usePreloadOnFirstAction(preloadToaster);
+  usePreloadWhenIdle(preloadToaster);
   return shown ? <Toaster /> : null;
 };
 

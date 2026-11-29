@@ -64,6 +64,7 @@ const getController = (): null | PreloaderController => {
       // Исчезновение 300ms, потом узла нет.
       document.getElementById(PRELOADER_ID)?.setAttribute("data-hidden", "");
       window.setTimeout(finish, FADE_MS);
+      armLater();
     },
   });
   return controller;
@@ -94,53 +95,92 @@ export const usePreloaderHold = (key: string, active: boolean) => {
   }, [key, active]);
 };
 
-// Чанки «на потом» (шторки — T31) грузим при первом действии человека после
-// ухода прелоадера: касание, клавиша, движение мыши. До этого первому экрану
-// они не нужны и не делят с ним сеть и процессор. От касания до нажатия
-// кнопки шторки обычно проходит больше времени, чем грузится её чанк, — так
-// шторка открывается с первого тапа.
+// Чанки «на потом» (шторки, тост, демо-панель — T31, T32) первому экрану не
+// нужны и в стартовый бандл не входят. Грузим их при простое после первого
+// экрана: прелоадер начал уходить, а на ленте ещё и фото первой карточки уже
+// пришло (useIdlePreloadHold) — сеть у него не отнимаем. Если человек
+// коснулся экрана раньше (касание, клавиша, мышь) — сразу: шторка
+// понадобится вот-вот, а от касания до нажатия кнопки обычно проходит больше
+// времени, чем грузится её чанк.
 const ACTION_EVENTS = ["pointerdown", "pointermove", "keydown"] as const;
-let acted = false;
-const actionListeners = new Set<() => void>();
+// Простой может не наступить (анимации, бот в фоне) — не ждём его дольше.
+const IDLE_TIMEOUT_MS = 1500;
+// Без requestIdleCallback (Safari) — просто пауза после события load.
+const IDLE_FALLBACK_MS = 300;
+const later = new Set<() => void>();
+const laterHolds = new Set<string>();
+let laterArmed = false;
+let laterFired = false;
 
-const onFirstAction = (event: Event) => {
+const fireLater = () => {
+  if (laterFired) return;
+  laterFired = true;
+  for (const type of ACTION_EVENTS)
+    window.removeEventListener(type, onFirstAction, true);
+  const listeners = [...later];
+  later.clear();
+  listeners.forEach((listener) => listener());
+};
+
+function onFirstAction(event: Event) {
   // Мышь над страницей — уже намерение; палец «движется» только касаясь.
   if (
     event.type === "pointermove" &&
     (event as PointerEvent).pointerType !== "mouse"
   )
     return;
-  acted = true;
-  for (const type of ACTION_EVENTS)
-    window.removeEventListener(type, onFirstAction, true);
-  const listeners = [...actionListeners];
-  actionListeners.clear();
-  listeners.forEach((listener) => listener());
-};
+  fireLater();
+}
 
-const waitFirstAction = (listener: () => void) => {
-  if (actionListeners.size === 0) {
-    for (const type of ACTION_EVENTS) {
-      window.addEventListener(type, onFirstAction, {
-        capture: true,
-        passive: true,
-      });
-    }
-  }
-  actionListeners.add(listener);
-  return () => {
-    actionListeners.delete(listener);
+const scheduleIdle = () => {
+  if (!laterArmed || laterFired || laterHolds.size > 0) return;
+  const onLoad = () => {
+    if (typeof window.requestIdleCallback === "function")
+      window.requestIdleCallback(fireLater, { timeout: IDLE_TIMEOUT_MS });
+    else window.setTimeout(fireLater, IDLE_FALLBACK_MS);
   };
+  if (document.readyState === "complete") onLoad();
+  else window.addEventListener("load", onLoad, { once: true });
 };
 
-export const usePreloadOnFirstAction = (preload: () => void) => {
-  const done = usePreloaderDone();
+// Прелоадер начал уходить — первый экран готов.
+function armLater() {
+  if (laterArmed) return;
+  laterArmed = true;
+  for (const type of ACTION_EVENTS) {
+    window.addEventListener(type, onFirstAction, {
+      capture: true,
+      passive: true,
+    });
+  }
+  scheduleIdle();
+}
+
+// Загрузить чанк «на потом»: при простое после первого экрана или по первому
+// действию человека, что раньше.
+export const usePreloadWhenIdle = (preload: () => void) => {
   useEffect(() => {
-    if (!done) return;
-    if (acted) {
+    if (laterFired) {
       preload();
       return;
     }
-    return waitFirstAction(preload);
-  }, [done, preload]);
+    later.add(preload);
+    return () => {
+      later.delete(preload);
+    };
+  }, [preload]);
+};
+
+// Экран просит не грузить чанки «на потом» при простое, пока active: лента —
+// до фото первой карточки (на случай, если прелоадер ушёл по пределу 4 с).
+// Первое действие человека удержание не ждёт.
+export const useIdlePreloadHold = (key: string, active: boolean) => {
+  useLayoutEffect(() => {
+    if (!active) return;
+    laterHolds.add(key);
+    return () => {
+      laterHolds.delete(key);
+      scheduleIdle();
+    };
+  }, [key, active]);
 };

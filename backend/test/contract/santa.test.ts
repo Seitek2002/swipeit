@@ -1204,6 +1204,81 @@ describe.each(CLIENTS)("Тайный Санта — %s", (_name, create) => {
       expect((await getGame(nurai, id)).me?.bought).toBe(true);
     });
 
+    it("T32: идея из письма — только id каталога, помнится, видит только Санта", async () => {
+      const { owner, azamat, nurai, id } = await drawnGame();
+      const everyone = [owner, azamat, nurai];
+      const opened = await act(owner, id, "/open");
+      const wardId = opened.me?.ward?.id ?? "";
+      const [idea, other] = [...products.keys()];
+      if (!idea || !other) throw new Error("в каталоге меньше двух товаров");
+
+      // Только id каталога: свободный текст, чужой id и желание вместе с
+      // идеей — нельзя.
+      await fails(
+        act(owner, id, "/bought", { ideaProductId: "Термокружка" }),
+        "VALIDATION",
+      );
+      await fails(
+        act(owner, id, "/bought", { ideaProductId: "p_nope_404" }),
+        "NOT_FOUND",
+      );
+      await fails(
+        act(owner, id, "/bought", { itemKey: idea, ideaProductId: idea }),
+        "VALIDATION",
+      );
+      expect((await getGame(owner, id)).me?.bought).toBe(false);
+
+      const marked = await act(owner, id, "/bought", {
+        bought: true,
+        ideaProductId: idea,
+      });
+      expect(marked.me).toMatchObject({ bought: true, ideaProductId: idea });
+      expect(marked.boughtCount).toBe(1);
+      // Без брони: у подопечного ничего не занято.
+      expect(
+        (marked.me?.ward?.wishlist ?? []).filter((item) => item.reservedByMe),
+      ).toEqual([]);
+      // После перезагрузки — та же идея (письмо: «Твоя покупка: …»).
+      expect((await getGame(owner, id)).me?.ideaProductId).toBe(idea);
+
+      // Подопечный и остальные не видят поле ни в игре, ни в списке; в
+      // карточке списка его нет и у самого Санты.
+      for (const caller of everyone) {
+        const views: unknown[] = [
+          await getGame(caller, id),
+          await listGames(caller),
+        ];
+        if (caller.id !== owner.id) {
+          for (const view of views) {
+            expect(JSON.stringify(view)).not.toContain("ideaProductId");
+          }
+        }
+        expect(JSON.stringify(views[1])).not.toContain("ideaProductId");
+      }
+      expect(wardId).not.toBe(owner.id);
+      expect(JSON.stringify(api.events())).not.toContain(idea);
+
+      // Сменил идею — новая; «Другое» — идеи нет; снова идея, снял отметку и
+      // отметил заново без идеи — идеи нет.
+      const switched = await act(owner, id, "/bought", {
+        ideaProductId: other,
+      });
+      expect(switched.me?.ideaProductId).toBe(other);
+      expect(switched.boughtCount).toBe(1);
+      const plain = await act(owner, id, "/bought", { bought: true });
+      expect(plain.me?.bought).toBe(true);
+      expect(plain.me).not.toHaveProperty("ideaProductId");
+      await act(owner, id, "/bought", { ideaProductId: idea });
+      const undone = await act(owner, id, "/bought", {
+        bought: false,
+        ideaProductId: idea,
+      });
+      expect(undone.me?.bought).toBe(false);
+      expect(undone.me).not.toHaveProperty("ideaProductId");
+      const again = await act(owner, id, "/bought");
+      expect(again.me).not.toHaveProperty("ideaProductId");
+    });
+
     it("в списке подопечный — только после вскрытия конверта и без вишлиста", async () => {
       const { owner, view: drawn, id } = await drawnGame();
       const before = await listGames(owner);

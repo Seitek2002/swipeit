@@ -1,0 +1,48 @@
+# T32: «карточка с фото» (photoVisible), 5 прогонов по очереди, Fast 4G + 4x CPU, чистый профиль, 360x640, сервер «как Pages»
+# 3081 = T32, 3082 = T31, 3083 = T29 (калибровка: в T29 было 2,99 с)
+https://localhost:3081/swipeit 1 {"skel":1006,"db":2252,"session":2286,"skelGone":2751,"photo":2752,"preOff":2832,"photoVisible":2838,"contentVisible":2838}
+https://localhost:3082/swipeit 1 {"skel":1019,"db":2465,"session":2498,"skelGone":3064,"photo":3065,"preOff":3225,"photoVisible":3225,"contentVisible":3225}
+https://localhost:3083 1 {"skel":1117,"db":2411,"session":2450,"skelGone":2857,"photo":2858,"preOff":2990,"photoVisible":2991,"contentVisible":2991}
+https://localhost:3081/swipeit 2 {"skel":1063,"db":2294,"session":2327,"skelGone":2778,"photo":2779,"preOff":2886,"photoVisible":2892,"contentVisible":2892}
+https://localhost:3082/swipeit 2 {"skel":1055,"db":2498,"session":2533,"skelGone":2920,"photo":2921,"preOff":3089,"photoVisible":3089,"contentVisible":3089}
+https://localhost:3083 2 {"skel":1189,"db":2226,"session":2266,"skelGone":2673,"photo":2674,"preOff":2908,"photoVisible":2908,"contentVisible":2908}
+https://localhost:3081/swipeit 3 {"skel":1026,"db":2484,"session":2519,"skelGone":3075,"photo":3076,"preOff":3191,"photoVisible":3196,"contentVisible":3196}
+https://localhost:3082/swipeit 3 {"skel":1066,"db":2344,"session":2378,"skelGone":2850,"photo":2851,"preOff":2942,"photoVisible":2949,"contentVisible":2949}
+https://localhost:3083 3 {"skel":1040,"db":2409,"session":2445,"skelGone":3011,"photo":3011,"preOff":3092,"photoVisible":3098,"contentVisible":3098}
+https://localhost:3081/swipeit 4 {"skel":1024,"db":2188,"session":2223,"skelGone":2631,"photo":2632,"preOff":2787,"photoVisible":2788,"contentVisible":2788}
+https://localhost:3082/swipeit 4 {"skel":1077,"db":2164,"session":2201,"skelGone":2787,"photo":2788,"preOff":2799,"photoVisible":2806,"contentVisible":2806}
+https://localhost:3083 4 {"skel":1109,"db":2280,"session":2313,"skelGone":2905,"photo":2906,"preOff":2998,"photoVisible":3005,"contentVisible":3006}
+https://localhost:3081/swipeit 5 {"skel":1033,"db":2340,"session":2376,"skelGone":2773,"photo":2774,"preOff":2879,"photoVisible":2884,"contentVisible":2884}
+https://localhost:3082/swipeit 5 {"skel":1049,"db":2419,"session":2454,"skelGone":3055,"photo":3056,"preOff":3067,"photoVisible":3071,"contentVisible":3071}
+https://localhost:3083 5 {"skel":1065,"db":2202,"session":2240,"skelGone":2826,"photo":2826,"preOff":2841,"photoVisible":2848,"contentVisible":2848}
+https://localhost:3081/swipeit/gifts/ skel=1026 db=2294 session=2327 photo=2774 skelGone=2773 preOff=2879 photoVisible=2884 contentVisible=2884 | all photoVisible: 2838,2892,3196,2788,2884
+https://localhost:3082/swipeit/gifts/ skel=1055 db=2419 session=2454 photo=2921 skelGone=2920 preOff=3067 photoVisible=3071 contentVisible=3071 | all photoVisible: 3225,3089,2949,2806,3071
+https://localhost:3083/gifts/ skel=1109 db=2280 session=2313 photo=2858 skelGone=2857 preOff=2990 photoVisible=2991 contentVisible=2991 | all photoVisible: 2991,2908,3098,3005,2848
+
+# Первый тап «Фильтры» (самое первое действие): T32 (3081), затем T31 (3082)
+filters-first 1 {"wait":140,"title":"Фильтры"}
+filters-first 2 {"wait":137,"title":"Фильтры"}
+filters-first 3 {"wait":146,"title":"Фильтры"}
+filters-first 1 {"wait":441,"title":"Фильтры"}
+filters-first 2 {"wait":429,"title":"Фильтры"}
+filters-first 3 {"wait":437,"title":"Фильтры"}
+
+# Остальные строки таблицы (T32)
+filters-after-touch 1 {"wait":139,"title":"Фильтры"}
+filters-after-touch 2 {"wait":141,"title":"Фильтры"}
+filters-after-touch 3 {"wait":138,"title":"Фильтры"}
+menu-after-touch 1 {"wait":117,"title":"Наушники Apple AirPods 4"}
+menu-after-touch 2 {"wait":138,"title":"Наушники Apple AirPods 4"}
+menu-after-touch 3 {"wait":134,"title":"Наушники Apple AirPods 4"}
+pick-share-qr 1 {"sheetWait":182,"qrWait":379,"nameStep":true}
+pick-share-qr 2 {"sheetWait":152,"qrWait":500,"nameStep":true}
+pick-share-qr 3 {"sheetWait":148,"qrWait":611,"nameStep":true}
+menu-after-touch 1 {"wait":142,"title":"Книга «Атомные привычки», Джеймс Клир"}
+menu-after-touch 2 {"wait":154,"title":"Наушники Apple AirPods 4"}
+menu-after-touch 3 {"wait":150,"title":"Массажный пистолет Phoenix A2"}
+plan-wizard 1 {"wait":824}
+plan-wizard 2 {"wait":745}
+plan-wizard 3 {"wait":796}
+santa-wizard 1 {"wait":780}
+santa-wizard 2 {"wait":791}
+santa-wizard 3 {"wait":776}

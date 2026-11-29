@@ -29,7 +29,7 @@ import {
 import { ROUTES } from "@/shared/config";
 import { clock, useClockOffset } from "@/shared/lib/clock";
 import { formatDayMonth, pluralize, toDateKey } from "@/shared/lib/format";
-import { usePreloadOnFirstAction } from "@/shared/lib/preloader";
+import { usePreloadWhenIdle } from "@/shared/lib/preloader";
 import { cn } from "@/shared/lib/utils";
 import { useDemoSettingsStore, useSessionStore } from "@/shared/store";
 import {
@@ -47,7 +47,8 @@ const DAY = 24 * 60 * 60 * 1000;
 
 // Шторка панели и кнопки внутри неё (с диалогами подтверждения на полном
 // motion) — отдельными чанками (T31): язычок «Демо» виден сразу после
-// прелоадера, а шторку открывают редко. Чанки берём при первом касании.
+// прелоадера, а шторку открывают редко. Чанки берём при простое или первом
+// касании (T32).
 const loadReset = () =>
   import("@/features/demo-reset").then((module) => module.ResetDemoButton);
 const loadNewYear = () =>
@@ -176,7 +177,7 @@ export const DemoPanel = () => {
     () => false,
   );
   const [open, setOpen] = useState(false);
-  usePreloadOnFirstAction(preloadPanel);
+  usePreloadWhenIdle(preloadPanel);
   const router = useRouter();
   const loginDemo = useLoginDemo();
   const [hintsPending, setHintsPending] = useState(false);

@@ -54,6 +54,11 @@ export const SantaGameSchema = z.object({
   // 6 декабря»), без названия. Наружу не отдаётся. Пока только в моке: на
   // сервере нужна колонка santa_members.wishlist_changed_at.
   memberWishlistsChangedAt: z.record(z.string(), z.string()).optional(),
+  // Какую идею из письма купил Санта (T32, «Другое» без брони): santaId →
+  // id товара каталога. Только сам Санта видит её — в SantaMe.ideaProductId;
+  // подопечному и остальным не отдаётся никогда. Есть только у отмеченных
+  // «Купил»: сменил покупку или снял отметку — запись уходит.
+  boughtIdeas: z.record(z.string(), z.string()).optional(),
   createdAt: z.string(),
 });
 
@@ -64,6 +69,7 @@ export type SantaGame = z.infer<typeof SantaGameSchema>;
 export type SantaGamePublic = Omit<
   SantaGame,
   | "assignments"
+  | "boughtIdeas"
   | "boughtIds"
   | "drawFailed"
   | "memberWishlists"
@@ -164,7 +170,53 @@ export const SantaWishlistInputSchema = z.object({
   wishlistId: WishlistIdSchema,
 });
 
+// id товара каталога (p_0049): идея из письма. Только формат — есть ли такой
+// товар, проверяет обработчик по своему каталогу.
+const CatalogProductIdSchema = z
+  .string()
+  .regex(/^p_[A-Za-z0-9_]{1,40}$/, "Такого подарка нет в каталоге");
+
+// Тело POST /santa/:id/bought — «Я купил подарок» (X02, Y05). itemKey —
+// желание подопечного (бронируется); без него — «Другое». ideaProductId —
+// идея из письма (T32): тоже «Другое», без брони, но экран помнит, какая.
+// Только id каталога, без свободного текста: он ничего личного не несёт.
+// Вместе с itemKey нельзя — купил либо желание, либо идею.
+export const SantaBoughtInputSchema = z
+  .object({
+    bought: z.boolean().default(true),
+    itemKey: z.string().min(1).max(200).optional(),
+    ideaProductId: CatalogProductIdSchema.optional(),
+  })
+  .refine((input) => !(input.itemKey && input.ideaProductId), {
+    message: "Выбери что-то одно: желание или идею",
+    path: ["ideaProductId"],
+  });
+
+// Какая идея из письма остаётся за Сантой после отметки (T32): только при
+// «Купил» без желания. Сменил на желание, на «Другое» или снял отметку —
+// null, запись стирается.
+export const boughtIdeaOf = (input: {
+  bought: boolean;
+  ideaProductId?: string;
+  itemKey?: string;
+}): null | string =>
+  input.bought && !input.itemKey ? (input.ideaProductId ?? null) : null;
+
+// Записать идею Санты в игру (мок): null — убрать запись.
+export const withBoughtIdea = (
+  ideas: SantaGame["boughtIdeas"],
+  santaId: string,
+  productId: null | string,
+): SantaGame["boughtIdeas"] => {
+  const next = Object.fromEntries(
+    Object.entries(ideas ?? {}).filter(([id]) => id !== santaId),
+  );
+  if (productId) next[santaId] = productId;
+  return Object.keys(next).length > 0 ? next : undefined;
+};
+
 export type CreateSantaInput = z.input<typeof CreateSantaInputSchema>;
+export type SantaBoughtInput = z.input<typeof SantaBoughtInputSchema>;
 export type JoinSantaInput = z.input<typeof JoinSantaInputSchema>;
 export type SantaWishlistInput = z.input<typeof SantaWishlistInputSchema>;
 export type HandOverSantaInput = z.input<typeof HandOverSantaInputSchema>;
@@ -232,6 +284,11 @@ export type SantaWard = PlanParticipant & {
 // Моё в игре. null в SantaView.me — я не участник (позван или чужой).
 export type SantaMe = {
   bought: boolean;
+  // Купил идею из письма (T32): id товара каталога — письмо пишет «Твоя
+  // покупка: <название>», а не «Другое». Только самому Санте: подопечному,
+  // организатору и в карточку списка (SantaSummary) не уходит. Нет поля —
+  // не идея (желание, «Другое» или ещё не купил).
+  ideaProductId?: string;
   envelope: SantaEnvelopeState;
   // Подопечный удалил профиль, а он дарил мне (пара двоих, Q05): в этой
   // игре я больше не дарю. Только на сервере — в демо профиль не удаляется.
@@ -275,7 +332,11 @@ export type SantaView = {
 // Элемент GET /santa — карточка игры в списке. Подопечный — только после
 // вскрытия конверта: список не должен испортить сюрприз.
 export type SantaSummary = Omit<SantaView, "me"> & {
-  me: null | (Omit<SantaMe, "ward"> & { ward: null | PlanParticipant });
+  me:
+    | null
+    | (Omit<SantaMe, "ideaProductId" | "ward"> & {
+        ward: null | PlanParticipant;
+      });
 };
 
 // Ответ POST /santa/tick — планировщика жеребьёвки по дате.

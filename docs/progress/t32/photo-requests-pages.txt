@@ -1,0 +1,16 @@
+# T32: запросы фото /gifts/ на Pages (коммит T31), Fast 4G + 4x CPU, чистый профиль, 360x640, 15 с без действий
+# page = вкладка (CDP Network), (sw) = ответ пришёл из service worker, (disk) = из HTTP-кеша диска; SW target = сеть самого service worker [статус, байт по сети]
+run 1: preOff=3575 photoVisible=3581 js=31 before preOff 362.3KB after 6.3KB
+SW target requests: 18 webp: 2 4565ms p_0016/1.webp[200 9642B] 4763ms p_0016/2.webp[200 19245B]
+page webp: 638 p_0049/1.webp 3955 p_0049/2.webp 3956 p_0047/1.webp 4213 p_0049/3.webp 4325 p_0047/2.webp 4564 p_0016/1.webp(sw) 4762 p_0016/2.webp(sw)
+webp requests: 7 unique: 7
+run 2: preOff=3044 photoVisible=3048 js=31 before preOff 361.9KB after 6.3KB
+DUP /swipeit/catalog/products/p_0003/1.webp 3458ms Image/other status=200 cache= bytes=9713 | 3693ms Image/other status=200 cache=disksw bytes=0
+SW target requests: 25 webp: 5 3654ms p_0049/3.webp[200 4280B] 3693ms p_0003/2.webp[200 4533B] 3694ms p_0003/1.webp[200 disk 0B] 3744ms p_0016/1.webp[200 9621B] 3838ms p_0016/2.webp[200 19260B]
+page webp: 489 p_0049/1.webp 3457 p_0049/2.webp 3458 p_0003/1.webp 3652 p_0049/3.webp(sw) 3693 p_0003/2.webp(sw) 3693 p_0003/1.webp(sw)(disk) 3743 p_0016/1.webp(sw) 3837 p_0016/2.webp(sw)
+webp requests: 8 unique: 7
+run 3: preOff=2923 photoVisible=2928 js=31 before preOff 361.9KB after 6.2KB
+DUP /swipeit/catalog/products/p_0003/1.webp 3303ms Image/other status=200 cache= bytes=9676 | 3504ms Image/other status=200 cache=disksw bytes=0
+SW target requests: 25 webp: 5 3504ms p_0049/3.webp[200 4309B] 3505ms p_0003/1.webp[200 disk 0B] 3517ms p_0003/2.webp[200 4428B] 3595ms p_0025/1.webp[200 12658B] 3608ms p_0025/2.webp[200 16465B]
+page webp: 481 p_0049/1.webp 3302 p_0049/2.webp 3303 p_0003/1.webp 3503 p_0049/3.webp(sw) 3504 p_0003/1.webp(sw)(disk) 3517 p_0003/2.webp(sw) 3593 p_0025/1.webp(sw) 3606 p_0025/2.webp(sw)
+webp requests: 8 unique: 7

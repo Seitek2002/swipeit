@@ -84,14 +84,17 @@ export const handOverSantaGame = (
 
 // «Я купил подарок» (bought: false — снять отметку).
 // itemKey — что купил (X02): желание подопечного бронируется.
+// ideaProductId — идея из письма (T32): без брони, только id каталога.
 export const setSantaBought = (
   id: string,
   bought = true,
   itemKey?: string,
+  ideaProductId?: string,
 ): Promise<SantaView> =>
   getTransport().request<SantaView>("POST", `${gamePath(id)}/bought`, {
     bought,
     ...(itemKey ? { itemKey } : {}),
+    ...(ideaProductId ? { ideaProductId } : {}),
   });
 
 // Жеребьёвка по дате: планировщик зовёт раз в 15 с и при возвращении во

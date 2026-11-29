@@ -17,7 +17,7 @@ import {
 
 import type { ServerContext, ServerHandler } from "../context";
 import { identities, users, wishlistItems } from "../db/schema";
-import { reachStep, uncountCreated } from "../domains/funnel/steps";
+import { reachStep } from "../domains/funnel/steps";
 import { removeUser } from "../domains/users/delete";
 import { createUser } from "../domains/users/handlers";
 import {
@@ -423,8 +423,9 @@ export const createTelegramAuth = ({
       if (ctx.userId) {
         await lockMe(ctx);
         if (await isEmptyProfile(ctx, ctx.userId)) {
+          // profile_created дубля не снимаем (T32): вчерашние цифры уже
+          // видели. Отчёты вычитают profile_merged сами.
           await reachStep(ctx.tx, ctx.userId, "profile_merged", now);
-          await uncountCreated(ctx.tx, ctx.userId);
           await removeUser(ctx, ctx.userId);
         } else if (ctx.sessionId) {
           await revokeSession(ctx.tx, ctx.sessionId, ctx.clock);

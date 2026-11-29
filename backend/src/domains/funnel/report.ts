@@ -87,8 +87,9 @@ export const STEP_LABELS: Record<
   returned_d7: { label: "вернулись через неделю", unit: "чел." },
   telegram_linked: { label: "привязали Telegram", unit: "чел." },
   telegram_restored: { label: "вернули профиль (Telegram)", unit: "чел." },
-  // BACKEND §3.3: пустой профиль телефона при входе через Telegram удалён;
-  // в «новых профилях» он уже снят (uncountCreated).
+  // BACKEND §3.3: пустой профиль телефона при входе через Telegram удалён.
+  // В «новых профилях» он остаётся (T32: прошлые дни не меняются), строка
+  // «новых профилей: N (из них M — дубли …)» и конверсии вычитают его сами.
   profile_merged: { label: "пустой дубль удалён при входе", unit: "чел." },
   wishlist_list_created: { label: "создали свой вишлист", unit: "чел." },
   wishlist_list_shared: { label: "отправили не главный", unit: "чел." },
@@ -438,6 +439,12 @@ export const formatFunnel = (
     rows
       .filter((row) => row.step === step)
       .reduce((sum, row) => sum + row.count, 0);
+  // Дубли при входе через Telegram (T32): в profile_created они есть, в
+  // конверсиях от новых профилей — нет (N − M).
+  const created = total("profile_created");
+  const merged = total("profile_merged");
+  const fromTotal = (step: FunnelStep) =>
+    step === "profile_created" ? Math.max(created - merged, 0) : total(step);
 
   const labelWidth = Math.max(
     ...FUNNEL_STEPS.filter(inTable).map(
@@ -484,14 +491,24 @@ export const formatFunnel = (
         unit === "раз" ? ` ${plural(total(step), ["раз", "раза", "раз"])}` : "";
       lines.push(`  ${label}: ${total(step)}${suffix}  (${step})`);
     }
+    if (section.steps.includes("profile_created")) {
+      lines.push(
+        `  новых профилей: ${created} (из них ${merged} — дубли при входе через Telegram)`,
+      );
+    }
     if (section.title === "Цели PRD" && extra.companies !== undefined) {
       lines.push(
         `  компаний (3+ не своих человека дошли до «Решено» или жеребьёвки): ${extra.companies}`,
       );
     }
     for (const [from, to] of conversions) {
+      // От новых профилей — без дублей Telegram (T32), так и подписано.
+      const fromLabel =
+        from === "profile_created" && merged > 0
+          ? "новые профили без дублей"
+          : STEP_LABELS[from].label;
       lines.push(
-        `  ${STEP_LABELS[from].label} → ${STEP_LABELS[to].label}: ${percent(total(to), total(from))} (${total(to)} из ${total(from)})`,
+        `  ${fromLabel} → ${STEP_LABELS[to].label}: ${percent(total(to), fromTotal(from))} (${total(to)} из ${fromTotal(from)})`,
       );
     }
   }

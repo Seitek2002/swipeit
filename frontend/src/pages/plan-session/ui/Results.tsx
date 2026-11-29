@@ -149,7 +149,7 @@ export const Results = ({ view, meId }: Props) => {
     onError,
   });
   const vote = useMutation({
-    mutationFn: (activityId: string) => votePlan(plan.id, activityId),
+    mutationFn: (activityId: null | string) => votePlan(plan.id, activityId),
     onSuccess,
     onError,
   });
@@ -315,21 +315,34 @@ export const Results = ({ view, meId }: Props) => {
             {voting && (
               <Button
                 size="sm"
-                // Свой голос — бумага с галочкой, а не мандарин: мандарин на
-                // экране один (DESIGN.md §1, принцип 2; auto-tasks V07).
+                // Свой голос — нажатая кнопка: мандарин с ✓ «Чернилами», как
+                // выбранный день (DESIGN.md §7; решение PM 29.11, T32) —
+                // «бумага» с ✓ на бумажной карточке читалась как отметка.
+                // Без свечения: это состояние, а не главное действие экрана.
                 // Только ✓ без слов (T30, 3.15): «✓ Мой голос» на 360 px
                 // обрезал название варианта; диктору — «Мой голос».
-                variant={myVote === row.activity.id ? "paper" : "secondary"}
-                className={cn(myVote === row.activity.id && "w-11 px-0")}
+                variant={myVote === row.activity.id ? "primary" : "secondary"}
+                className={cn(
+                  myVote === row.activity.id && "w-11 px-0 shadow-none",
+                )}
                 icon={
                   myVote === row.activity.id ? (
-                    <Check aria-hidden size={18} strokeWidth={2.25} />
+                    <Check aria-hidden size={18} strokeWidth={2.5} />
                   ) : undefined
                 }
                 aria-pressed={myVote === row.activity.id}
                 aria-label={`${myVote === row.activity.id ? "Мой голос" : "Голос"} за: ${row.activity.title}`}
-                loading={vote.isPending && vote.variables === row.activity.id}
-                onClick={() => vote.mutate(row.activity.id)}
+                loading={
+                  vote.isPending &&
+                  (vote.variables ?? myVote) === row.activity.id
+                }
+                // Повторный тап по своему голосу снимает его (API принимает
+                // null — «голос снят»).
+                onClick={() =>
+                  vote.mutate(
+                    myVote === row.activity.id ? null : row.activity.id,
+                  )
+                }
               >
                 {myVote === row.activity.id ? null : "Голос"}
               </Button>

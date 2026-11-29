@@ -48,6 +48,9 @@ jobs:
       - run: npm run build -w frontend
         env:
           NEXT_PUBLIC_BASE_PATH: /swipeit
+      # Размер первого экрана /gifts/, полный motion и полифилы Next (T32):
+      # упал — артефакта и деплоя нет.
+      - run: npm run check:bundle -w frontend
 
       - uses: actions/upload-pages-artifact@v5
         with:

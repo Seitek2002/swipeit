@@ -535,6 +535,7 @@ const GameContent = () => {
             audience={ward.audience}
             budget={view.game.budget}
             listUpdatedAt={ward.listUpdatedAt}
+            boughtIdeaId={view.me?.ideaProductId}
           />
           {/* «Какой подарок?» (X02, Y05): выбранное желание бронируется —
               друзья подопечного не купят второе такое же. */}

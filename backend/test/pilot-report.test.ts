@@ -183,11 +183,14 @@ const office = async (exchangeDate = "2026-12-25") => {
   for (const person of openers) {
     await server.request(person, "POST", `/santa/${id}/open`);
   }
-  for (const person of openers.slice(0, 2)) {
-    await server.request(person, "POST", `/santa/${id}/bought`, {
-      bought: true,
-    });
-  }
+  // Первый — «Другое», второй — идея из письма (T32).
+  await server.request(openers[0] as TestUser, "POST", `/santa/${id}/bought`, {
+    bought: true,
+  });
+  await server.request(openers[1] as TestUser, "POST", `/santa/${id}/bought`, {
+    bought: true,
+    ideaProductId: "p_0001",
+  });
   return { id, code, owner, members, outsider, shareCode: share.code };
 };
 
@@ -214,6 +217,7 @@ describe("отчёт пилота (M03)", () => {
     expect(text).toContain(
       "купили 2 из 6 (33%), из них до обмена 2, из вишлиста подопечного 0",
     );
+    expect(text).toContain("купил идею из письма: 1");
     // Снимок при жеребьёвке (M04): вишлист был только у одного.
     expect(text).toMatch(
       /к жеребьёвке: с вишлистом 1 из 6 \(17%\), 3\+ желания в бюджете \d из 6 \(\d+%\)\n/,
@@ -225,7 +229,7 @@ describe("отчёт пилота (M03)", () => {
     );
     expect(text).not.toContain("с пустым вишлистом");
     expect(text).toMatch(
-      /новых профилей: 7; из оставшихся: по приглашению в Санту 5/,
+      /новых профилей: 7 \(из них 0 — дубли при входе через Telegram\); из оставшихся: по приглашению в Санту 5/,
     );
     expect(text).toContain("удалили профиль: 0");
     expect(text).toContain("пришли: 5");
@@ -1229,7 +1233,7 @@ describe("люди: одно «новых профилей», честное «�
     await newVia("feed", "Айгерим");
     const gone = await newVia("feed", "Азамат");
     expect(await report()).toContain(
-      "новых профилей: 2; из оставшихся: из ленты 2",
+      "новых профилей: 2 (из них 0 — дубли при входе через Telegram); из оставшихся: из ленты 2",
     );
     expect((await server.request(gone, "DELETE", "/me")).statusCode).toBe(200);
     // На профиль ничего не ссылалось — строки больше нет.
@@ -1237,7 +1241,9 @@ describe("люди: одно «новых профилей», честное «�
       await database.db.select().from(users).where(eq(users.id, gone.id)),
     ).toEqual([]);
     const text = await report();
-    expect(text).toContain("новых профилей: 2; из оставшихся: из ленты 1");
+    expect(text).toContain(
+      "новых профилей: 2 (из них 0 — дубли при входе через Telegram); из оставшихся: из ленты 1",
+    );
     expect(text).toContain("удалили профиль: 1");
   });
 
@@ -1334,6 +1340,7 @@ const longest: PilotData = {
     bought: 9999,
     boughtBeforeExchange: 9999,
     boughtFromWishlist: 9999,
+    boughtIdea: 9999,
     noWishlistNow: 9999,
     atOpen: { opened: 9999, enough: 9999, none: 9999 },
     returnedAfterExchange: { any: 9999, week: 9999 },
@@ -1425,8 +1432,9 @@ describe("текст отчёта пилота", () => {
     expect(text).toContain("участники игры, заходившие после обмена");
     expect(text).toContain("Новые и удалённые профили, Telegram");
     expect(text).toContain(
-      "пустые дубли удалены при входе через Telegram (в «новых» не считаются): 9999",
+      "новых профилей: 9999 (из них 9999 — дубли при входе через Telegram)",
     );
+    expect(text).toContain("купил идею из письма: 9999");
     expect(text).toContain(
       "вернулись на другой день и позже: 9999, через неделю и позже: 9999",
     );

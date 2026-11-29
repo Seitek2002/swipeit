@@ -16,7 +16,6 @@ import {
   pickSantaWishlist,
 } from "@swipeit/core/logic/wishlists";
 import { nanoid } from "nanoid";
-import { z } from "zod";
 
 import { dative, toDateKey } from "@/shared/lib/format";
 import type { BotTrigger } from "@/shared/lib/realtime/types";
@@ -28,6 +27,7 @@ import {
   CreateSantaInputSchema,
   HandOverSantaInputSchema,
   JoinSantaInputSchema,
+  SantaBoughtInputSchema,
   type SantaGame,
   type SantaGamePublic,
   type SantaMe,
@@ -39,6 +39,8 @@ import {
   type SantaWardItem,
   SantaWishlistInputSchema,
   UpdateSantaInputSchema,
+  boughtIdeaOf,
+  withBoughtIdea,
 } from "../../santa/types";
 import type { User } from "../../users/types";
 import type { Wishlist, WishlistItem } from "../../wishlist/types";
@@ -55,13 +57,6 @@ import { guestItems } from "./guest";
 // никому: в ответах только свой подопечный и счётчики.
 
 const MAX_MEMBERS = 30;
-
-// itemKey — что купил (X02): желание подопечного бронируется обычной бронью,
-// у гостей и других Сант оно занято.
-const BoughtBodySchema = z.object({
-  bought: z.boolean().default(true),
-  itemKey: z.string().min(1).max(200).optional(),
-});
 
 const forbidden = (message: string) => new ApiError(403, "FORBIDDEN", message);
 const conflict = (message: string) => new ApiError(409, "CONFLICT", message);
@@ -359,6 +354,15 @@ const drawIssue = (db: Db, game: SantaGame) =>
         (id) => db.users[id]?.name ?? "кто-то",
       );
 
+// Купленная идея из письма (T32) — только самому Санте и только при
+// отметке «Купил».
+const boughtIdeaFor = (game: SantaGame, userId: string) => {
+  const productId = game.boughtIds.includes(userId)
+    ? game.boughtIdeas?.[userId]
+    : undefined;
+  return productId ? { ideaProductId: productId } : {};
+};
+
 const viewOf = (
   db: Db,
   game: SantaGame,
@@ -380,6 +384,7 @@ const viewOf = (
       ? {
           envelope: envelopeOf(game, userId),
           bought: game.boughtIds.includes(userId),
+          ...boughtIdeaFor(game, userId),
           ward:
             game.status === "drawn" && wardId
               ? wardOf(db, game, wardId, products, now, userId)
@@ -758,12 +763,14 @@ export const removeSantaMember: Handler = async (ctx, { params }) => {
       for (const id of [repair.rewired, repair.orphaned]) {
         if (!id) continue;
         game.boughtIds = game.boughtIds.filter((entry) => entry !== id);
+        game.boughtIdeas = withBoughtIdea(game.boughtIdeas, id, null);
         if (id === repair.rewired) {
           game.openedIds = game.openedIds.filter((entry) => entry !== id);
         }
       }
       game.openedIds = game.openedIds.filter((id) => id !== target);
       game.boughtIds = game.boughtIds.filter((id) => id !== target);
+      game.boughtIdeas = withBoughtIdea(game.boughtIdeas, target, null);
     }
     dropMember(game, target);
     game.removedIds = unique([...(game.removedIds ?? []), target]);
@@ -911,17 +918,23 @@ export const openSantaEnvelope: Handler = async (ctx, { params }) => {
   return view;
 };
 
-// POST /santa/:id/bought { bought?: boolean, itemKey? } — «Я купил подарок»,
-// смена покупки и снять отметку (Y05). Сначала — вскрыть конверт: покупать,
-// не зная кому, нечего.
+// POST /santa/:id/bought { bought?: boolean, itemKey?, ideaProductId? } —
+// «Я купил подарок», смена покупки и снять отметку (Y05). Сначала — вскрыть
+// конверт: покупать, не зная кому, нечего. ideaProductId — идея из письма
+// (T32): «Другое» без брони, только id каталога; видит её только сам Санта.
 //
 // Бронь Санты (X02) — его открытая бронь на вишлисте подопечного. Ровно
 // одна: сменил покупку — бронь переезжает на новое желание, «Другое» или
 // снял отметку — бронь снимается, и друзья подопечного снова могут это
 // подарить.
 export const setSantaBought: Handler = async (ctx, { params, body }) => {
-  const { bought, itemKey } = parseInput(BoughtBodySchema, body ?? {});
+  const input = parseInput(SantaBoughtInputSchema, body ?? {});
+  const { bought, itemKey } = input;
   const products = await productMap(ctx);
+  const idea = boughtIdeaOf(input);
+  if (idea && !products.has(idea)) {
+    throw notFound("Такого подарка нет в каталоге");
+  }
   const { changedNow, reservationsChanged, view } = await ctx.db.write((db) => {
     const user = requireUser(ctx, db);
     const game = findGame(db, params.id);
@@ -976,8 +989,10 @@ export const setSantaBought: Handler = async (ctx, { params, body }) => {
     const was = game.boughtIds.includes(user.id);
     const others = game.boughtIds.filter((id) => id !== user.id);
     game.boughtIds = bought ? [...others, user.id] : others;
+    const ideaBefore = game.boughtIdeas?.[user.id] ?? null;
+    game.boughtIdeas = withBoughtIdea(game.boughtIdeas, user.id, idea);
     return {
-      changedNow: was !== bought || released || reserve,
+      changedNow: was !== bought || released || reserve || ideaBefore !== idea,
       reservationsChanged: released || reserve,
       view: viewOf(db, game, user.id, products, ctx.clock.now()),
     };

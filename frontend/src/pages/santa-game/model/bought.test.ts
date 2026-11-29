@@ -9,7 +9,7 @@ import {
   currentBought,
   currentIdea,
   needsDeferredBought,
-  wardListEmpty,
+  sameBought,
   withPendingBought,
 } from "./bought";
 
@@ -34,9 +34,29 @@ describe("«Что купил?» — текущий выбор и тосты (Y0
   });
 
   it("прежнее состояние для «Отменить»", () => {
-    expect(boughtStateOf(undefined)).toEqual({ bought: false, itemKey: null });
-    expect(boughtStateOf(null)).toEqual({ bought: true, itemKey: null });
-    expect(boughtStateOf("p_2")).toEqual({ bought: true, itemKey: "p_2" });
+    expect(boughtStateOf(undefined)).toEqual({
+      bought: false,
+      itemKey: null,
+      ideaId: null,
+    });
+    expect(boughtStateOf(null)).toEqual({
+      bought: true,
+      itemKey: null,
+      ideaId: null,
+    });
+    expect(boughtStateOf("p_2")).toEqual({
+      bought: true,
+      itemKey: "p_2",
+      ideaId: null,
+    });
+    // Идея — только при «Другое» (T32).
+    expect(boughtStateOf(null, "p_0012")).toEqual({
+      bought: true,
+      itemKey: null,
+      ideaId: "p_0012",
+    });
+    expect(boughtStateOf("p_2", "p_0012").ideaId).toBeNull();
+    expect(boughtStateOf(undefined, "p_0012").ideaId).toBeNull();
   });
 
   it("тост называет покупку", () => {
@@ -79,7 +99,11 @@ describe("снять отметку с покупки не из вишлиста
   });
 
   it("пока ждём — без отметки и «Твоей покупки», счётчик меньше", () => {
-    const next = withPendingBought(view, { bought: false, itemKey: null });
+    const next = withPendingBought(view, {
+      bought: false,
+      itemKey: null,
+      ideaId: null,
+    });
     expect(next.me?.bought).toBe(false);
     expect(next.boughtCount).toBe(1);
     expect(next.me?.ward?.wishlist.map((item) => item.key)).toEqual(["p_mug"]);
@@ -87,10 +111,30 @@ describe("снять отметку с покупки не из вишлиста
   });
 
   it("сменил на другое желание — бронь на нём, прежней покупки нет", () => {
-    const next = withPendingBought(view, { bought: true, itemKey: "p_mug" });
+    const next = withPendingBought(view, {
+      bought: true,
+      itemKey: "p_mug",
+      ideaId: null,
+    });
     expect(next.boughtCount).toBe(2);
     expect(currentBought(next.me)).toBe("p_mug");
     expect(next.me?.ward?.wishlist).toHaveLength(1);
+  });
+
+  it("сменил на идею из письма — идея у меня, брони нет (T32)", () => {
+    const next = withPendingBought(view, {
+      bought: true,
+      itemKey: null,
+      ideaId: "p_0012",
+    });
+    expect(next.me?.ideaProductId).toBe("p_0012");
+    expect(currentBought(next.me)).toBeNull();
+    expect(currentIdea(next.me)).toBe("p_0012");
+    const undone = withPendingBought(
+      { ...view, me: next.me },
+      { bought: false, itemKey: null, ideaId: null },
+    );
+    expect(undone.me).not.toHaveProperty("ideaProductId");
   });
 
   it("ничего не ждём — экран как есть", () => {
@@ -98,28 +142,44 @@ describe("снять отметку с покупки не из вишлиста
   });
 });
 
-describe("пустой вишлист подопечного — «Что подаришь?» (T30, 3.15)", () => {
-  it("пустой: вопрос без желания, «Другое» без «не из вишлиста»", () => {
-    expect(boughtSheetCopy(true)).toEqual({
+describe("«Что подаришь?» — желания, идеи и «Другое» (T30, 3.15; T32)", () => {
+  it("идей нет — «Какой подарок?» и «Другое — не из вишлиста»", () => {
+    const copy = boughtSheetCopy({ ideas: false, wishes: true });
+    expect(copy.title).toBe("Какой подарок?");
+    expect(copy.other).toBe("Другое — не из вишлиста");
+    expect(copy.caption).toContain("друзья подопечного не купят");
+  });
+
+  it("пустой вишлист с идеями: вопрос без желания, «Другое»", () => {
+    expect(boughtSheetCopy({ ideas: true, wishes: false })).toEqual({
       title: "Что подаришь?",
       caption: null,
       other: "Другое",
     });
-    expect(boughtSheetCopy(false).title).toBe("Какой подарок?");
-    expect(boughtSheetCopy(false).other).toBe("Другое — не из вишлиста");
   });
 
-  it("пустой — нет желаний, кроме купленного не из нового вишлиста", () => {
-    expect(wardListEmpty([])).toBe(true);
-    expect(wardListEmpty([{ outsideList: true }])).toBe(true);
-    expect(wardListEmpty([{ outsideList: true }, {}])).toBe(false);
+  it("мало желаний в бюджете и идеи: «Что подаришь?», подпись про желание", () => {
+    const copy = boughtSheetCopy({ ideas: true, wishes: true });
+    expect(copy.title).toBe("Что подаришь?");
+    expect(copy.other).toBe("Другое");
+    expect(copy.caption).toContain("Желание из вишлиста");
   });
 
-  it("идея на сервере — «Другое»: отмечена, пока отметка «Другое»", () => {
-    expect(currentIdea(null, "p_0012")).toBe("p_0012");
-    expect(currentIdea(null, null)).toBeNull();
-    expect(currentIdea(undefined, "p_0012")).toBeNull();
-    expect(currentIdea("item_1", "p_0012")).toBeNull();
+  it("идея — с сервера, только при отметке «Купил»", () => {
+    expect(currentIdea({ bought: true, ideaProductId: "p_0012" })).toBe(
+      "p_0012",
+    );
+    expect(currentIdea({ bought: true })).toBeNull();
+    expect(currentIdea({ bought: false, ideaProductId: "p_0012" })).toBeNull();
+    expect(currentIdea(null)).toBeNull();
+  });
+
+  it("та же отметка — запрос не нужен; другая идея — нужен", () => {
+    const idea = { bought: true, itemKey: null, ideaId: "p_0012" };
+    expect(sameBought(idea, { ...idea })).toBe(true);
+    expect(sameBought(idea, { ...idea, ideaId: "p_0013" })).toBe(false);
+    expect(sameBought(idea, { ...idea, ideaId: null })).toBe(false);
+    expect(sameBought(idea, { ...idea, bought: false })).toBe(false);
   });
 
   it("тост называет идею", () => {

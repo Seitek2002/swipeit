@@ -1,42 +1,53 @@
 import type { SantaView, SantaWardItem } from "@/entities/santa-game";
 
 // Выбор в «Что купил?»: ключ желания или null — «Другое — не из вишлиста».
-// ideaId — идея из письма (T30, 3.15): на сервер уходит как «Другое»
-// (отметка без брони), название — в тост.
+// ideaId — идея из письма (T30, 3.15; T32): тоже без брони, но сервер
+// помнит, какая (ideaProductId), — письмо пишет «Твоя покупка: …».
 export type BoughtChoice = {
   ideaId?: string;
   itemKey: null | string;
   title: null | string;
 };
 
-// Тексты шторки покупки (T30, 3.15). Вишлист подопечного пуст — желаний
-// нет, и «Какой подарок?» со словами про желание врёт: спрашиваем «Что
-// подаришь?», выбрать можно идею из письма или «Другое».
-export const boughtSheetCopy = (wardListEmpty: boolean) =>
-  wardListEmpty
-    ? { title: "Что подаришь?", caption: null, other: "Другое" }
-    : {
-        title: "Какой подарок?",
-        caption:
-          "Отметим это желание выбранным — друзья подопечного не купят второе такое же",
-        other: "Другое — не из вишлиста",
-      };
+// Тексты шторки покупки (T30, 3.15; T32). Есть идеи из письма — «Что
+// подаришь?»: выбрать можно не только желание. Вишлист пуст — без подписи
+// про желание. Без идей — «Какой подарок?», как раньше.
+export const boughtSheetCopy = ({
+  ideas,
+  wishes,
+}: {
+  ideas: boolean;
+  wishes: boolean;
+}) => {
+  if (!ideas) {
+    return {
+      title: "Какой подарок?",
+      caption:
+        "Отметим это желание выбранным — друзья подопечного не купят второе такое же",
+      other: "Другое — не из вишлиста",
+    };
+  }
+  return {
+    title: "Что подаришь?",
+    caption: wishes
+      ? "Желание из вишлиста отметим выбранным — друзья подопечного не купят второе такое же"
+      : null,
+    other: "Другое",
+  };
+};
 
-// Идеи в шторке — только при пустом вишлисте подопечного: купленное не из
-// нового вишлиста (outsideList, OR07) вишлистом не считаем.
-export const wardListEmpty = (
-  items: readonly Pick<SantaWardItem, "outsideList">[],
-) => items.every((item) => item.outsideList);
-
-// Какая идея отмечена (T30, 3.15): сервер идею не хранит — для него это
-// «Другое», поэтому помним выбранную на экране, пока отметка — «Другое».
+// Какая идея отмечена (T32): сервер хранит её при «Купил» без брони.
 export const currentIdea = (
-  current: null | string | undefined,
-  ideaId: null | string,
-): null | string => (current === null ? ideaId : null);
+  me: { bought: boolean; ideaProductId?: string } | null,
+): null | string => (me?.bought ? (me.ideaProductId ?? null) : null);
 
-// Отметка, которую шлём на сервер (POST /santa/:id/bought).
-export type BoughtState = { bought: boolean; itemKey: null | string };
+// Отметка, которую шлём на сервер (POST /santa/:id/bought). ideaId — идея
+// из письма (только при itemKey: null).
+export type BoughtState = {
+  bought: boolean;
+  ideaId: null | string;
+  itemKey: null | string;
+};
 
 // Что отмечено сейчас (Y05): ключ своей брони на вишлисте подопечного, null
 // — «Другое» (отметка без брони), undefined — ещё не отмечено.
@@ -54,14 +65,26 @@ export const currentBought = (
 
 export const boughtStateOf = (
   current: null | string | undefined,
+  idea: null | string = null,
 ): BoughtState =>
   current === undefined
-    ? { bought: false, itemKey: null }
-    : { bought: true, itemKey: current };
+    ? { bought: false, itemKey: null, ideaId: null }
+    : {
+        bought: true,
+        itemKey: current,
+        ideaId: current === null ? idea : null,
+      };
+
+// Тот же выбор, что сейчас на сервере, — запрос не нужен.
+export const sameBought = (a: BoughtState, b: BoughtState) =>
+  a.bought === b.bought && a.itemKey === b.itemKey && a.ideaId === b.ideaId;
 
 // Тост после выбора (Y05): что именно отметили — промах по строке видно
 // сразу, «Отменить» вернёт прежнее.
-export const boughtToast = (next: BoughtState, title: null | string) => {
+export const boughtToast = (
+  next: Pick<BoughtState, "bought" | "itemKey">,
+  title: null | string,
+) => {
   if (!next.bought) return "Отметка снята";
   return title ? `Отмечено: ${title}` : "Отмечено: подарок куплен";
 };
@@ -72,7 +95,7 @@ export const boughtToast = (next: BoughtState, title: null | string) => {
 // «Отменить» тогда просто ничего не шлёт, и покупка с бронью остаются.
 export const needsDeferredBought = (
   items: readonly Pick<SantaWardItem, "key" | "outsideList">[],
-  before: BoughtState,
+  before: Pick<BoughtState, "bought" | "itemKey">,
 ): boolean =>
   before.bought &&
   before.itemKey !== null &&
@@ -88,15 +111,20 @@ export const withPendingBought = (
   const me = view.me;
   if (!pending || !me) return view;
   const keep = pending.bought ? pending.itemKey : null;
+  const idea = pending.bought && keep === null ? pending.ideaId : null;
   const ward = me.ward && {
     ...me.ward,
     wishlist: me.ward.wishlist
       .filter((item) => !item.outsideList || item.key === keep)
       .map((item) => ({ ...item, reservedByMe: item.key === keep })),
   };
+  // Идея — как ответит сервер: только при «Купил» без брони.
+  const nextMe: typeof me = { ...me, bought: pending.bought, ward };
+  delete nextMe.ideaProductId;
+  if (idea) nextMe.ideaProductId = idea;
   return {
     ...view,
     boughtCount: view.boughtCount + Number(pending.bought) - Number(me.bought),
-    me: { ...me, bought: pending.bought, ward },
+    me: nextMe,
   };
 };

@@ -23,6 +23,7 @@ import {
   wishlists,
 } from "../src/db/schema";
 import { makeFriends } from "../src/domains/friends/handlers";
+import { formatFunnel, readFunnel } from "../src/domains/funnel/report";
 import { testConfig } from "./config";
 import { NOW, testCatalog } from "./contract/client";
 import { createTestDb, resetDb } from "./db";
@@ -450,9 +451,9 @@ describe("вход через Telegram: шаги воронки (M10)", () => {
     const second = await signUp();
     const response = await login(second, idToken(await nonce(second)));
     expect(response.json()).toMatchObject({ status: "switched" });
-    // «Новые профили» не считают человека дважды: дубль B снят.
+    // profile_created дубля не снимается (T32): отчёты вычитают дубли сами.
     expect(await steps()).toMatchObject({
-      profile_created: 1,
+      profile_created: 2,
       telegram_linked: 1,
       telegram_restored: 1,
       profile_merged: 1,
@@ -473,12 +474,41 @@ describe("вход через Telegram: шаги воронки (M10)", () => {
     const third = await signUp();
     await login(third, idToken(await nonce(third)));
     expect(await steps()).toMatchObject({
-      profile_created: 1,
+      profile_created: 3,
       telegram_restored: 1,
       profile_merged: 2,
     });
     const [row] = await database.db.select().from(funnelDaily).limit(1);
     expect(Object.keys(row ?? {}).sort()).toEqual(["count", "day", "step"]);
+  });
+
+  // T32: вчерашние цифры, которые уже видели, не меняются задним числом.
+  it("дубль на следующий день: profile_created вчера тот же, в отчёте — «из них 1 — дубли», конверсия от N − M", async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const first = await signUp();
+    await login(first, idToken(await nonce(first)));
+    const second = await signUp();
+    const before = await readFunnel(database.db, 2, clock.now() + DAY);
+    const createdOn = (rows: typeof before) =>
+      rows.filter((row) => row.step === "profile_created");
+    expect(createdOn(before)).toEqual([expect.objectContaining({ count: 2 })]);
+
+    clock.advance(DAY);
+    const response = await login(second, idToken(await nonce(second)));
+    expect(response.json()).toMatchObject({ status: "switched" });
+    const after = await readFunnel(database.db, 2, clock.now());
+    // Счётчик вчерашнего дня — прежний, дубль — шагом сегодняшнего.
+    expect(createdOn(after)).toEqual(createdOn(before));
+    expect(after.find((row) => row.step === "profile_merged")).toMatchObject({
+      count: 1,
+    });
+    const text = formatFunnel(after, 2);
+    expect(text).toContain(
+      "новых профилей: 2 (из них 1 — дубли при входе через Telegram)",
+    );
+    expect(text).toContain(
+      "новые профили без дублей → привязали Telegram: 100% (1 из 1)",
+    );
   });
 
   it("пустой B со свайпами, датой и дружбой → удалён целиком, токен B закрыт, в базе о нём ничего", async () => {
@@ -516,7 +546,7 @@ describe("вход через Telegram: шаги воронки (M10)", () => {
       ((await call(body.token, "GET", "/me")).json() as MeResponse).id,
     ).toBe(first.id);
     expect(await steps()).toMatchObject({
-      profile_created: 2,
+      profile_created: 3,
       profile_merged: 1,
       telegram_restored: 1,
     });

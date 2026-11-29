@@ -73,6 +73,8 @@ export type PilotSanta = {
   // North Star (M04, metrics-2 M15): отметили «Купил», и в этой игре есть
   // их бронь на вишлисте подопечного после жеребьёвки.
   boughtFromWishlist?: number;
+  // Купил идею из письма (T32): «Другое» с id товара из идей каталога.
+  boughtIdea: number;
   // Бот по игре (metrics-3 M24): кого может достать и что ушло — по видам
   // сообщений, только числа.
   bot: {
@@ -153,11 +155,13 @@ export type PilotData = {
     // Из оставшихся в базе: удалённых физически здесь нет (metrics-2 M19).
     byVia: Array<{ count: number; via: null | string }>;
     // profile_created из funnel_daily — то же число, что в воронке. Пустой
-    // дубль, удалённый при входе через Telegram, уже снят (BACKEND §3.3).
+    // дубль, удалённый при входе через Telegram (BACKEND §3.3), в нём есть:
+    // счётчик прошлого дня не меняется задним числом (T32), дубли — merged.
     created: number;
     // profile_deleted из funnel_daily: и физически, и строкой без личного.
     deleted: number;
     idle: number;
+    // profile_merged: пустые дубли, удалённые при входе через Telegram.
     merged?: number;
     restored?: number;
     // M06: вернулись на другой день и позже, через неделю и позже.
@@ -222,6 +226,7 @@ const readSanta = async (
     at_open_none: number;
     bot_reachable: number;
     bought: number;
+    bought_idea: number;
     bought_in_time: number;
     button_invited: number;
     button_joined: number;
@@ -330,6 +335,11 @@ const readSanta = async (
       count(p.user_id) filter (
         where p.state = 'joined' and p.bought_at < g.exchange_end
       )::int as bought_in_time,
+      -- Купил идею из письма (T32): id товара в строке участника.
+      count(p.user_id) filter (
+        where p.state = 'joined' and p.bought_at is not null
+          and p.bought_idea_id is not null
+      )::int as bought_idea,
       count(p.user_id) filter (
         where p.state = 'joined' and p.bought_at is not null
           and p.reserved_ward
@@ -485,6 +495,7 @@ const readSanta = async (
     ...(known("santa_bought_from_wishlist")
       ? { boughtFromWishlist: row.from_wishlist }
       : {}),
+    boughtIdea: row.bought_idea,
     noWishlistNow: row.no_wishlist,
     atOpen: {
       opened: row.at_open,
@@ -812,6 +823,7 @@ const formatSanta = (
       `  открыли письмо ${share(santa.opened, santa.joined)}; от жеребьёвки до письма — ${hours(santa.openHours)} (медиана)`,
       `  Санта открыл письмо — у подопечного ${ENOUGH_WISHES}+ в бюджете: ${atOpen}`,
       `  купили ${share(santa.bought, santa.joined)}, из них до обмена ${santa.boughtBeforeExchange}${santa.boughtFromWishlist === undefined ? "" : `, из вишлиста подопечного ${santa.boughtFromWishlist}`}`,
+      `  купил идею из письма: ${santa.boughtIdea}`,
     );
   }
   if (santa.exchangePassed) {
@@ -843,18 +855,15 @@ export const formatPilot = (data: PilotData): string => {
       : []),
     "",
     "Люди",
-    `  новых профилей: ${people.created}${people.byVia.length > 0 ? `; из оставшихся: ${people.byVia.map((row) => `${viaLabel(row.via)} ${row.count}`).join(", ")}` : ""}`,
+    // Дубли при входе через Telegram (T32): в «новых» они есть — вчерашнее
+    // число задним числом не меняется, — но названы отдельно.
+    `  новых профилей: ${people.created}${people.merged === undefined ? "" : ` (из них ${people.merged} — дубли при входе через Telegram)`}${people.byVia.length > 0 ? `; из оставшихся: ${people.byVia.map((row) => `${viaLabel(row.via)} ${row.count}`).join(", ")}` : ""}`,
     `  ничего не сделали (профилю больше суток): ${people.idle}`,
     `  удалили профиль: ${people.deleted}`,
     `  вошли через Telegram: ${people.telegram}`,
     ...(people.restored === undefined
       ? []
       : [`  вернули профиль через Telegram: ${people.restored}`]),
-    ...(people.merged === undefined
-      ? []
-      : [
-          `  пустые дубли удалены при входе через Telegram (в «новых» не считаются): ${people.merged}`,
-        ]),
     ...(people.returnedD1 === undefined
       ? []
       : [

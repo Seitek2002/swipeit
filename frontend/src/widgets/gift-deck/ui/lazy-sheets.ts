@@ -1,8 +1,9 @@
 import { lazySheet } from "@/shared/ui";
 
 // Шторки колоды отдельными чанками (T31): до первого «Хочу» или меню карточки
-// они не нужны. Колода подтягивает их при первом касании экрана после
-// прелоадера (preloadDeckSheets), так что они открываются с первого тапа.
+// они не нужны. Колода подтягивает их при простое после фото первой карточки
+// или при первом касании (preloadDeckSheets, T32), так что они открываются с
+// первого тапа.
 export const WishlistCreateSheet = lazySheet(() =>
   import("@/features/wishlist-edit").then(
     (module) => module.WishlistCreateSheet,

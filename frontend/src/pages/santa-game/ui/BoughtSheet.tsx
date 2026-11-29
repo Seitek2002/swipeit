@@ -5,7 +5,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 
-import { type Product, useProduct } from "@/entities/product";
+import {
+  type Product,
+  useProduct,
+  useRemovedProductIds,
+} from "@/entities/product";
 import type { SantaView, SantaWardItem } from "@/entities/santa-game";
 
 import { isApiError, santaKeys, setSantaBought } from "@/shared/api";
@@ -22,9 +26,10 @@ import {
   currentBought,
   currentIdea,
   needsDeferredBought,
-  wardListEmpty,
+  sameBought,
 } from "../model/bought";
 import { REMOVE_UNDO_MS } from "../model/member-actions";
+import { wardIdeasRule, wardProductIds } from "../model/ward";
 import { useSantaIdeas } from "./use-santa-ideas";
 
 const onSaveError = (error: Error) =>
@@ -60,6 +65,7 @@ export const usePendingBought = (gameId: string): PendingBought => {
         gameId,
         current.state.bought,
         current.state.itemKey ?? undefined,
+        current.state.ideaId ?? undefined,
       );
       queryClient.setQueryData(santaKeys.detail(gameId), next);
       void queryClient.invalidateQueries({ queryKey: santaKeys.list() });
@@ -187,47 +193,83 @@ const Option = ({
   );
 };
 
+// Купленная идея, которой сейчас нет среди идей (подопечный добавил её в
+// вишлист или набрал три желания в бюджете, T32), — отдельной строкой: её и
+// меняем.
+const BoughtIdeaOption = ({
+  productId,
+  disabled,
+  onPick,
+}: {
+  disabled: boolean;
+  onPick: (title: string) => void;
+  productId: string;
+}) => {
+  const { data: product } = useProduct(productId);
+  const title = product?.title ?? "…";
+  return (
+    <OptionRow
+      title={title}
+      price={product ? formatPrice(product.priceMin, product.priceMax) : null}
+      current
+      disabled={disabled}
+      onPick={() => onPick(title)}
+    />
+  );
+};
+
 // «Что купил?» (UX-аудит X02): выбранное желание бронируется обычной бронью
 // — у гостей и других Сант оно занято, и два одинаковых подарка не выйдет.
 // «Другое» — купил не из вишлиста: просто отметка. Открыта по «Изменить»
 // (Y05) — текущий выбор отмечен галочкой, внизу «Подарка ещё нет — снять
 // отметку»: промахнулся по строке — бронь не держит чужое желание до
-// повода. Вишлист подопечного пуст (T30, 3.15) — «Что подаришь?»: идеи из
-// письма и «Другое».
+// повода. В бюджете меньше трёх желаний (T30, 3.15; T32 — то же правило,
+// что у письма) — «Что подаришь?»: желания подопечного, «Идеи до 2 000 сом»
+// и в конце «Другое».
 const BoughtSheet = ({
   open,
   items,
   ideas,
+  budget,
   current,
   idea,
   pending,
+  wishes,
   onClose,
   onPick,
   onUnmark,
 }: {
+  budget: number;
   // Что отмечено сейчас: ключ желания, null — «Другое», undefined — ещё не
   // отмечено.
   current: null | string | undefined;
   // Отмеченная идея из письма (при «Другое»); null — не идея.
   idea: null | string;
-  // Идеи из письма — только при пустом вишлисте подопечного; null — вишлист
-  // не пуст.
-  ideas: null | readonly Product[];
+  // Идеи из письма — по правилу письма (wardIdeasRule); пусто — не нужны.
+  ideas: readonly Product[];
   items: readonly SantaWardItem[];
   onClose: () => void;
   onPick: (choice: BoughtChoice) => void;
   onUnmark: () => void;
   open: boolean;
   pending: boolean;
+  // В вишлисте подопечного есть желания (без купленного не из него).
+  wishes: boolean;
 }) => {
   // Своё (reservedByMe) — в списке, даже если дороже бюджета: его и меняем.
   const choices = items.filter(
     (item) => item.reservedByMe || (!item.reserved && !item.overBudget),
   );
   const marked = current !== undefined;
-  const copy = boughtSheetCopy(ideas !== null);
+  // Купленная идея не среди идей — своей строкой (BoughtIdeaOption).
+  const ideaElsewhere =
+    idea !== null && !ideas.some((product) => product.id === idea);
+  const showIdeas = ideas.length > 0 || ideaElsewhere;
+  const copy = boughtSheetCopy({ ideas: showIdeas, wishes });
   // «Другое» отмечено, если отмечено «Другое» и это не идея.
   const other = current === null && idea === null;
+  const pickIdea = (productId: string, title: string) =>
+    onPick({ itemKey: null, title, ideaId: productId });
   return (
     <BottomSheet open={open} onClose={onClose} title={copy.title}>
       {copy.caption && (
@@ -243,23 +285,33 @@ const BoughtSheet = ({
             onPick={(title) => onPick({ itemKey: item.key, title })}
           />
         ))}
-        {ideas?.map((product) => (
-          <OptionRow
-            key={product.id}
-            title={product.title}
-            price={formatPrice(product.priceMin, product.priceMax)}
-            current={idea === product.id}
-            disabled={pending}
-            onPick={() =>
-              onPick({
-                itemKey: null,
-                title: product.title,
-                ideaId: product.id,
-              })
-            }
-          />
-        ))}
       </ul>
+      {showIdeas && (
+        <section aria-label="Идеи в бюджете">
+          <h3 className="text-label text-rose mt-4">
+            Идеи до {formatPrice(budget)}
+          </h3>
+          <ul>
+            {ideaElsewhere && idea && (
+              <BoughtIdeaOption
+                productId={idea}
+                disabled={pending}
+                onPick={(title) => pickIdea(idea, title)}
+              />
+            )}
+            {ideas.map((product) => (
+              <OptionRow
+                key={product.id}
+                title={product.title}
+                price={formatPrice(product.priceMin, product.priceMax)}
+                current={idea === product.id}
+                disabled={pending}
+                onPick={() => pickIdea(product.id, product.title)}
+              />
+            ))}
+          </ul>
+        </section>
+      )}
       <Button
         variant="ghost"
         className={cn("mt-2 w-full", other && "text-mint")}
@@ -286,9 +338,6 @@ const BoughtSheet = ({
   );
 };
 
-// В пустом вишлисте исключать из идей нечего.
-const NO_EXCLUDE: ReadonlySet<string> = new Set();
-
 // Покупка в письме Санты (X02, Y05): «Отметить покупку подарка» или
 // «Подарок куплен» с тихой «Изменить». После выбора — тост «Отмечено: …» с
 // «Отменить» (7 с): возвращает прежнюю отметку и бронь.
@@ -305,16 +354,17 @@ export const BoughtSection = ({
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const current = currentBought(view.me);
-  // Идея из письма (T30, 3.15): сервер её не хранит — для него это
-  // «Другое». Помним на этом экране, какую отметили.
-  const [ideaId, setIdeaId] = useState<null | string>(null);
-  const idea = currentIdea(current, ideaId);
-  const empty = wardListEmpty(items);
+  // Идея из письма (T32): сервер помнит её при «Купил» без брони.
+  const idea = currentIdea(view.me);
+  // Идеи — по правилу письма (T32): те же, что в письме, без второго
+  // запроса (один ключ ленты и товаров).
+  const removedIds = useRemovedProductIds(wardProductIds(items));
+  const rule = wardIdeasRule(items, removedIds);
   const { ideas } = useSantaIdeas({
     audience: view.me?.ward?.audience,
     budget: view.game.budget,
-    enabled: empty,
-    exclude: NO_EXCLUDE,
+    enabled: rule.show,
+    exclude: rule.exclude,
   });
   const save = (next: SantaView) => {
     queryClient.setQueryData(santaKeys.detail(view.game.id), next);
@@ -322,7 +372,12 @@ export const BoughtSection = ({
   };
   const fail = onSaveError;
   const send = (state: BoughtState) =>
-    setSantaBought(view.game.id, state.bought, state.itemKey ?? undefined);
+    setSantaBought(
+      view.game.id,
+      state.bought,
+      state.itemKey ?? undefined,
+      state.ideaId ?? undefined,
+    );
 
   // «Отменить» — вернуть как было до выбора, без второго «Отменить».
   const undo = useMutation({
@@ -353,7 +408,7 @@ export const BoughtSection = ({
   });
 
   const change = (state: BoughtState, title: null | string) => {
-    const before = boughtStateOf(current);
+    const before = boughtStateOf(current, idea);
     // Прежнюю покупку не из вишлиста сервер не вернёт (OS06) — ждём 7 с.
     if (needsDeferredBought(items, before)) {
       setOpen(false);
@@ -364,19 +419,17 @@ export const BoughtSection = ({
   };
 
   const pick = (choice: BoughtChoice) => {
-    const nextIdea = choice.ideaId ?? null;
-    // Та же отметка на сервере — запрос не нужен. Между «Другое» и идеей
-    // разница только на экране: отмечаем и говорим, что отметили.
-    if (current !== undefined && choice.itemKey === current) {
+    const next: BoughtState = {
+      bought: true,
+      itemKey: choice.itemKey,
+      ideaId: choice.itemKey === null ? (choice.ideaId ?? null) : null,
+    };
+    // Та же отметка на сервере — запрос не нужен.
+    if (sameBought(boughtStateOf(current, idea), next)) {
       setOpen(false);
-      if (current === null && nextIdea !== idea) {
-        setIdeaId(nextIdea);
-        toast(boughtToast({ bought: true, itemKey: null }, choice.title));
-      }
       return;
     }
-    setIdeaId(nextIdea);
-    change({ bought: true, itemKey: choice.itemKey }, choice.title);
+    change(next, choice.title);
   };
 
   return (
@@ -404,13 +457,17 @@ export const BoughtSection = ({
       <BoughtSheet
         open={open}
         items={items}
-        ideas={empty ? ideas : null}
+        ideas={rule.show ? ideas : []}
+        budget={view.game.budget}
+        wishes={rule.list.length > 0}
         current={current}
         idea={idea}
         pending={mark.isPending || undo.isPending}
         onClose={() => setOpen(false)}
         onPick={pick}
-        onUnmark={() => change({ bought: false, itemKey: null }, null)}
+        onUnmark={() =>
+          change({ bought: false, itemKey: null, ideaId: null }, null)
+        }
       />
     </>
   );

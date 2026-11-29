@@ -12,7 +12,9 @@ import { santaAssignments, santaGames, santaMembers } from "../../db/schema";
 // (§4.6, п. 2), и в загруженную игру они не попадают никогда.
 // memberWishlists — santa_members.wishlist_id вступивших (spec-multi-wishlists
 // §2.9): какой вишлист видит Санта каждого. Наружу не уходит — publicOf его
-// не берёт, своё название — только в SantaMe.wishlist.
+// не берёт, своё название — только в SantaMe.wishlist. boughtIdeas —
+// santa_members.bought_idea_id купивших (T32): какую идею из письма купил
+// Санта, наружу — только ему самому (SantaMe.ideaProductId).
 
 export type StoredGame = Omit<SantaGame, "assignments"> & {
   // Жеребьёвка по дате не прошла (R08).
@@ -56,6 +58,14 @@ export const loadGame = async (
         : [],
     ),
   );
+  // Купил идею из письма (T32) — только у отмеченных «Купил».
+  const boughtIdeas = Object.fromEntries(
+    joined.flatMap((member) =>
+      member.boughtAt && member.boughtIdeaId
+        ? [[member.userId, member.boughtIdeaId]]
+        : [],
+    ),
+  );
   return {
     id: row.id,
     title: row.title,
@@ -77,6 +87,7 @@ export const loadGame = async (
     ...(Object.keys(memberWishlistsChangedAt).length > 0
       ? { memberWishlistsChangedAt }
       : {}),
+    ...(Object.keys(boughtIdeas).length > 0 ? { boughtIdeas } : {}),
     ...(row.drawFailedAt
       ? {
           drawFailed: {
@@ -198,12 +209,18 @@ export const saveGame = async (
     const bought = after.boughtIds.includes(userId);
     const wasOpened = before.openedIds.includes(userId);
     const wasBought = before.boughtIds.includes(userId);
-    if (opened === wasOpened && bought === wasBought) continue;
+    // Идея из письма (T32): без отметки «Купил» её нет.
+    const idea = bought ? (after.boughtIdeas?.[userId] ?? null) : null;
+    const wasIdea = wasBought ? (before.boughtIdeas?.[userId] ?? null) : null;
+    if (opened === wasOpened && bought === wasBought && idea === wasIdea) {
+      continue;
+    }
     await tx
       .update(santaMembers)
       .set({
         ...(opened === wasOpened ? {} : { openedAt: opened ? at : null }),
         ...(bought === wasBought ? {} : { boughtAt: bought ? at : null }),
+        ...(idea === wasIdea ? {} : { boughtIdeaId: idea }),
       })
       .where(memberWhere(after.id, userId));
   }
@@ -253,8 +270,13 @@ export const repairPairsAfterDelete = async (
       .update(santaMembers)
       .set(
         id === repair.rewired
-          ? { openedAt: null, boughtAt: null, wardInBudgetAtOpen: null }
-          : { boughtAt: null },
+          ? {
+              openedAt: null,
+              boughtAt: null,
+              boughtIdeaId: null,
+              wardInBudgetAtOpen: null,
+            }
+          : { boughtAt: null, boughtIdeaId: null },
       )
       .where(memberWhere(gameId, id));
   }

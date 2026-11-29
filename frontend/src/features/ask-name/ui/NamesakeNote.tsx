@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { useMe } from "@/entities/user";
 
-import { usePreloadOnFirstAction } from "@/shared/lib/preloader";
+import { usePreloadWhenIdle } from "@/shared/lib/preloader";
 import { Button } from "@/shared/ui";
 
 import { NAME_CAPTIONS, namesakeText } from "../model";
@@ -23,7 +23,7 @@ export const NamesakeNote = ({
 }) => {
   const me = useMe();
   const [editing, setEditing] = useState(false);
-  usePreloadOnFirstAction(NameSheet.preload);
+  usePreloadWhenIdle(NameSheet.preload);
   return (
     <div className="flex flex-col items-center gap-1">
       <p className="text-caption text-rose text-center">

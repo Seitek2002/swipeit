@@ -1,0 +1,16 @@
+# T32: тест размера (scripts/check-bundle.mjs)
+## (a) обычная сборка (basePath /swipeit) — exit 0
+check:bundle — /gifts/: 21 чанков, 357.3 КБ gzip (предел 390), полифилы: есть
+## (b) + alias полифилов на пустой модуль — exit 1
+check:bundle — /gifts/: 21 чанков, 356.9 КБ gzip (предел 390), полифилы: нет
+✗ Нет модуля полифилов Next в чанках первого экрана: без него не работают iOS Safari 16.4–17
+## (c) без alias motion/react — exit 1
+check:bundle — /gifts/: 21 чанков, 369.6 КБ gzip (предел 390), полифилы: есть
+✗ Полный motion в чанке первого экрана 0z3hx224frl2r.js (openDragLock, layoutDependency): alias "motion/react" в next.config.ts не сработал?
+## Сборка T31 (t31/bp-root) — exit 1
+check:bundle — /gifts/: 21 чанков, 356.5 КБ gzip (предел 390), полифилы: нет
+✗ Нет модуля полифилов Next в чанках первого экрана: без него не работают iOS Safari 16.4–17
+## Сборка T29 (до T31) — exit 1
+check:bundle — /gifts/: 25 чанков, 433.9 КБ gzip (предел 390), полифилы: есть
+✗ Полный motion в чанке первого экрана 0ozanmdrzx__r.js (openDragLock, layoutDependency)
+✗ JS первого экрана /gifts/ — 433.9 КБ gzip, больше 390 КБ

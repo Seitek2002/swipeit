@@ -1,6 +1,9 @@
+import { withoutRemovedProducts } from "@/entities/product";
 import type { SantaWardItem } from "@/entities/santa-game";
 
 import { formatDayMonth, formatPrice, pluralize } from "@/shared/lib/format";
+
+import { needsSantaIdeas } from "./ideas";
 
 // Письмо Санты, когда подопечный сменил вишлист после жеребьёвки
 // (auto-tasks-ux-7 OR07): купленное не из нового вишлиста (outsideList) —
@@ -34,3 +37,32 @@ export const listUpdatedCaption = (listUpdatedAt: string | undefined) =>
 // именительном: «у Тимура» без пола не построить («у Айгерим»).
 export const emptyWardIdeasLine = (name: string, budget: number) =>
   `${name}: вишлист пока пустой. Вот что есть до ${formatPrice(budget)}`;
+
+// Идеи из каталога — в письме и в шторке «Что подаришь?» по одному правилу
+// (P05, T32): вишлист подопечного без купленного не из него (OR07) и без
+// убранного из каталога (S07); в бюджете меньше трёх желаний — идеи, без
+// того, что уже есть в вишлисте.
+export const wardIdeasRule = <
+  T extends WardItem & Pick<SantaWardItem, "productId">,
+>(
+  items: readonly T[],
+  removedIds: ReadonlySet<string>,
+) => {
+  const list = withoutRemovedProducts(splitWardItems(items).list, removedIds);
+  return {
+    exclude: new Set(
+      list.flatMap((item) => (item.productId ? [item.productId] : [])),
+    ) as ReadonlySet<string>,
+    list,
+    show: needsSantaIdeas(list.filter((item) => !item.overBudget).length),
+  };
+};
+
+// id товаров вишлиста подопечного без купленного не из него — по ним
+// проверяют, не убран ли товар из каталога (S07).
+export const wardProductIds = (
+  items: readonly Pick<SantaWardItem, "outsideList" | "productId">[],
+) =>
+  items.flatMap((item) =>
+    !item.outsideList && item.productId ? [item.productId] : [],
+  );

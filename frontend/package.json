@@ -11,6 +11,7 @@
     "dev": "next dev",
     "prebuild": "npm run catalog:sync",
     "build": "next build",
+    "check:bundle": "node scripts/check-bundle.mjs",
     "lan": "npm run build && tsx --tsconfig lan/tsconfig.json lan/server.ts",
     "lint": "eslint",
     "typecheck": "tsc --noEmit && tsc --noEmit -p lan/tsconfig.json",
@@ -80,8 +81,8 @@
       "and_chr >= 131",
       "edge >= 131",
       "firefox >= 133",
-      "safari >= 18",
-      "ios_saf >= 18",
+      "safari >= 16.4",
+      "ios_saf >= 16.4",
       "samsung >= 27"
     ],
     "development": [

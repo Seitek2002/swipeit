@@ -24,13 +24,14 @@ import { EMPTY_FILTERS, type ProductFilters } from "@/entities/product";
 import { useWishlistSummary } from "@/entities/wishlist";
 
 import { ROUTES } from "@/shared/config";
-import { usePreloadOnFirstAction } from "@/shared/lib/preloader";
+import { usePreloadWhenIdle } from "@/shared/lib/preloader";
 import { useGiftFiltersStore } from "@/shared/store";
 import { Bow, Screen, lazySheet } from "@/shared/ui";
 
 // Шторки фильтров и «Отправить фильтр другу» — отдельными чанками (T31): до
-// первого тапа они не нужны. Чанки подтягиваются при первом касании экрана
-// после прелоадера (preloadSheets), так что открываются с первого тапа.
+// первого тапа они не нужны. Чанки подтягиваются при простое после фото
+// первой карточки или при первом касании (preloadSheets, T32), так что
+// открываются с первого тапа.
 const FiltersSheet = lazySheet(() =>
   import("@/features/product-filters").then((module) => module.FiltersSheet),
 );
@@ -91,8 +92,8 @@ export const GiftsPage = () => {
   // в ряду ленты прогресса, после — на её месте, а если есть фильтры —
   // первым чипом их ряда.
   const target = useWishTargetBanner();
-  usePreloadOnFirstAction(preloadSheets);
-  usePreloadOnFirstAction(summary.shareUnlocked ? preloadShareSheet : noop);
+  usePreloadWhenIdle(preloadSheets);
+  usePreloadWhenIdle(summary.shareUnlocked ? preloadShareSheet : noop);
   const pillInFilters =
     summary.shareUnlocked && countActiveFilters(filters) > 0;
 

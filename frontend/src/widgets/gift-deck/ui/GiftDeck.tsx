@@ -56,7 +56,8 @@ import {
   usePreloadImages,
 } from "@/shared/lib/image-cache";
 import {
-  usePreloadOnFirstAction,
+  useIdlePreloadHold,
+  usePreloadWhenIdle,
   usePreloaderDone,
   usePreloaderHold,
 } from "@/shared/lib/preloader";
@@ -174,7 +175,7 @@ export const GiftDeck = ({
   ribbonPill,
   stopped,
 }: Props) => {
-  usePreloadOnFirstAction(preloadDeckSheets);
+  usePreloadWhenIdle(preloadDeckSheets);
   const queryClient = useQueryClient();
   const router = useRouter();
   const summary = useWishlistSummary();
@@ -342,6 +343,9 @@ export const GiftDeck = ({
     (status === "exhausted" && queue.length === 0);
   if (firstScreenReady && !firstScreenShown) setFirstScreenShown(true);
   usePreloaderHold("feed", !firstScreenReady);
+  // Чанки шторок при простое — только после фото первой карточки (T32): даже
+  // если прелоадер ушёл по пределу 4 с, сеть у фото не отнимаем.
+  useIdlePreloadHold("feed", !firstScreenReady);
 
   // Окно предзагрузки фото (TECH_SPEC §6 «Предзагрузка фото колоды»): верхняя
   // карточка — все фото, две следующие — по два первых, последняя

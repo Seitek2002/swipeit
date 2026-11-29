@@ -14,7 +14,6 @@ import {
   storeLabel,
   useProduct,
   useRemovedProductIds,
-  withoutRemovedProducts,
 } from "@/entities/product";
 import type { SantaWardItem } from "@/entities/santa-game";
 
@@ -24,12 +23,13 @@ import { formatPrice } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 import { Skeleton } from "@/shared/ui";
 
-import { needsSantaIdeas } from "../model/ideas";
 import {
   boughtOutsideLine,
   emptyWardIdeasLine,
   listUpdatedCaption,
   splitWardItems,
+  wardIdeasRule,
+  wardProductIds,
 } from "../model/ward";
 import { useSantaIdeas } from "./use-santa-ideas";
 
@@ -192,11 +192,17 @@ const SantaIdeas = ({
   );
 };
 
-// Купленное не из нового вишлиста подопечного (OR07) — одной строкой над
-// списком: название товара — из каталога.
-const BoughtOutside = ({ item }: { item: SantaWardItem }) => {
-  const { data: product } = useProduct(item.productId);
-  const title = product?.title ?? item.custom?.title ?? "…";
+// Купленное не из нового вишлиста подопечного (OR07) и купленная идея из
+// письма (T32) — одной строкой над списком: название товара — из каталога.
+const BoughtOutside = ({
+  productId,
+  customTitle,
+}: {
+  customTitle?: string;
+  productId?: string;
+}) => {
+  const { data: product } = useProduct(productId);
+  const title = product?.title ?? customTitle ?? "…";
   return (
     <p className="paper rounded-paper shadow-paper text-caption text-ink flex items-center gap-2 px-3 py-2.5 font-semibold">
       <Gift aria-hidden size={16} strokeWidth={1.75} className="flex-none" />
@@ -210,17 +216,20 @@ export const WardWishlist = ({
   name,
   audience,
   budget,
+  boughtIdeaId,
   listUpdatedAt,
 }: {
   // Кому подарок (OS02) — для идей из каталога.
   audience?: Audience;
+  // Купленная идея из письма (T32, SantaMe.ideaProductId).
+  boughtIdeaId?: string;
   budget: number;
   items: SantaWardItem[];
   // Подопечный сменил вишлист после жеребьёвки (OR07).
   listUpdatedAt?: string;
   name: string;
 }) => {
-  const { boughtOutside, list: allItems } = splitWardItems(wardItems);
+  const { boughtOutside } = splitWardItems(wardItems);
   const updated = listUpdatedCaption(listUpdatedAt);
   const [showOver, setShowOver] = useState(false);
   const [details, setDetails] = useState<{
@@ -231,36 +240,42 @@ export const WardWishlist = ({
     setDetails({ product, choice });
   // Товар убрали из каталога (S07) — Санте такое желание не показываем, как
   // подаренное: купить его негде.
-  const removedIds = useRemovedProductIds(
-    allItems.flatMap((item) => (item.productId ? [item.productId] : [])),
-  );
-  const items = withoutRemovedProducts(allItems, removedIds);
+  const removedIds = useRemovedProductIds(wardProductIds(wardItems));
+  // Меньше трёх желаний в бюджете — идеи из каталога (P05); то же правило
+  // у шторки «Что подаришь?» (T32).
+  const rule = wardIdeasRule(wardItems, removedIds);
+  const items = rule.list;
   const inBudget = items.filter((item) => !item.overBudget);
   const overBudget = items.filter((item) => item.overBudget);
 
-  // Меньше трёх желаний в бюджете — идеи из каталога (P05).
-  const showIdeas = needsSantaIdeas(inBudget.length);
-  const wishlistProductIds = new Set(
-    items.flatMap((item) => (item.productId ? [item.productId] : [])),
-  );
-  const ideasBlock = showIdeas && (
+  const ideasBlock = rule.show && (
     <SantaIdeas
       audience={audience}
       budget={budget}
       name={name}
       empty={items.length === 0}
-      exclude={wishlistProductIds}
+      exclude={rule.exclude}
       onOpen={open}
     />
+  );
+  const boughtLines = (
+    <>
+      {boughtOutside.map((item) => (
+        <BoughtOutside
+          key={item.key}
+          productId={item.productId}
+          customTitle={item.custom?.title}
+        />
+      ))}
+      {boughtIdeaId && <BoughtOutside productId={boughtIdeaId} />}
+    </>
   );
 
   if (items.length === 0) {
     return (
       <div className="flex flex-col gap-5">
         {updated && <p className="text-caption text-rose">{updated}</p>}
-        {boughtOutside.map((item) => (
-          <BoughtOutside key={item.key} item={item} />
-        ))}
+        {boughtLines}
         {ideasBlock}
         <ProductDetailsSheet
           product={details?.product ?? null}
@@ -275,9 +290,7 @@ export const WardWishlist = ({
     <section aria-label={`Вишлист: ${name}`} className="flex flex-col gap-3">
       <h2 className="text-label">Вишлист: {name}</h2>
       {updated && <p className="text-caption text-rose -mt-2">{updated}</p>}
-      {boughtOutside.map((item) => (
-        <BoughtOutside key={item.key} item={item} />
-      ))}
+      {boughtLines}
       {inBudget.length === 0 && (
         <p className="text-caption text-rose">
           В бюджете ничего нет — посмотри, что дороже, или выбери свой подарок.
