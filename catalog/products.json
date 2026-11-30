@@ -1951,6 +1951,7 @@
       "art"
     ],
     "audience": "all",
+    "kids": true,
     "priceMin": 540,
     "priceMax": 540,
     "images": [
@@ -2417,6 +2418,7 @@
       "art"
     ],
     "audience": "all",
+    "kids": true,
     "priceMin": 1250,
     "priceMax": 1250,
     "images": [
@@ -3746,6 +3748,7 @@
       "art"
     ],
     "audience": "all",
+    "kids": true,
     "priceMin": 920,
     "priceMax": 920,
     "images": [
@@ -5274,6 +5277,7 @@
       "art"
     ],
     "audience": "all",
+    "kids": true,
     "priceMin": 1930,
     "priceMax": 1930,
     "images": [

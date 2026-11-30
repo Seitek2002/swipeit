@@ -82,6 +82,7 @@ products.forEach((p, i) => {
   if (!Array.isArray(p.interests) || p.interests.length < 1 || p.interests.length > 4) err(`${at}: interests — от 1 до 4`);
   else p.interests.forEach((x) => INTERESTS.has(x) || err(`${at}: неизвестный interest ${x}`));
   if (!AUDIENCE.has(p.audience)) err(`${at}: audience ${p.audience}`);
+  if ("kids" in p && p.kids !== true) err(`${at}: kids — только true или без поля`);
   if (!isInt10(p.priceMin) || !isInt10(p.priceMax) || p.priceMin <= 0 || p.priceMin > p.priceMax)
     err(`${at}: цены ${p.priceMin}–${p.priceMax} (нужно > 0, кратно 10, min ≤ max)`);
   if (typeof p.popularity !== "number" || p.popularity < 0 || p.popularity > 1) err(`${at}: popularity вне 0..1`);
@@ -180,6 +181,8 @@ for (const [aud, min] of [["all", 0], ["female", 20], ["male", 20]]) {
   report.push(`  ${aud.padEnd(8)} ${String(c).padStart(3)}  ${pct(c, n).toFixed(1).padStart(5)}%${min ? ` / не меньше ${min}%` : ""}`);
   if (min && pct(c, n) < min) warn(`аудитория ${aud}: ${pct(c, n).toFixed(1)}%, нужно не меньше ${min}%`);
 }
+const kidsIds = products.filter((p) => p.kids === true).map((p) => p.id);
+report.push(`Детские вещи (kids: true): ${kidsIds.length}${kidsIds.length ? ` — ${kidsIds.join(", ")}` : ""}`);
 const actCats = {};
 activities.forEach((a) => (actCats[a.category] = (actCats[a.category] || 0) + 1));
 report.push(`Занятия по категориям: ${Object.entries(actCats).map(([k, v]) => `${k} ${v}`).join(", ")}`);
