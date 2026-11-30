@@ -78,8 +78,8 @@ export const testCatalog = () =>
 // Флаги функций клиента (config/features): по умолчанию — как в тестах и
 // демо, всё включено. multiWishlists: false — сервер с
 // FEATURE_MULTI_WISHLISTS=0 и мок с выключенным флагом. kidsIds — товары
-// каталога с пометкой kids: true (TECH_SPEC §5): до партии Товароведа в
-// каталоге таких нет, тесты ставят пометку сами.
+// каталога, которым тест ставит пометку kids: true (TECH_SPEC §5) — вдобавок
+// к детским вещам самого каталога (с 30.11 их 4).
 export type ClientOptions = {
   kidsIds?: readonly string[];
   multiWishlists?: boolean;

@@ -351,7 +351,13 @@ describe.each(CLIENTS)("детские вещи в ленте — %s", (_name, c
     );
     const ids = page.items.map((p) => p.id);
     for (const id of kidsIds) expect(ids).not.toContain(id);
-    expect(page.total).toBe(products.length - kidsIds.length);
+    // Скрыты и помеченные тестом, и детские вещи самого каталога (партия
+    // Товароведа 30.11 — 4 товара).
+    const hidden = new Set([
+      ...kidsIds,
+      ...products.filter((p) => p.kids === true).map((p) => p.id),
+    ]);
+    expect(page.total).toBe(products.length - hidden.size);
     expect(new Set(page.items.slice(0, 10).map((p) => p.category)).size).toBe(
       10,
     );
@@ -360,7 +366,7 @@ describe.each(CLIENTS)("детские вещи в ленте — %s", (_name, c
       "GET",
       "/catalog/count",
     );
-    expect(count).toBe(products.length - kidsIds.length);
+    expect(count).toBe(products.length - hidden.size);
     // В каталоге они остаются.
     const one = await api.call<Product>(
       null,
