@@ -10,6 +10,28 @@
 
 **Демо:** https://seitek2002.github.io/swipeit/ · репозиторий: https://github.com/Seitek2002/swipeit
 
+## Сервер: SwipeIt развёрнут рядом с Kabyl (просьба владельца, 02.12) — ⚠️ ждёт домена на главном прокси
+
+**Где:** сервер компании, рядом с Kabyl (адрес и вход — у владельца, в публичный репозиторий не пишем). Папка — `/opt/swipeit`; с GitHub взята только `backend/deploy`, это 2 МБ: всё остальное уже внутри готовых образов. `/opt/kabyl`, контейнеры и порт 80 Kabyl не тронуты.
+
+**Как настроено:**
+- Docker Compose, проект `swipeit`: `postgres`, `migrate`, `api`, `web`, `backup`.
+- Образы GHCR закреплены на коммите `7101b6f`: `API_TAG` и `WEB_TAG` в `.env`, а не `staging`.
+- `web` слушает `0.0.0.0:8080`.
+- Адрес продукта — `https://swipeit.adamtech.dev` (`PUBLIC_APP_URL`, `PUBLIC_SHARE_URL`).
+- `POSTGRES_PASSWORD` и `OPS_TOKEN` сгенерированы на сервере, лежат только в `/opt/swipeit/backend/deploy/.env` (права 600).
+
+**Проверено на сервере:**
+- `api` и `web` — healthy, `migrate` — Exited (0). `/v1/health` → `commit 7101b6f`. Фронт на порту 8080 (`/gifts/`) → 200.
+- Репетиция на 10 человек через `web`: **57 проверок, все зелёные**, неожиданных ответов не-2xx — 0. Профили репетиции помечены своими.
+- Ручной бэкап: база и фото — в томе `swipeit_backups`. Docker включён в автозапуск.
+- Kabyl после запуска — все 4 контейнера как были. Память: занято ~0,9 из 6 ГБ.
+
+**Ждёт владельца:**
+1. **DNS и прокси.** DNS `swipeit.adamtech.dev` → главный сервер и запись на его reverse proxy: HTTPS → порт 8080 сервера Kabyl, с WebSocket для `/v1/ws`, как для Kabyl. Конфиг — в [backend/deploy/ADMIN.md](../backend/deploy/ADMIN.md) §4, вариант А, только `proxy_pass` — на внутренний адрес сервера Kabyl, порт 8080. Заголовок `Cross-Origin-Opener-Policy` на этом домене не ставить: с ним не работает вход через Telegram.
+2. **Внешний бэкап (S3).** Пока копии только на этом сервере: ежедневный бэкап Kabyl базу SwipeIt не берёт, у SwipeIt свой контейнер `backup`.
+3. После домена — повторить репетицию через `https://swipeit.adamtech.dev` (ADMIN.md §5).
+
 ## Инструкция по развёртыванию — коротко (просьба владельца, 30.11) — ✅
 
 Новый файл [backend/deploy/README.md](../backend/deploy/README.md) — вход в пакет администратора. Подробная инструкция [ADMIN.md](../backend/deploy/ADMIN.md) осталась как была, сверху в ней — ссылка на README. Что в README:
